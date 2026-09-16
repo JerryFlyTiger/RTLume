@@ -1,0 +1,331 @@
+# RTLume — Verilog / SystemVerilog IDE 規劃
+
+> 狀態：M0 完成（2026-09-17）。下一步 M1。獨立 IDE 實際建置等使用者確認。
+> 基礎：IntelliJ Platform SDK，Kotlin。
+
+---
+
+## ⚠️ 已選預設的決定（要改就說，不改就照這個走）
+
+| # | 決定 | 我的預設 | 理由 |
+|---|---|---|---|
+| D1 | 產品形態 | **先做外掛，M7 包成獨立品牌 IDE** | 獨立 IDE 要從 `intellij-community` 原始碼用 Bazel/JPS 整包建置，沒有官方範本。外掛用 Gradle 就能跑。同一份外掛程式碼之後直接放進獨立 IDE。 |
+| D2 | 語意分析從哪來 | **全部交給 slang-server（LSP）。不自己寫語意 PSI。** | slang 是最符合 IEEE 1800 標準的開源前端。slang-server 已有補全、實例化補全、document symbols、階層瀏覽、filelist 支援。自己寫等於重做。 |
+| D3 | LSP 用戶端 | **JetBrains 內建 LSP API（`com.intellij.platform.lsp`）。LSP4IJ 當備案。** | 已查證它在 `intellij-community` 原始碼內（`platform/lsp`，穩定 API）。獨立 IDE 不必另外打包第三方外掛。M0 做一天查證，確認 inlay hints 與自訂指令可用。 |
+| D4 | 目標平台 | **IntelliJ Platform 2026.2（build 262）起** | 目前穩定版。只支援一條平台線。 |
+| D5 | 開發主力 OS | **macOS arm64 先行，Linux 由 CI 補** | 本機環境。Windows 延後到 M7。 |
+| D6 | slang-server 版本 | **鎖定 v0.3.0（2026-09-09）** | 還是 0.x，自訂指令可能變動。升級要跑合約測試。 |
+
+### 名稱
+
+- 產品名 **RTLume**（2026-09-17 定案；原名 VeriWell 與 1990 年代同名 Verilog 模擬器撞名而改掉）。
+- 已查：網路、GitHub、JetBrains Marketplace、PyPI、npm 都沒有同名；`rtlume.com` 未註冊。
+- 🟡 尚未查正式商標資料庫（USPTO / 台灣智慧財產局）。公開發佈前要補查。
+- 本機專案目錄仍叫 `VeriWell/`，不影響建置。
+
+---
+
+## 1. 目標與非目標
+
+**目標**
+
+- 寫 Verilog / SystemVerilog 的日常流程順手：上色、導覽、補全、診斷、格式化、模擬、看波形。
+- 理解專案：filelist（`.f`）、include 路徑、`define`、top module。
+- 最終是品牌化的獨立 IDE：自己的圖示、啟動畫面、關於頁，沒有 Java 相關外掛。
+
+**非目標（至少 M7 前不做）**
+
+- 自己實作 IEEE 1800 文法、elaboration、語意分析。
+- VHDL。
+- 商用模擬器深度整合（Questa/Xcelium/VCS 只做「跑指令 + 解析 log」）。
+- 合成、時序分析。
+
+---
+
+## 2. 整體架構
+
+```
+┌─────────────────────────── RTLume（IntelliJ Platform）───────────────────────────┐
+│                                                                                    │
+│  編輯器層                                                                           │
+│   ├─ Lexer（JFlex）+ 平面 PSI  → 上色、括號、註解、摺疊                                │
+│   └─ LSP 用戶端（內建 LSP API） ─────────────────────────────┐                       │
+│                                                             │ stdio JSON-RPC       │
+│  專案層                                                       │                      │
+│   └─ 專案設定（PersistentStateComponent）                     │                       │
+│        build file / top module ──► executeCommand ──────────┤                       │
+│        個人 define          ──► .slang/local/server.json ───┤                       │
+│                                                             │                      │
+│  工具層                                                       │                      │
+│   ├─ 格式化（AsyncDocumentFormattingService）──► verible-verilog-format              │
+│   ├─ Run Configuration ──► iverilog / verilator                                    │
+│   ├─ 設計階層工具視窗 ──► slang.getScopes 等自訂指令 ────────┤                       │
+│   └─ 波形 ──► slang.openWaveform ──► Surfer（WCP 協定）       │                       │
+└─────────────────────────────────────────────────────────────┼──────────────────────┘
+                                                              ▼
+                                                    slang-server v0.3.0
+                                          （讀 .slang/server.json，自己監看 .f 檔）
+```
+
+### 功能歸屬表
+
+| 功能 | 負責方 | 備註 |
+|---|---|---|
+| 語法上色 | Lexer | 必須即時 |
+| 括號配對、註解切換、TODO | Lexer | |
+| 摺疊 | Lexer token 配對 | `begin/end`、`module/endmodule` 等成對關鍵字 |
+| 結構視圖 | LSP `documentSymbol` | |
+| Go to Symbol | LSP `workspace/symbol` | 只保留一個來源，避免重複 |
+| 診斷 | slang-server | `.vh`/`.svh` 標頭檔的診斷要過濾或關閉（沒有編譯上下文，會很吵） |
+| Go to Definition / Find Usages / Hover / Rename | slang-server | macro 無法 rename（上游限制） |
+| 補全（含 module 實例化） | slang-server | 樣板補全用 live template |
+| Inlay hints | slang-server | port 型別、參數值 |
+| 格式化 | verible-verilog-format | slang-server 尚無格式化；日後它推出時，刻意只選一個 |
+| 可選 lint | verible lint、`verilator --lint-only` | 存檔時跑、不在 EDT、要帶 filelist，否則誤報多 |
+| 設計階層 | slang-server 自訂指令 | 非標準 LSP，見 M6 |
+| 波形 | slang-server → Surfer（WCP） | |
+
+### PSI 規則（避免搶走 LSP 的功能）
+
+- M1 只做**平面 PSI**：一個 `PsiFile`，底下只有 token。Commenter 與 LSP 功能需要 `PsiFile`。
+- PSI 元素**不可實作** `PsiNamedElement` / `PsiNameIdentifierOwner`。
+- **不註冊** `findUsagesProvider`、`namesValidator`、`refactoringSupport`、`PsiReference`、completion contributor。
+- 理由：只要 PSI 看起來「有名字」，平台會把 Find Usages / Rename 導向 PSI 搜尋，結果是空的。
+- M2 必須有測試保護：對 module 名稱執行 Find Usages 與 Rename，要確認請求送到 server。
+
+### 相依原則（為 M7 獨立 IDE 預作準備）
+
+- `plugin.xml` 只相依 `com.intellij.modules.platform` 與 LSP 模組。
+- 不使用 `ModuleType`、Facet、Project Structure 頁。獨立 IDE 會像 PyCharm 那樣「開資料夾」。
+- 專案設定用 project 層級的 `PersistentStateComponent`。
+
+---
+
+## 3. 專案結構
+
+```
+RTLume/
+├─ PLAN.md
+├─ plugin/                      # IntelliJ 外掛本體（Gradle, Kotlin）
+│  ├─ build.gradle.kts
+│  ├─ src/main/kotlin/dev/rtlume/
+│  │  ├─ lang/                  # FileType、Language、Lexer、上色、摺疊
+│  │  ├─ lsp/                   # LSP 整合、server 啟動、自訂指令
+│  │  ├─ project/               # 專案設定、.slang/local/server.json
+│  │  ├─ format/                # verible 格式化
+│  │  ├─ run/                   # Run Configuration、console filter、.f 解析（只給模擬用）
+│  │  ├─ hierarchy/             # 設計階層工具視窗
+│  │  └─ wave/                  # 波形
+│  ├─ src/main/grammars/        # Verilog.flex
+│  ├─ src/main/resources/META-INF/plugin.xml
+│  └─ src/test/{kotlin,testData}/
+├─ corpus/                      # 真實 RTL 樣本（下載腳本；記錄每個來源的授權）
+└─ product/                     # M7：獨立 IDE 的品牌與建置設定
+```
+
+- 套件根與外掛 id：`dev.rtlume`。
+- 建置：Gradle Kotlin DSL + IntelliJ Platform Gradle Plugin 2.x + `org.jetbrains.grammarkit`（只用 JFlex）。
+- JDK 21 編譯。IDE 執行時用 JBR（Gradle 外掛自動下載）。
+
+---
+
+## 4. 里程碑
+
+每個里程碑結束都要：閘門全綠 → reviewer 冷讀 → 修到尾段 diff 為空 → commit。
+
+```
+M0 環境+查證 ─► M1 Lexer ─► M2 LSP ─► M3 專案設定+格式化 ─► M5 模擬+波形 ─► M6 設計階層 ─► M7 獨立 IDE
+                                                                                        │
+                                                            M8 淺層 PSI（有證據才做）◄────┘
+```
+
+### M0 — 環境與查證（小）
+
+- 安裝 JDK 21：**Eclipse Temurin**（免費）。**不用 Oracle JDK**：它 2026-09-16 起結束免費條款，之後的更新商業使用要付費。
+- 用 IDE Plugin Generator / Plugin Template 建立 `plugin/` 骨架，`git init`。
+- `./gradlew runIde` 開出帶 RTLume 的沙箱 IDE。
+- 下載 slang-server v0.3.0 macOS 版，確認能在本機跑。
+- **內建 LSP API 查證（限一天）**，每項寫結論進本檔：
+  - [x] 能啟動 slang-server 並拿到診斷 → `RtlumeLspIntegrationTest.testServerStartsAndReportsDiagnosticForImplicitNet`
+  - [x] inlay hints：API 存在（`LspCustomization.inlayHintCustomizer`）。slang-server 預設沒有 hint 是正常的：`portTypes` 預設關閉，`activeParameterValues` 要先設 build file。實際顯示留到 M2 驗證。
+  - [x] 能送 `workspace/executeCommand` → `testExecuteCommandSetBuildFileRoundTrips`（用 `slang.getScopes` 驗證真的生效）
+  - [x] 能個別關掉某項 LSP 功能 → `formattingCustomizer = LspFormattingDisabled`，有測試
+  - **結論：D3 維持內建 LSP API。**
+- **M0 查證中發現的事（M2 起要遵守）**
+  - 2026.2 起 LSP API 改名：`LspServerSupportProvider` → `LspIntegrationProvider`、`*ServerDescriptor` → `*ClientDescriptor`、`LspServerManager` → `LspClientManager`，extension point 是 `com.intellij.platform.lsp.integrationProvider`。舊名 deprecated，不要用。
+  - `plugin.xml` 相依 `com.intellij.modules.lsp`（產品內建模組，獨立 IDE 也有）。
+  - Gradle 目標用 `intellijIdea(...)`。2025.3 起沒有 Community 版的 artifact。
+  - `slang.setBuildFile` 的參數是**檔案系統路徑**，不是 URI（`src/SlangServer.cpp:380`）。傳錯時 server 只發 `window/showMessage`，指令本身照樣「成功」，所以測試要驗證效果。探針：`dev/probes/slang_setbuildfile_probe.py`。
+  - 平台的 LSP 測試框架（`intellij.platform.lsp.testFramework`）沒有發佈成 Maven artifact，Gradle 拿不到。整合測試自己實作同樣的模式：
+    - 用 heavy fixture，檔案放在真實磁碟目錄
+    - 呼叫 `FileEditorManager.openFile`
+    - **開檔前**就註冊監聽器
+    - 等待時用 `PlatformTestUtil.waitWithEventsDispatching`，不可在 EDT 上 sleep
+  - 2026.2.3 統一發行版在測試啟動時，會因 JetBrains 內部混淆類別衝突而記錄錯誤。`RtlumeUltimateObfuscationWorkaround.kt` 會把它濾掉。平台修好後要移除。
+- **獨立 IDE 建置探路**
+  - [x] 已 shallow clone `intellij-community`，tag `idea/2026.2.3`，放在 `~/Developer/intellij-community`。花 61 秒，佔 2.1 GB。
+  - [x] 已讀建置腳本。流程：`installers.cmd` → `build/run_build_target.sh` → `bazel.cmd`（從 JetBrains 下載 bazelisk 1.29.0）→ JetBrains 版 Bazel 9.1.0 執行 `//build:i_build_target`。README 要求至少 8 GB RAM，用 JBR 25（不含 JCEF）。
+  - [ ] **實際建置：等使用者確認。** 這是第三方 repo 的建置閘門。
+- [x] 閘門指令定稿：`dev/gate.sh`（見第 5 節）。
+- **審查進度（M0 尚未 commit）**
+  - 第 1 輪 reviewer：已冷讀全部 28 個檔案。
+    - 修了 4 項：tearDown 不再吞例外、`getScopes` 型別與 `instName` 精確斷言、`gate.sh` 強制 JDK 21、wrapper 加 `distributionSha256Sum`。
+    - 不修 2 項：
+      - 沒有 root 時 server 的 cwd 退回 IDE cwd。沒有 root 的專案不會啟動 LSP，M2 設定頁再處理。
+      - 測試在 EDT 呼叫 `sendRequestSync`。測試實際是綠的；**M2 正式程式碼必須在背景執行緒呼叫**。
+  - Mutation（主對話執行）：
+    - 傳 URI、`.f` 指向不存在的檔案、descriptor 不支援檔案：測試都會失敗 ✅
+    - tearDown 逾時改 0：無法觀察。`stopClients` 會同步清空清單，防線改由「跑完確認沒有殘留 slang-server 程序」保證。
+  - 第 2 輪 reviewer：已冷讀第 1 輪修正。
+    - 修了 2 項：
+      - `gate.sh` 加 `-F`，並把賦值和 export 拆開。之前找不到 JDK 21 時會靜默改用別的 JDK。
+      - tearDown 加上子程序檢查（`ProcessHandle.descendants()`），確認沒有殘留的 slang-server。
+    - 不修 1 項：Gson 靠平台提供，不在 `build.gradle.kts` 宣告。平台本來就附 Gson，重複宣告會造成版本衝突。
+    - Mutation（主對話執行）：
+      - `gate.sh` 改找 JDK 17 → exit 1 並印出錯誤 ✅
+      - tearDown 插入 `error(...)` → 兩個測試都失敗 ✅
+      - 拿掉 `stopClients` → 被「client 清單清空」這道防線抓到 ✅
+      - 拿掉 `stopClients` 和清單等待 → 被「子程序仍存活」這道防線抓到 ✅
+  - 第 3 輪 reviewer：已冷讀第 2 輪修正。
+    - 修了 3 項：
+      - 子程序檢查只看 `setUp` 之後新出現的 pid。原本掃整個 JVM，會被其他測試類別留下的 server 誤判。
+      - 等待時間從 10 秒改成 20 秒。平台最壞情況要等 `shutdown` 10 秒，再等 1 秒才強制結束。
+      - 補正 helper 的註解。
+    - 不修 1 項：用執行檔路徑比對抓不到 shell 腳本包裝的 server。slang-server 發佈的是原生二進位檔，已在註解中寫明這個限制。
+    - 實測：test log 裡只有 `RtlumeLspIntegrationTest` 啟動過 slang-server，輕量 fixture 測試不會啟動（檔案不在 content root）。reviewer 描述的跨類別汙染目前沒有發生。
+    - Mutation（主對話執行）：
+      - 自己的 server 沒關 → 失敗 ✅
+      - 啟動前已存在一個 slang-server、有排除機制 → 通過 ✅
+      - 同上、拿掉排除機制 → 失敗 ✅
+  - 第 4 輪 reviewer：已冷讀第 3 輪修正，沒有要修的東西。
+    - 不修 1 項：PID 重用競態。舊子程序結束後，OS 剛好把同一個 pid 分給新的 slang-server，就會漏檢。機率極低，也無法用 mutation 驗證。
+  - **審查迴圈結束，M0 已 commit。**
+
+### M1 — 語言基礎（Lexer 層）
+
+- FileType：`.v` / `.vh`（Verilog）、`.sv` / `.svh`（SystemVerilog）。
+- JFlex lexer，要處理：
+  - 關鍵字集依副檔名不同（例：`logic` 在 Verilog-2001 是合法名稱）。
+  - `` `begin_keywords `` / `` `end_keywords `` 切換關鍵字集，**狀態必須編碼進 lexer state**，否則增量重新 lex 會錯。
+  - `'` 的多種意思：`'0`、`type'(x)`、`8 'h FF`。
+  - `(*` attribute 與 `@(*)` 的區分。
+  - `` `define `` 的 `\` 續行、三引號字串 `"""`（1800-2023）、時間字面值 `10ns`、以空白結尾的 escaped identifier。
+- 平面 PSI（`ParserDefinition`）、上色、Color Settings 頁、括號配對、註解切換、TODO、摺疊。
+- 測試：lexer testData 對照檔；增量 lex 一致性測試（`begin_keywords` 區段內外編輯）。
+
+### M2 — LSP 整合（第一個「好用」的版本）
+
+- 用 D3 選定的用戶端接 slang-server（stdio）。
+- Settings 頁：server 路徑（預設找 PATH）。
+- 功能：診斷、go-to-def、find usages、hover、補全、rename、inlay hints、結構視圖、Go to Symbol。
+- 標頭檔（`.vh`/`.svh`）診斷過濾。
+- server 找不到時跳出通知並附設定連結，不可靜默失敗。
+- 測試：
+  - 程序內的假 LSP server（lsp4j `Launcher`）：快速測我們的用戶端邏輯。
+  - 真 server 整合測試：CI 下載鎖定版本的 Linux 二進位檔，**找不到就失敗，不可跳過**。
+  - PSI 規則保護測試（見第 2 節）。
+
+### M3 — 專案設定與格式化
+
+- 專案設定（`PersistentStateComponent`）：build file（`.f`）、top module、個人 define。
+- **不自己重產 server 設定、不重啟 server**。做法：
+  - build file / top module → 送 `slang.setBuildFile` / `slang.setTopLevel` 指令。
+  - 個人 define → 只寫 `.slang/local/server.json`。
+  - **不動使用者 repo 裡的 `.slang/server.json`**。
+  - server 自己會監看 `.f` 與設定檔並重新載入。
+- 格式化：verible-verilog-format，走 `AsyncDocumentFormattingService`。
+- 可選 lint：verible lint、verilator lint（存檔觸發、背景執行、帶 filelist）。
+
+### M5 — 模擬與波形
+
+- 自己的 `.f` 解析器（只給模擬用；iverilog 與 slang 的 `.f` 方言不同，要分開處理）。
+- Run Configuration：Icarus Verilog（`iverilog` + `vvp`）、Verilator（`--binary`）。
+- Console filter：把 `file.sv:12:` 轉成可點擊連結。
+- 波形：透過 slang-server 的 `slang.openWaveform` / `slang.addToWaveform` 開 Surfer（WCP）；沒有 Surfer 時退回外部開啟 GTKWave。
+- 測試：`.f` 解析器單元測試（巢狀 `-f`、相對路徑、環境變數）、console filter 單元測試、iverilog 端到端冒煙測試。
+
+### M6 — 設計階層
+
+- 工具視窗：從 top 展開 instance 樹，點擊跳轉。
+- 使用 slang-server 自訂指令：`slang.getScopes`、`slang.getScope`、`slang.getInstancesOfModule`、`slang.searchHierarchy`、`slang.setActiveInstance`。
+- 支援選擇「目前 instance」：它會改變 hover 與 inlay hints 顯示的參數值。
+- 這些指令沒有正式文件，唯一參考是它的 Neovim 用戶端（`clients/neovim/lua/slang-server/_lsp/client.lua`）。
+- 測試：對鎖定版本的**合約測試**。升級 server 時先跑這組。
+
+### M7 — 獨立 RTLume IDE
+
+- 依 M0 探路結果決定是否可行。
+- `product/`：`ProductProperties`、品牌資源（圖示、啟動畫面、關於頁）、內建外掛清單（RTLume、Git、Terminal；移除 Java/Kotlin/Maven/Gradle 等）。
+- 隨安裝包附上各平台 slang-server 與 verible。
+- 產出 macOS `.dmg`，之後 Linux、Windows。
+
+### M8 — 淺層 PSI（有證據才做）
+
+- 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
+- 若做：Grammar-Kit，只解析 design unit 外殼、port、instance；遵守第 2 節 PSI 規則。
+
+### 之後的候選
+
+- 內嵌 Surfer（JCEF 載入 wasm 版）。
+- FSM 狀態圖、schematic 視圖。
+- FuseSoC `.core` / Bender 匯入。
+- cocotb 測試整合。
+
+---
+
+## 5. 閘門（M0 定稿）
+
+```
+./dev/gate.sh
+  = ./gradlew check verifyPlugin buildPlugin
+    check          # 單元測試 + 平台測試 + 真 slang-server 整合測試（需要 slang-server 在 PATH）
+    verifyPlugin   # 相容性：IntelliJ IDEA 2026.2.3 + PyCharm 2026.2.2，不可有 deprecated API 用法
+    buildPlugin    # 能打包
+```
+
+- 加入非 Java IDE 的驗證，是為了抓出「不小心用到 Java 外掛 API」。只在 IDEA 裡 `runIde` 看不出這個問題，到 M7 才會爆。
+- 耗時：快取命中時約 10 秒；`verifyPlugin` 冷跑約 75 秒。
+
+---
+
+## 6. 風險
+
+| 風險 | 影響 | 對策 |
+|---|---|---|
+| slang-server 還在 0.x | 自訂指令改名或行為變動 | 鎖版本；M6 合約測試 |
+| 內建 LSP API 缺某項能力 | M2 做不完整 | M0 限時查證；備案 LSP4IJ |
+| 淺層編譯的限制 | 未採用的 `ifdef` 分支、深層階層參照、UVM `include` 進 package 的 class 支援差 | 上游已知限制；在文件中說明 |
+| 標頭檔診斷噪音 | 使用者被假錯誤淹沒 | M2 過濾 `.vh`/`.svh` |
+| 獨立 IDE 建置很重 | M7 卡住 | M0 就開始探路；外掛版本隨時可發佈 |
+| 意外相依 Java 外掛 API | M7 獨立 IDE 壞掉 | `verifyPlugin` 加入 PyCharm |
+| 商標未查 | 公開發佈受阻 | 發佈前查 USPTO / 台灣智慧財產局 |
+
+---
+
+## 7. 第三方元件與授權
+
+| 元件 | 授權 | 用途 | 打包注意 |
+|---|---|---|---|
+| intellij-community | Apache-2.0 | 平台（含 LSP API） | 不可使用 JetBrains / IntelliJ 名稱與商標 |
+| slang-server | MIT（已查證） | 語意分析 | M7 隨附各平台二進位檔 |
+| Verible | Apache-2.0 | 格式化、lint | M7 隨附 |
+| LSP4IJ | EPL-2.0 | 備案 LSP 用戶端 | 只在 D3 改用時才需要 |
+| Icarus Verilog | GPL-2.0 | 模擬 | 只呼叫外部程式，不隨附 |
+| Verilator | LGPL-3.0 / Artistic-2.0 | 模擬、lint | 只呼叫外部程式 |
+| Surfer | EUPL-1.2 | 波形 | 外部程式；內嵌前再評估 |
+| corpus 內的 RTL | 各自不同 | 測試 | 逐一記錄 |
+
+---
+
+## 8. 研究來源
+
+- IntelliJ Platform 2026.2：https://blog.jetbrains.com/idea/2026/07/intellij-idea-2026-2/
+- 2025.3 統一發行版對外掛的影響：https://blog.jetbrains.com/platform/2025/11/intellij-platform-2025-3-what-plugin-developers-should-know/
+- LSP API 免費開放：https://blog.jetbrains.com/platform/2025/09/the-lsp-api-is-now-available-to-all-intellij-idea-users-and-plugin-developers/
+- LSP API 原始碼：https://github.com/JetBrains/intellij-community/tree/master/platform/lsp
+- LSP4IJ：https://github.com/redhat-developer/lsp4ij
+- slang-server（設定、限制、功能文件在 `docs/`）：https://github.com/hudson-trading/slang-server
+- slang：https://github.com/MikePopoloski/slang
+- Verible：https://github.com/chipsalliance/verible
+- Surfer：https://surfer-project.org/
+- TerosHDL（功能對照參考）：https://github.com/TerosTechnology/vscode-terosHDL

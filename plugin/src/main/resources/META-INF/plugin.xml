@@ -1,0 +1,34 @@
+<idea-plugin>
+    <id>dev.rtlume</id>
+    <name>RTLume</name>
+    <vendor>RTLume</vendor>
+
+    <description><![CDATA[
+        Verilog / SystemVerilog support powered by slang-server.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.lsp</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <fileType
+            name="SystemVerilog"
+            implementationClass="dev.rtlume.lang.SystemVerilogFileType"
+            fieldName="INSTANCE"
+            language="SystemVerilog"
+            extensions="sv;svh"/>
+        <fileType
+            name="Verilog"
+            implementationClass="dev.rtlume.lang.VerilogFileType"
+            fieldName="INSTANCE"
+            language="Verilog"
+            extensions="v;vh"/>
+        <lang.parserDefinition
+            language="SystemVerilog"
+            implementationClass="dev.rtlume.lang.SystemVerilogParserDefinition"/>
+        <lang.parserDefinition
+            language="Verilog"
+            implementationClass="dev.rtlume.lang.VerilogParserDefinition"/>
+        <platform.lsp.integrationProvider implementation="dev.rtlume.lsp.RtlumeLspIntegrationProvider"/>
+    </extensions>
+</idea-plugin>

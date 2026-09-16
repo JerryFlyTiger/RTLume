@@ -1,0 +1,19 @@
+# Gradle
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+.kotlin/
+
+# IDE
+.idea/
+*.iml
+out/
+
+# IntelliJ Platform sandbox / verifier caches
+.intellijPlatform/
+
+# slang-server personal config
+.slang/local/
+
+# macOS
+.DS_Store
