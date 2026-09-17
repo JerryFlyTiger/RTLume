@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M1 完成（2026-09-17）。下一步 M2。獨立 IDE 實際建置等使用者確認。
+> 狀態：M1 完成（2026-09-17）。下一步 M2。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -165,7 +165,7 @@ M0 環境+查證 ─► M1 Lexer ─► M2 LSP ─► M3 專案設定+格式化 
 - **獨立 IDE 建置探路**
   - [x] 已 shallow clone `intellij-community`，tag `idea/2026.2.3`，放在 `~/Developer/intellij-community`。花 61 秒，佔 2.1 GB。
   - [x] 已讀建置腳本。流程：`installers.cmd` → `build/run_build_target.sh` → `bazel.cmd`（從 JetBrains 下載 bazelisk 1.29.0）→ JetBrains 版 Bazel 9.1.0 執行 `//build:i_build_target`。README 要求至少 8 GB RAM，用 JBR 25（不含 JCEF）。
-  - [ ] **實際建置：等使用者確認。** 這是第三方 repo 的建置閘門。
+  - [x] **實際建置：使用者 2026-09-17 決定 M6 完成後再建。** 現在建到 M7 時已過期。M6 結束時要先重新抓對應版本的 tag，並照第三方建置閘門，先確認再跑。
 - [x] 閘門指令定稿：`dev/gate.sh`（見第 5 節）。
 - **審查紀錄**
   - 第 1 輪 reviewer：已冷讀全部 28 個檔案。
