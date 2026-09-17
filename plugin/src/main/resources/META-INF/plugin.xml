@@ -30,5 +30,37 @@
             language="Verilog"
             implementationClass="dev.rtlume.lang.VerilogParserDefinition"/>
         <platform.lsp.integrationProvider implementation="dev.rtlume.lsp.RtlumeLspIntegrationProvider"/>
+
+        <lang.syntaxHighlighterFactory
+            language="SystemVerilog"
+            implementationClass="dev.rtlume.lang.SystemVerilogSyntaxHighlighterFactory"/>
+        <lang.syntaxHighlighterFactory
+            language="Verilog"
+            implementationClass="dev.rtlume.lang.VerilogSyntaxHighlighterFactory"/>
+        <colorSettingsPage implementation="dev.rtlume.lang.SystemVerilogColorSettingsPage"/>
+        <colorSettingsPage implementation="dev.rtlume.lang.VerilogColorSettingsPage"/>
+
+        <lang.braceMatcher
+            language="SystemVerilog"
+            implementationClass="dev.rtlume.lang.RtlumeBraceMatcher"/>
+        <lang.braceMatcher
+            language="Verilog"
+            implementationClass="dev.rtlume.lang.RtlumeBraceMatcher"/>
+
+        <lang.commenter
+            language="SystemVerilog"
+            implementationClass="dev.rtlume.lang.RtlumeCommenter"/>
+        <lang.commenter
+            language="Verilog"
+            implementationClass="dev.rtlume.lang.RtlumeCommenter"/>
+
+        <lang.foldingBuilder
+            language="SystemVerilog"
+            implementationClass="dev.rtlume.lang.RtlumeFoldingBuilder"/>
+        <lang.foldingBuilder
+            language="Verilog"
+            implementationClass="dev.rtlume.lang.RtlumeFoldingBuilder"/>
+
+        <indexPatternBuilder implementation="dev.rtlume.lang.RtlumeIndexPatternBuilder"/>
     </extensions>
 </idea-plugin>

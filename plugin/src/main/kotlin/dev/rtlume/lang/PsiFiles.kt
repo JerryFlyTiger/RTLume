@@ -5,8 +5,10 @@ import com.intellij.psi.FileViewProvider
 import javax.swing.Icon
 
 /**
- * M0/M1: flat PSI file, no children beyond the single WHOLE_FILE token.
- * Deliberately does NOT implement PsiNamedElement / PsiNameIdentifierOwner
+ * M1: flat PSI file -- children are the real JFlex token stream (keywords,
+ * identifiers, literals, ...), but still one flat list with no tree
+ * structure (PLAN.md §2: no grammar). Deliberately does NOT implement
+ * PsiNamedElement / PsiNameIdentifierOwner
  * (see PLAN.md §2): all navigation/refactoring features are owned by the
  * LSP client (slang-server), not by PSI.
  */

@@ -14,19 +14,70 @@ repositories {
     intellijPlatform {
         defaultRepositories()
     }
+    // Hosts org.jetbrains.intellij.deps.jflex:jflex, the JetBrains fork of
+    // JFlex whose generated core (CharSequence-based buffer, codePointAt
+    // overloads, etc.) actually matches idea-flex.skeleton. Plain
+    // de.jflex:jflex from Maven Central does NOT match this skeleton: it
+    // generates `char[] zzBuffer`-shaped code that fails to compile against
+    // the skeleton's `CharSequence zzBuffer` (see PLAN.md §4 M1).
+    maven("https://packages.jetbrains.team/maven/p/ij/intellij-dependencies")
 }
 
 kotlin {
     jvmToolchain(21)
 }
 
+// Lexer generation (PLAN.md §3, §4 M1): plain JFlex + IntelliJ's own
+// idea-flex.skeleton, run as a small JavaExec task, NOT the
+// org.jetbrains.grammarkit Gradle plugin.
+//
+// Why: grammarkit's last published Gradle-plugin-portal release is
+// 2023.3.0.4 (checked 2026-09-17: that's still `latest`/`release` in its
+// maven-metadata.xml, unchanged since before this project's Gradle 9.7.1/
+// IntelliJ Platform Gradle Plugin 2.19.0 stack existed). Depending on an
+// unmaintained plugin against a much newer Gradle risked burning the
+// test-fix budget on plugin-API incompatibilities rather than the lexer
+// itself, so this project uses the documented fallback directly.
+val jflex: Configuration = configurations.create("jflex")
+
 dependencies {
+    jflex("org.jetbrains.intellij.deps.jflex:jflex:1.10.17")
+
     testImplementation("junit:junit:4.13.2")
 
     intellijPlatform {
         intellijIdea(providers.gradleProperty("platformVersion"))
 
         testFramework(TestFrameworkType.Platform)
+    }
+}
+
+val generatedLexerDir = layout.buildDirectory.dir("generated/jflex")
+val generatedLexerPackageDir = generatedLexerDir.map { it.dir("dev/rtlume/lang") }
+
+val generateLexer = tasks.register<JavaExec>("generateLexer") {
+    val flexFile = layout.projectDirectory.file("src/main/grammars/Rtlume.flex")
+    val skeletonFile = layout.projectDirectory.file("src/main/grammars/idea-flex.skeleton")
+    inputs.file(flexFile)
+    inputs.file(skeletonFile)
+    outputs.dir(generatedLexerPackageDir)
+
+    classpath = jflex
+    mainClass.set("jflex.Main")
+    doFirst {
+        generatedLexerPackageDir.get().asFile.mkdirs()
+    }
+    args = listOf(
+        "--skel", skeletonFile.asFile.absolutePath,
+        "--nobak",
+        "-d", generatedLexerPackageDir.get().asFile.absolutePath,
+        flexFile.asFile.absolutePath,
+    )
+}
+
+sourceSets {
+    main {
+        java.srcDir(generateLexer.map { generatedLexerDir.get() })
     }
 }
 

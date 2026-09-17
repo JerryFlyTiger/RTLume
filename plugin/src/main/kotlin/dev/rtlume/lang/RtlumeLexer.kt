@@ -2,37 +2,55 @@ package dev.rtlume.lang
 
 import com.intellij.lexer.LexerBase
 import com.intellij.psi.tree.IElementType
+import java.io.StringReader
 
 /**
- * M0 placeholder lexer: the entire buffer is a single WHOLE_FILE token.
- * Replaced by a real JFlex lexer in M1.
+ * Wraps the JFlex-generated [_RtlumeFlexLexer] and packs/unpacks the
+ * combined state (JFlex lexical state + `` `begin_keywords `` stack) into
+ * the single int IntelliJ's [com.intellij.lexer.Lexer.getState] exposes.
+ *
+ * See PLAN.md §4 M1 for the bit layout (delegated to `_RtlumeFlexLexer`,
+ * which owns `packState()`/`restoreKeywordState()`/`lexicalStateOf()`).
+ *
+ * State 0 means "language default keyword set, top-level (YYINITIAL)
+ * lexical state" -- true by construction since an empty keyword stack
+ * (depth 0) and YYINITIAL (JFlex state 0) both pack to zero bits.
  */
-class RtlumeLexer : LexerBase() {
+class RtlumeLexer(private val languageDefaultVersion: Int) : LexerBase() {
+    private val flex = _RtlumeFlexLexer(StringReader(""))
+
     private var buffer: CharSequence = ""
-    private var startOffset = 0
     private var endOffset = 0
-    private var atStart = true
+    private var tokenType: IElementType? = null
 
     override fun start(buffer: CharSequence, startOffset: Int, endOffset: Int, initialState: Int) {
         this.buffer = buffer
-        this.startOffset = startOffset
         this.endOffset = endOffset
-        this.atStart = startOffset < endOffset
+        flex.setLanguageDefault(languageDefaultVersion)
+        flex.reset(buffer, startOffset, endOffset, _RtlumeFlexLexer.lexicalStateOf(initialState))
+        flex.restoreKeywordState(initialState)
+        advance()
     }
 
-    override fun getState(): Int = 0
+    override fun getState(): Int = flex.packState()
 
-    override fun getTokenType(): IElementType? = if (atStart) RtlumeTokenTypes.WHOLE_FILE else null
+    override fun getTokenType(): IElementType? = tokenType
 
-    override fun getTokenStart(): Int = startOffset
+    override fun getTokenStart(): Int = flex.tokenStart
 
-    override fun getTokenEnd(): Int = endOffset
+    override fun getTokenEnd(): Int = flex.tokenEnd
 
     override fun advance() {
-        atStart = false
+        tokenType = flex.advance()
     }
 
     override fun getBufferSequence(): CharSequence = buffer
 
     override fun getBufferEnd(): Int = endOffset
 }
+
+private val _RtlumeFlexLexer.tokenStart: Int
+    get() = getTokenStart()
+
+private val _RtlumeFlexLexer.tokenEnd: Int
+    get() = getTokenEnd()

@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M0 完成（2026-09-17）。下一步 M1。獨立 IDE 實際建置等使用者確認。
+> 狀態：M1 完成（2026-09-17）。下一步 M2。獨立 IDE 實際建置等使用者確認。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -167,7 +167,7 @@ M0 環境+查證 ─► M1 Lexer ─► M2 LSP ─► M3 專案設定+格式化 
   - [x] 已讀建置腳本。流程：`installers.cmd` → `build/run_build_target.sh` → `bazel.cmd`（從 JetBrains 下載 bazelisk 1.29.0）→ JetBrains 版 Bazel 9.1.0 執行 `//build:i_build_target`。README 要求至少 8 GB RAM，用 JBR 25（不含 JCEF）。
   - [ ] **實際建置：等使用者確認。** 這是第三方 repo 的建置閘門。
 - [x] 閘門指令定稿：`dev/gate.sh`（見第 5 節）。
-- **審查進度（M0 尚未 commit）**
+- **審查紀錄**
   - 第 1 輪 reviewer：已冷讀全部 28 個檔案。
     - 修了 4 項：tearDown 不再吞例外、`getScopes` 型別與 `instName` 精確斷言、`gate.sh` 強制 JDK 21、wrapper 加 `distributionSha256Sum`。
     - 不修 2 項：
@@ -201,17 +201,156 @@ M0 環境+查證 ─► M1 Lexer ─► M2 LSP ─► M3 專案設定+格式化 
     - 不修 1 項：PID 重用競態。舊子程序結束後，OS 剛好把同一個 pid 分給新的 slang-server，就會漏檢。機率極低，也無法用 mutation 驗證。
   - **審查迴圈結束，M0 已 commit。**
 
-### M1 — 語言基礎（Lexer 層）
+### M1 — 語言基礎（Lexer 層）（2026-09-17 完成）
 
-- FileType：`.v` / `.vh`（Verilog）、`.sv` / `.svh`（SystemVerilog）。
-- JFlex lexer，要處理：
-  - 關鍵字集依副檔名不同（例：`logic` 在 Verilog-2001 是合法名稱）。
-  - `` `begin_keywords `` / `` `end_keywords `` 切換關鍵字集，**狀態必須編碼進 lexer state**，否則增量重新 lex 會錯。
-  - `'` 的多種意思：`'0`、`type'(x)`、`8 'h FF`。
-  - `(*` attribute 與 `@(*)` 的區分。
-  - `` `define `` 的 `\` 續行、三引號字串 `"""`（1800-2023）、時間字面值 `10ns`、以空白結尾的 escaped identifier。
-- 平面 PSI（`ParserDefinition`）、上色、Color Settings 頁、括號配對、註解切換、TODO、摺疊。
-- 測試：lexer testData 對照檔；增量 lex 一致性測試（`begin_keywords` 區段內外編輯）。
+- [x] FileType：`.v` / `.vh`（Verilog）、`.sv` / `.svh`（SystemVerilog）。
+- [x] JFlex lexer，要處理：
+  - [x] 關鍵字集依副檔名不同（例：`logic` 在 Verilog-2001 是合法名稱）。
+  - [x] `` `begin_keywords `` / `` `end_keywords `` 切換關鍵字集，**狀態必須編碼進 lexer state**。
+  - [x] `'` 的多種意思：`'0`、`type'(x)`、`8 'h FF`。
+  - [x] `(*` attribute 與 `@(*)` 的區分。
+  - [x] `` `define `` 的 `\` 續行、三引號字串 `"""`（1800-2023）、時間字面值 `10ns`、以空白結尾的 escaped identifier。
+- [x] 平面 PSI（`ParserDefinition`）、上色、Color Settings 頁、括號配對、註解切換、TODO、摺疊。
+- [x] 測試：lexer testData 對照檔；增量 lex 一致性測試（`begin_keywords` 區段內外編輯）；fuzz 測試。
+
+**JFlex 產生路線**：用 fallback（直接跑 JFlex CLI 的 Gradle 小 task），不是 `org.jetbrains.grammarkit`。
+理由：grammarkit 在 Gradle Plugin Portal 最新版是 2023.3.0.4（查證當下 `maven-metadata.xml` 的
+`latest`/`release` 都還是這版，久未更新），跟這專案的 Gradle 9.7.1 + IntelliJ Platform Gradle
+Plugin 2.19.0 堆疊有明顯版本落差，怕把 test-fix 預算燒在外掛相容性而不是 lexer 本身，所以直接走
+文件裡寫的備案。用的 JFlex 是 `org.jetbrains.intellij.deps.jflex:jflex:1.10.17`（repo：
+`https://packages.jetbrains.team/maven/p/ij/intellij-dependencies`），**不是**
+Maven Central 的 `de.jflex:jflex`：試過 1.9.1，能產生程式碼但編譯不過——它產生的
+`Character.codePointAt(CharSequence, int, int)` 呼叫式不存在（標準 JFlex 假設 `char[]`
+緩衝區），而 `idea-flex.skeleton`（從 `intellij-community` tag `idea/2026.2.3` 的
+`tools/lexer/idea-flex.skeleton` 抓的）用的是 `CharSequence zzBuffer`。JetBrains 的 fork
+版本產生的核心程式碼才跟這份 skeleton 匹配。
+
+**state bit 排版**（`Rtlume.flex` 內 `packState()`/`restoreKeywordState()`，`RtlumeLexer.kt` 呼叫）：
+- bit 0-4：JFlex 的 `zzLexicalState`（YYINITIAL=0，其餘幾個 state 都 < 32；第 1 輪 review 後新增
+  `ATTR_STATE_IN_DEFINE`，id 是 10，一樣 < 32，bit 寬度沒變）。
+- bit 5-7：`` `begin_keywords `` 堆疊深度（0-4，3 bits）。
+- bit 8-11 / 12-15 / 16-19 / 20-23：堆疊裡最多 4 層的 keyword version id（每層 4 bits，9 個版本用 0-8）。
+- state 0 = 深度 0（用語言預設關鍵字集）+ YYINITIAL，符合「initial state 0 必須是語言預設」的要求。
+- **cap = 4 層**：超過就靜默忽略該次 push（維持目前 active version 不變）；對應的
+  `` `end_keywords `` 會在堆疊真的空的時候變成 no-op（不會誤 pop 到別的 frame）。
+  未知版本字串（`` `begin_keywords "not-a-real-version" ``）：維持目前的 set（push 目前 active
+  version 的複本，不是不 push），這樣巢狀時的 pop 次數還是對得上。
+
+**關鍵字表來源**：slang `source/parsing/LexerFacts.cpp`，tag `v11.0`：
+`https://raw.githubusercontent.com/MikePopoloski/slang/v11.0/source/parsing/LexerFacts.cpp`。
+已核對 PLAN.md 原本寫的幾個 sanity-check delta（2001 加 generate 家族、noconfig 減 config 家族、
+2005 加 uwire、2009 加 accept_on 等、2012 加 implements 等）全部符合；v11.0 原始碼也證實
+1800-2017／1800-2023 確實沒有在 1800-2012 之上加新關鍵字。
+
+**JFlex 這個 skeleton 的一個大坑（花最多時間 debug 的地方）**：一開始用「JFlex state +
+不 return 的規則慢慢累積內容，最後一條規則才 return 整個 token」這種寫法做多行 block
+comment／string（業界常見寫法），結果整個 lexer 在遇到未關閉的 block comment 時
+**OOM**（黑洞式無窮迴圈）。根因：`idea-flex.skeleton` 的 `getTokenStart()`/`getTokenEnd()`
+是 `final`，直接算自 `zzStartRead`，而 JFlex 產生的核心程式碼**每一輪外層 `while(true)`
+都會把 `zzStartRead` 重設到當前位置**——包括動作沒有 `return` 的那幾輪。所以「不 return、
+留著繼續吃字元」這招在別的 skeleton 可能有效，在這裡會把先前吃掉的內容全部丟掉，只留最後一小
+段當作 token 範圍；而「未關閉」情境的 `<<EOF>>` 規則因為 token 範圍算錯（長度變 0）就會不斷
+重複觸發，永遠回傳非 null token，外層呼叫端的 `while (tokenType != null)` 迴圈就卡死。修法：
+block comment／string／triple-quoted string 全部改成**一條完整的正規表示式從頭吃到尾**
+（例如 `"/*" ([^*]|\*+[^*/])* \*+ "/"`），不再依賴多輪狀態累積；未關閉的情況另外配一條「不要求
+結尾」的规則（一樣是單一正規表示式，靠 greedy 吃到真正的 EOF 或行尾），靠 longest-match 保證
+兩條規則不會互相搶錯。已把這個教訓直接寫進 `Rtlume.flex` 的註解，避免以後又踩到。
+
+**測試 restart 的一個陷阱**：`Lexer.getState()` 是在某個 token 的動作已經跑完之後才查詢的，
+所以「查到的 state」其實是**下一個 token**該用的 restart state，不是這個 token自己的。
+`LexerTestUtil.assertRestartConsistency` 一開始寫反了（拿 token i 自己的 state 去 restart
+在 token i 的開頭），被 `apostrophes_and_attrs.sv` 的 `8'h FF` 案例抓到（restart 後 `FF`
+被判成 IDENTIFIER 不是 NUMBER，因為漏掉了「還在 BASED_VALUE_STATE」這件事）。已修正並用
+mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真的會抓到 state 包裝壞掉的情況，
+不是空跑。
+
+**其他值得記的決定**：
+- 特殊拿掉 `SyntaxHighlighterBase.EMPTY`（deprecated field）：一開始改成自己的
+  `private val EMPTY = emptyArray<TextAttributesKey>()`，結果同名的繼承成員蓋掉了它，
+  `verifyPlugin` 還是報 deprecated API——Kotlin 在 class body 內查無限定名稱時，繼承成員
+  優先於同檔案的 top-level val。改名成 `NO_HIGHLIGHTS` 才真的擋掉。
+- `'1abc`（unbased-unsized 後面接更多 identifier 字元）這種不合法輸入，目前會被判成
+  `UNBASED_UNSIZED_LITERAL` + `IDENTIFIER`，而不是嚴格照 LRM「只有後面不是 identifier
+  字元才算」。已知限制、故意不修：合法 SystemVerilog 不會出現這種輸入，且要精確擋掉需要
+  JFlex 做不到的否定前瞻（`[^a-zA-Z0-9_$]` 這種排除 class 在 EOF 位置無法判定「沒有下一個
+  字元」，會製造另一個邊角案例）。
+- 系統識別碼（`$display` 等）採「`$` 開頭皆算」的寬鬆規則，不是只認 LRM 列出的固定清單，
+  因為 SystemVerilog 允許工具自訂 `$name` 系統函式。
+- TODO 支援走 `com.intellij.psi.impl.search.IndexPatternBuilder`（平面 PSI 沒有
+  `PsiComment`，走不了 PSI-based 路徑），沒有另外註冊 `todoIndexer`。
+
+- **審查進度**
+  - 第 1 輪 reviewer：已冷讀全部 M1 檔案。
+    - 修了 7 項：
+      - `DEFINE_LINE_STATE` 永遠不會離開（HIGH）：共用的 `{WHITE_SPACE}` 規則會 match `\r\n`，
+        跟 `DEFINE_LINE_STATE` 自己的换行退出規則搶到同長度，宣告順序在前的共用規則贏，
+        結果離開規則永遠不會觸發。修法：`DEFINE_LINE_STATE` 不再共用那條規則，空白處理留在
+        自己的區塊。先寫了會在舊程式碼上失敗的 characterization 測試，確認真的失敗後才修。
+      - 摺疊 placeholder 硬寫死 `"begin"`/`"end"`：改成從實際 open/close token 文字取
+        （`module ... endmodule`、`case ... endcase` 等）。
+      - `ATTR_STATE` 關閉時永遠回 `YYINITIAL`：`` `define `` 裡開的屬性會丟失 define 狀態。
+        新增 `ATTR_STATE_IN_DEFINE` xstate，`*)` 依開啟時的來源分別回到 `YYINITIAL` 或
+        `DEFINE_LINE_STATE`。
+      - 缺正面關鍵字存在性測試：補了 `uwire`（.v 預設 1364-2005、`` `begin_keywords ``
+        下 1364-2005／1800-2023）、`generate`（2001-noconfig delta 新增）、`config`
+        （2001 有、2001-noconfig 沒有）、`checker`（2009 新增）、`nettype`（2012 新增）、
+        `logic`（1800-2005 新增），每個都補了存在與不存在兩種斷言。
+      - `KeywordTables.kt` 的 `"ifnone"` 同時列在 1995 表和 2001-noconfig 表：對照
+        slang `LexerFacts.cpp` v11.0，上游本身也重複列（第 111、185 行），照指示只留 1995
+        一份，留註解說明。
+      - `"abc\`（結尾一個孤立反斜線）在 EOF 會多出一個 `BAD_CHARACTER`：`STRING_BODY`
+        加一個 bare `\` 的 alternative，只在沒有更多輸入可續行/跳脫時才會被選中
+        （longest-match 保證有更多輸入時仍優先吃 `\\.` 或續行形式）。
+      - golden test 少了 `.txt` 就自動 bootstrap：改成預設直接失敗，只有帶
+        環境變數 `RTLUME_UPDATE_GOLDEN=true` 才會重新產生（原本也寫了 `-D` 系統屬性，第 2 輪發現傳不進測試 JVM，已拿掉）。
+    - 額外補強：加了 `assertFinalLexicalStateIsZeroForPlainNewlineEnding`（golden test
+      共用），檢查每個「以純換行結尾、不是結尾在未關閉註解/字串裡」的 golden 檔案，
+      lexer 最終狀態的 lexical-state 部分必須是 0；也對 `BEGIN_KEYWORDS_ARG_STATE`、
+      `ATTR_STATE`、`BASED_VALUE_STATE` 各補了「會回到 0」的斷言。
+    - 不修 0 項：這輪 reviewer 提出的項目全部處理了。
+  - 實作者自查：item 1、3、6 的新測試在修復前的程式碼上確認會失敗（`expected:<0> but was:<4>` 等）。
+  - Mutation（主對話執行，13 項全部被測試抓到，都是測試失敗而非編譯錯誤）：
+    - 關鍵字版本：`start()` 不設語言預設、堆疊上限 `<` 改 `<=`、未知版本改成 id 0、pop 不檢查下溢、`packState` 只存第一層、restore 強制深度 0 ✅
+    - 摺疊：`indexOfLast` 改 `indexOfFirst`、placeholder 改回寫死 `begin`/`end` ✅
+    - 刪掉 `uwire` 表項 ✅
+    - `DEFINE_LINE_STATE` 放回共用空白規則（5 個測試失敗）✅
+    - `ATTR_STATE_IN_DEFINE` 的 `*)` 改回 `YYINITIAL` ✅
+    - `STRING_BODY` 拿掉孤立 `\` ✅
+    - 刪掉一個 golden `.txt` ✅
+  - **`./dev/gate.sh` 全綠，5 個既有 golden `.txt` 內容沒有因為這輪修復而改變**（表示原本
+    的 testData 沒有踩到這幾個 bug 的場景）。
+  - 第 2 輪 reviewer：已冷讀第 1 輪修正。
+    - 修了 3 項：
+      - `ATTR_STATE_IN_DEFINE` 吃掉未跳脫換行（MEDIUM-HIGH）：這個 state 掛在共用的
+        `{WHITE_SPACE}` 規則下，該規則也會 match `\r\n`，導致 `` `define `` 裡開了屬性
+        沒關就碰到真正的換行時不會結束 define。修法：仿照 `DEFINE_LINE_STATE`，
+        `ATTR_STATE_IN_DEFINE` 不再共用那條規則，改成自己一塊：非跳脫換行直接
+        `yybegin(YYINITIAL)`，`\` + 換行是 `MACRO_LINE_CONTINUATION`，其餘空白照舊。
+      - 文件宣稱的 `-Drtlume.updateGolden=true` 傳不到 fork 出來的測試 JVM：Gradle test
+        是獨立 JVM，指令列的 `-D` 系統屬性不會自動轉發進去，環境變數才會被繼承。改成只
+        認環境變數 `RTLUME_UPDATE_GOLDEN=true`，拿掉 `System.getProperty` 那條路徑，
+        KDoc 跟錯誤訊息一起改字。
+      - golden test 的「最終狀態是否為 0」skip 判斷過寬：只要最後一個非空白 token 是
+        `BLOCK_COMMENT`/`STRING` 就跳過檢查，即使那個 token 已經正常關閉、後面還接著
+        換行——像 `` `define GREETING "hi"\n `` 這種檔案就完全沒被這個檢查覆蓋到。改成
+        只有在那個 token 真的一路吃到輸入結尾（EOF-terminated，真正未關閉）時才跳過。
+    - 額外補的 golden fixture：`define_terminated_trailing.sv`，結尾是
+      `` `define GREETING "hi"\n `` 加 `` `define NOTE /* note */\n ``，透過環境變數產生
+      `.txt` 後手動核對每個 token。
+    - 不修 1 項：巢狀 `(* (* *) *)` 屬性目前是攤平追蹤（沒有深度計數器）。LRM 文法本身
+      不允許屬性巢狀，所以維持現狀。
+    - Mutation（主對話執行）：
+      - `ATTR_STATE_IN_DEFINE` 放回共用空白規則 → 失敗 ✅
+      - `DEFINE_LINE_STATE` 放回共用空白規則、只跑 golden test → 失敗 ✅；同上再加回舊的 skip 條件 → 通過（證明是新 skip 條件抓到的）✅
+      - 刪掉 `generate`／`config`／`logic`／`checker`／`nettype` 表項 → 各自失敗 ✅
+      - 摺疊區段起點改成結束 token → 失敗 ✅
+  - 第 3 輪 reviewer：已冷讀第 2 輪修正，程式碼沒有要修的東西。
+    - 修了 1 項（文件）：本檔第 1 輪紀錄還寫著 `-D` 能重新產生 golden，已改正。
+    - 不修 1 項：沒有 fixture 能單獨證明「新 skip 條件」對 `ATTR_STATE_IN_DEFINE` 的價值。
+      這個 state 的換行退出已由單元測試直接斷言 state 為 0（mutation 已驗證），
+      skip 條件本身也已用 `DEFINE_LINE_STATE` 的雙重 mutation 驗證，再補 fixture 是重複防線。
+    - 已知小缺口（不修）：`\` 後面只接 `\r`（沒有 `\n`）不算續行。與 `DEFINE_LINE_STATE` 一致，實務上遇不到。
+  - **審查迴圈結束，M1 已 commit。**
 
 ### M2 — LSP 整合（第一個「好用」的版本）
 

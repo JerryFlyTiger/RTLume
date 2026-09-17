@@ -7,8 +7,8 @@ import com.intellij.psi.impl.source.tree.LeafPsiElement
 import com.intellij.psi.tree.IElementType
 
 /**
- * M0/M1: consumes every token as a single flat sequence of leaves under
- * the file root. No nesting, no structure.
+ * M1: consumes every JFlex token as a single flat sequence of leaves under
+ * the file root. No nesting, no structure (PLAN.md §2).
  */
 object FlatPsiParser : PsiParser {
     override fun parse(root: IElementType, builder: PsiBuilder): ASTNode {
