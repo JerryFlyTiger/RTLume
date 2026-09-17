@@ -9,6 +9,9 @@ build/
 *.iml
 out/
 
+# Claude Code agent worktrees (temporary, each is its own checkout)
+.claude/worktrees/
+
 # IntelliJ Platform sandbox / verifier caches
 .intellijPlatform/
 

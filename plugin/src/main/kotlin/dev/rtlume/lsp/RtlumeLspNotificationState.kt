@@ -10,6 +10,8 @@ import java.util.concurrent.ConcurrentHashMap
  * already seen, so PLAN.md §4 M2 spec 2's "同一個專案同一個原因只跳一次，
  * 設定變更後重置" holds: [RtlumeSettingsConfigurable.apply][dev.rtlume.settings.RtlumeSettingsConfigurable.apply]
  * calls [reset] so a fix (or a new problem) is eligible to notify again.
+ * Shutdown-unexpectedly dedup does *not* use this service - it's per
+ * [RtlumeLspClientDescriptor] instance instead, see that class's KDoc.
  */
 @Service(Service.Level.PROJECT)
 class RtlumeLspNotificationState {

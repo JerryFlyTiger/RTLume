@@ -12,15 +12,25 @@ import dev.rtlume.settings.RtlumeSettingsConfigurable
 /**
  * "Server can't be started" must never fail silently (PLAN.md §4 M2 spec 2).
  * The notification group itself is registered in plugin.xml.
+ *
+ * Both public functions here can run on a background thread after the
+ * project has already been disposed (e.g. the project closes while a client
+ * is still starting up - see [RtlumeLspClientDescriptor.lspServerListener]'s
+ * KDoc), so both guard on [Project.isDisposed] first: `project.service()`
+ * (used by [RtlumeLspNotificationState.getInstance]) throws
+ * `AlreadyDisposedException` on a disposed container
+ * (`ComponentManagerImpl.doGetService`), uncaught, unlike the platform's own
+ * `Notifications.Bus.notify`, which silently no-ops for a disposed project
+ * (`Notifications.java:63-77`).
  */
 object RtlumeLspNotifications {
 
     private const val GROUP_ID = "RTLume LSP"
 
     private const val REASON_SERVER_NOT_FOUND = "server-not-found"
-    private const val REASON_SHUTDOWN_UNEXPECTEDLY = "shutdown-unexpectedly"
 
     fun notifyServerNotFound(project: Project, configuredPath: String) {
+        if (project.isDisposed) return
         if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_SERVER_NOT_FOUND)) return
 
         val content = if (configuredPath.isBlank()) {
@@ -33,8 +43,15 @@ object RtlumeLspNotifications {
         notify(project, content)
     }
 
+    /**
+     * Dedup is the caller's job, not this function's: [RtlumeLspClientDescriptor.lspServerListener]
+     * only calls this once per descriptor instance (PLAN.md §4 M2), so a
+     * project-wide reason here would either swallow a second, unrelated
+     * client's crash or need resetting on every restart - see that class's
+     * KDoc.
+     */
     fun notifyServerShutdownUnexpectedly(project: Project) {
-        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_SHUTDOWN_UNEXPECTEDLY)) return
+        if (project.isDisposed) return
 
         notify(
             project,

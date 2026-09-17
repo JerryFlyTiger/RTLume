@@ -60,6 +60,17 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
     /** Counts `initialize` calls - a settings Apply that restarts the client shows up as a second one. */
     val initializeRequests = AtomicInteger(0)
 
+    /**
+     * Counts `exit` notifications - the platform sends one at the end of a
+     * *graceful* `shutdownExitDisconnect` (after `shutdown` succeeds), so
+     * this is the observable signal that a stop/restart's background
+     * shutdown sequence for a still-alive connection has actually finished,
+     * not just that the client was removed from
+     * [com.intellij.platform.lsp.api.LspClientManager]'s tracked list (which
+     * happens synchronously, before the background work runs).
+     */
+    val exitRequests = AtomicInteger(0)
+
     var referencesResponse: List<Location> = emptyList()
     var renameResponse: WorkspaceEdit? = null
     var definitionResponse: List<Location> = emptyList()
@@ -102,7 +113,9 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
 
     override fun shutdown(): CompletableFuture<Any> = CompletableFuture.completedFuture(null)
 
-    override fun exit() = Unit
+    override fun exit() {
+        exitRequests.incrementAndGet()
+    }
 
     override fun getTextDocumentService(): TextDocumentService = this
 

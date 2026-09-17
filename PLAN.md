@@ -434,9 +434,25 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
 
 - 跟規格不同的地方：
   - `LspClientManagerListener` 是 `@ApiStatus.Internal`，正式程式碼用了會讓 `verifyPlugin` 失敗（實測）。
-  - 所以「server 意外結束」改成每次開 RTLume 檔案時檢查 `LspClient.state`。
-  - 代價：server 掛掉後要等下一次開檔才通知。平台狀態列 widget 本身有「Restart」動作。
-  - 平台不會自動重啟已經是 `ShutdownUnexpectedly` 的 client（`LspClientManagerImpl.ensureStarted` 看到同 id 就不動作）。
+  - 改用公開 API `LspClientDescriptor.lspServerListener`（`platform/lsp/src/api/LspClientDescriptor.kt:304`）：
+    `RtlumeLspClientDescriptor` 覆寫它，`serverStopped(shutdownNormally = false)`
+    （`LspServerListener.kt:35`，由 `Lsp4jServerConnector.kt:153` 呼叫）時立刻推播通知，
+    不用等下一次開檔。專案關閉（在 client 已經 Running 之後）、設定 Apply、widget 的
+    Restart/Stop 都會傳 `shutdownNormally = true`，不會誤觸發——**但有一個例外**：
+    專案在 client 還在 `Initializing` 時就關閉，平台自己的 `LspClientImpl.connect`
+    會接住它自己丟的 `AlreadyDisposedException` 並呼叫 `ensureServerStopped(false)`
+    （`LspClientImpl.kt:257-263`），也就是「已關閉的專案」+
+    `shutdownNormally = false`。這個情況下 `RtlumeLspNotifications` 兩個對外函式
+    都先擋 `project.isDisposed`（`Notifications.Bus.notify` 自己也這樣擋，見
+    `Notifications.java:63-77`），不會丟 `AlreadyDisposedException`，但也確實不通知。
+  - Dedup 不是掛在專案上，是掛在 `RtlumeLspClientDescriptor` **這個 instance** 上
+    （一個 `AtomicBoolean`）：每次重啟（`RtlumeLspIntegrationProvider.fileOpened`
+    重新呼叫）都會建立全新的 descriptor/listener，所以 crash → 重啟 → 再 crash
+    自然各通知一次——即使重啟後的那次從來沒有成功 `serverInitialized` 過也一樣。
+    （原本掛在 `RtlumeLspNotificationState`、靠 `serverInitialized` 重置的設計有兩個洞：
+    同一個專案如果曾經有兩個 RTLume client，一個 crash 會蓋掉另一個的通知；
+    一直重啟失敗、從來沒 `serverInitialized` 過的話則只會通知一次就再也不通知。）
+  - 平台不會自動重啟已經是 `ShutdownUnexpectedly` 的 client（`LspClientManagerImpl.ensureStarted` 看到同 id 就不動作），所以不會有通知迴圈。
 - inlay hints：試過兩種方法，真 server 都回傳空陣列。**沒有加測試，M2 不再追。**
   - `.slang/server.json` 設 `{"inlayHints":{"portTypes":true,"activeParameterValues":true}}`。
   - `slang.setBuildFile` 之後 `slang.setTopLevel`。
@@ -479,6 +495,57 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
 - 第 3 輪 reviewer：已冷讀第 2 輪修正，沒有要修的東西。
   - 已對照平台原始碼確認：server 不支援 prepareRename 時，`LspRenameHandler` 只在 `getRenameableRangeAtOffset` 回傳範圍時才開始 template，回傳 null 就直接結束、不送請求（`LspRenameHandler.kt:70,108-111`）。
 - **審查迴圈結束，M2 已 commit。**
+
+#### 未解決事項第 1 項（server 意外結束要立刻通知）的審查紀錄（2026-09-18）
+
+- 第 1 輪 reviewer：冷讀首版實作。
+  - 修了 4 項：
+    - 專案在 client 還在初始化時關閉，平台會傳 `shutdownNormally = false`
+      （`LspClientImpl.kt:257-263`），會誤報而且對已 disposed 的專案取 service 會丟
+      `AlreadyDisposedException`。兩個通知函式都先擋 `project.isDisposed`。
+    - 假 server 的崩潰測試每條卡 10 秒：socket 通道的 `isConnectionAlive()` 只看自己這端的
+      `socket.isClosed`（`Lsp4jServerConnectorSocket.kt:90-95`），偵測不到對端關閉，
+      平台照樣送 `shutdown` 並等滿寫死的 10 秒。原本的註解說反了，已改正。
+      tearDown 改成先正常停 client 再關假 server，整個測試類別從約 98 秒降到約 48 秒。
+    - dedup 改成掛在 descriptor instance 上（見上方「實作結果」）。
+    - PLAN.md 原本寫「不會誤觸發」沒有但書。
+- 第 2 輪 reviewer：冷讀修復輪 + CI 檢查腳本。
+  - 修了 3 項：restart 測試改成先記錄 exit 計數基準、並等舊 client 從清單消失；
+    `dev/check-real-server-tests.sh` 也斷言 `failures`/`errors` 為 0；
+    把「這個 10 秒無法避免」的註解語氣放寬（假 server 其實可以先回應 `shutdown` 或用
+    `SO_LINGER = 0`，只是沒有實作驗證）。
+  - **不採用 2 項（查證後與檔案內容不符）**：
+    - 說 `RtlumeLspClientDescriptorTest` 三個測試只是在測試檔裡複製一份等價邏輯、
+      沒有驅動生產程式碼。實際上它們建構真的 `RtlumeLspClientDescriptor` 並呼叫
+      `lspServerListener.serverStopped(...)`，mutation 也證實它們會被打紅。
+    - 說 `reset()` 改成空函式沒有任何測試會失敗。實際上
+      `testServerNotFoundNotifiesAgainAfterReset` 會失敗（mutation 實測）。
+- Mutation（主對話執行，跑在從 index 建出來的拋棄式 worktree）：
+  - listener 的 body 改成不做事 → 假 server、真 server、descriptor 三組測試都失敗 ✅
+  - `!shutdownNormally` 反轉 → 崩潰測試與「正常停止不該通知」測試共 8 條失敗 ✅
+  - 拿掉 per-instance dedup → `testShutdownUnexpectedlyDedupIsPerDescriptorInstance` 失敗 ✅
+  - dedup 改成所有 instance 共用 → 重複崩潰與跨檔案測試共 6 條失敗 ✅
+  - 拿掉 `notifyServerNotFound` 的 `isDisposed` 防線 → disposed project 測試失敗 ✅
+  - `reset()` 改成空函式 → 2 條失敗 ✅
+  - **存活 1 條**：拿掉 `notifyServerShutdownUnexpectedly` 的 `isDisposed` 防線。
+    原因是這個函式已經不再取 project service，只呼叫 `Notification.notify(project)`，
+    而平台自己就會擋 disposed project（`Notifications.java:63-77`）。這層防線是重複保險，
+    行為上觀察不到差異，保留是為了讓兩個對外函式的規則一致。
+- 第 3 輪 reviewer：冷讀尾段（測試等待條件、檢查腳本、本節紀錄）。
+  - 確認第 2 輪那兩條不採用的發現確實不成立（它逐行核對了測試內容）。
+  - Mutation（主對話執行）：檢查腳本拿掉 `failures`/`errors` 斷言後，
+    對一份「5 個測試、1 個失敗」的報告回傳 0（會放行），加了之後回傳 1 ✅
+  - **不修 3 項**：
+    - restart 測試裡「等舊 client 從清單消失」這個等待是多餘的：平台在
+      `ensureServerStopped` 裡先把 client 移出清單才送 `shutdown`/`exit`
+      （`LspClientImpl.kt:281-307`：第 283 行更新清單、第 307 行才 `shutdownAndExit()`；
+      清單移除在 `LspClientManagerImpl.kt:220`），
+      所以等到 exit 計數增加時它一定已經被移除。保留當作防禦性斷言，
+      失敗時的訊息也比較好讀。
+    - exit 計數的基準值目前一定是 0（`setUp` 每條測試都建新的假 server），
+      所以 `>= 基準 + 1` 現在等同 `>= 1`。保留是為了將來有「重啟兩次」的測試時不會踩雷。
+    - 崩潰測試的 KDoc 提到「假 server 可以先回應 `shutdown` 再離開」——在崩潰情境下
+      假 server 其實已經先關掉了。措辭本來就寫明「沒有實作驗證」，不再調整。
 
 ### M3 — 專案設定與格式化
 

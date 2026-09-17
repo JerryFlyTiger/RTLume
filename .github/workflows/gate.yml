@@ -54,6 +54,9 @@ jobs:
       - name: Gate
         run: dev/gate.sh
 
+      - name: Check real-server tests ran
+        run: dev/check-real-server-tests.sh
+
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v7

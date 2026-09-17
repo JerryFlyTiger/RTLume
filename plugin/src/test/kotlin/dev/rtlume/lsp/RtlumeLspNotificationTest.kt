@@ -2,6 +2,7 @@ package dev.rtlume.lsp
 
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClientDescriptor
@@ -10,6 +11,7 @@ import com.intellij.platform.lsp.api.LspIntegrationProvider
 import dev.rtlume.RtlumePlatformTestCase
 import dev.rtlume.settings.RtlumeSettings
 import java.io.File
+import java.lang.reflect.Proxy
 
 /**
  * PLAN.md §4 M2 spec 2: a slang-server that can't be started must never
@@ -24,9 +26,8 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
     // both RtlumeLspNotificationState (a project-level service) and any real
     // client an earlier test's configureByText auto-started (via the
     // plugin.xml-registered provider, since slang-server is on PATH in this
-    // dev/CI environment) must be cleared, or they leak into this class's
-    // assertions - in particular notifyIfAnyClientShutDownUnexpectedly would
-    // see a stale client left by some unrelated earlier test.
+    // dev/CI environment) must be cleared, or a stale client (and its
+    // notifications) leak into this class's assertions.
     override fun setUp() {
         super.setUp()
         LspClientManager.getInstance(project).stopClients(RtlumeLspIntegrationProvider::class.java)
@@ -84,12 +85,52 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         assertEquals(2, notifications.size)
     }
 
-    fun testShutdownUnexpectedlyNotifiesOnce() {
+    /**
+     * Unlike [RtlumeLspNotifications.notifyServerNotFound], this function no
+     * longer dedups by itself - [RtlumeLspClientDescriptor.lspServerListener]
+     * does, once per descriptor instance (see that class's KDoc and
+     * [RtlumeFakeServerFeatureTest] for the end-to-end per-instance dedup
+     * coverage). Calling it directly twice must therefore notify twice.
+     */
+    fun testShutdownUnexpectedlyDoesNotDedupByItself() {
         val notifications = collectNotifications {
             RtlumeLspNotifications.notifyServerShutdownUnexpectedly(project)
             RtlumeLspNotifications.notifyServerShutdownUnexpectedly(project)
         }
-        assertEquals(1, notifications.size)
+        assertEquals(2, notifications.size)
+    }
+
+    /**
+     * PLAN.md §4 M2: [RtlumeLspClientDescriptor.lspServerListener]'s
+     * `serverStopped` can run on a background thread after the project has
+     * already closed (`LspClientImpl.kt:257-263`'s `AlreadyDisposedException`
+     * path from a project closing mid-initialize). Both public entry points
+     * must guard on [Project.isDisposed] instead of letting `project.service()`
+     * throw `AlreadyDisposedException` uncaught on that thread.
+     *
+     * A dynamic proxy (rather than a real disposed [Project], which needs a
+     * full heavy-fixture project lifecycle to construct and tear down) is
+     * enough here: both entry points must return right after checking
+     * [Project.isDisposed] and touch nothing else, so any other method call
+     * reaching this proxy is itself a test failure.
+     */
+    fun testNotificationEntryPointsDoNotThrowForDisposedProject() {
+        val disposedProject = Proxy.newProxyInstance(
+            Project::class.java.classLoader,
+            arrayOf(Project::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "isDisposed" -> true
+                "toString" -> "disposed-project-test-double"
+                "hashCode" -> 0
+                "equals" -> false
+                else -> fail("expected no calls past the isDisposed guard, got Project.${method.name}")
+            }
+        } as Project
+
+        // Must not throw - that's the whole point of this test.
+        RtlumeLspNotifications.notifyServerShutdownUnexpectedly(disposedProject)
+        RtlumeLspNotifications.notifyServerNotFound(disposedProject, "/does/not/exist")
     }
 
     fun testFileOpenedDoesNotStartClientWhenConfiguredServerPathIsInvalid() {

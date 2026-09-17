@@ -3,6 +3,8 @@ package dev.rtlume.lsp
 import com.intellij.codeInsight.template.impl.TemplateManagerImpl
 import com.intellij.find.actions.FindUsagesAction
 import com.intellij.lang.annotation.HighlightSeverity
+import com.intellij.notification.Notification
+import com.intellij.notification.Notifications
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
@@ -165,5 +167,45 @@ class RtlumeRealServerFeatureTest : RtlumeHeavyLspTestCase() {
             contents.left.joinToString("\n") { either -> if (either.isLeft) either.left else either.right.value }
         }
         assertFalse("expected non-empty hover content, got: $hover", text.isBlank())
+    }
+
+    /**
+     * Real-server companion of [RtlumeFakeServerFeatureTest.testCrashNotifiesImmediatelyWithoutOpeningAnotherFile]:
+     * killing the actual slang-server child process must push a notification
+     * immediately, without opening another file.
+     */
+    fun testRealServerCrashNotifiesImmediatelyWithoutOpeningAnotherFile() {
+        val psiFile = myFixture.addFileToProject("crash_real.sv", "module top; endmodule\n")
+        myFixture.configureFromExistingVirtualFile(psiFile.virtualFile)
+        openFileAndWaitForLspClient(psiFile.virtualFile)
+
+        val notifications = mutableListOf<Notification>()
+        val disposable = Disposer.newDisposable()
+        try {
+            project.messageBus.connect(disposable).subscribe(
+                Notifications.TOPIC,
+                object : Notifications {
+                    override fun notify(notification: Notification) {
+                        notifications.add(notification)
+                    }
+                },
+            )
+
+            val childProcesses = slangServerChildProcesses()
+            assertTrue("expected at least one slang-server child process once the client reached Running", childProcesses.isNotEmpty())
+            childProcesses.forEach { it.destroyForcibly() }
+
+            // No further file is opened anywhere in this test - the
+            // notification must arrive from the crash push alone.
+            PlatformTestUtil.waitWithEventsDispatching(
+                "expected a shutdown-unexpectedly notification once the real slang-server process was killed, without opening another file",
+                { notifications.isNotEmpty() },
+                20,
+            )
+        } finally {
+            Disposer.dispose(disposable)
+        }
+        assertEquals(1, notifications.size)
+        assertTrue(notifications.single().content.contains("stopped unexpectedly"))
     }
 }

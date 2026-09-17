@@ -1,5 +1,8 @@
 package dev.rtlume.lsp
 
+import com.intellij.notification.Notification
+import com.intellij.notification.Notifications
+import com.intellij.openapi.util.Disposer
 import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
 import com.intellij.platform.lsp.api.customization.LspFormattingDisabled
 import com.intellij.platform.lsp.api.customization.LspRenameSupport
@@ -92,5 +95,72 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
         assertTrue(diagnosticsCustomizer.shouldAskServerForDiagnostics(svFile))
         assertFalse(diagnosticsCustomizer.shouldAskServerForDiagnostics(svhFile))
         assertFalse(diagnosticsCustomizer.shouldAskServerForDiagnostics(vhFile))
+    }
+
+    private fun collectNotifications(block: () -> Unit): List<Notification> {
+        val notifications = mutableListOf<Notification>()
+        val disposable = Disposer.newDisposable()
+        try {
+            project.messageBus.connect(disposable).subscribe(
+                Notifications.TOPIC,
+                object : Notifications {
+                    override fun notify(notification: Notification) {
+                        notifications.add(notification)
+                    }
+                },
+            )
+            block()
+        } finally {
+            Disposer.dispose(disposable)
+        }
+        return notifications
+    }
+
+    /**
+     * PLAN.md §4 M2: shutdown-unexpectedly dedup lives on the descriptor
+     * instance itself ([RtlumeLspClientDescriptor.lspServerListener]'s KDoc),
+     * not on a project-wide reason, so repeated calls on the *same* instance
+     * dedup - see [testNewDescriptorInstanceNotifiesAgainWithoutEverInitializing]
+     * for the companion "different instance" case.
+     */
+    fun testShutdownUnexpectedlyDedupIsPerDescriptorInstance() {
+        val descriptor = RtlumeLspClientDescriptor(project, "slang-server")
+
+        val notifications = collectNotifications {
+            descriptor.lspServerListener.serverStopped(false)
+            descriptor.lspServerListener.serverStopped(false)
+        }
+
+        assertEquals("repeated calls on the same descriptor instance must dedup", 1, notifications.size)
+    }
+
+    /**
+     * A *different* instance (what a restart actually creates - see
+     * [RtlumeLspIntegrationProvider.fileOpened]) starts with its own,
+     * untouched dedup state and notifies again - even though
+     * `serverInitialized` was never called on either instance, i.e. even a
+     * restart that never successfully initializes still notifies each time.
+     */
+    fun testNewDescriptorInstanceNotifiesAgainWithoutEverInitializing() {
+        val firstAttempt = RtlumeLspClientDescriptor(project, "slang-server")
+        val secondAttempt = RtlumeLspClientDescriptor(project, "slang-server")
+
+        val notifications = collectNotifications {
+            firstAttempt.lspServerListener.serverStopped(false)
+            secondAttempt.lspServerListener.serverStopped(false)
+        }
+
+        assertEquals("a fresh descriptor instance must notify again", 2, notifications.size)
+    }
+
+    /** Companion of the two tests above: a *normal* stop must never notify. */
+    fun testShutdownNormallyDoesNotNotify() {
+        val descriptor = RtlumeLspClientDescriptor(project, "slang-server")
+
+        val notifications = collectNotifications {
+            descriptor.lspServerListener.serverStopped(true)
+        }
+
+        assertTrue(notifications.isEmpty())
     }
 }

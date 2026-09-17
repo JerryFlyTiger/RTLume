@@ -8,6 +8,7 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspCommunicationChannel
+import com.intellij.platform.lsp.api.LspServerListener
 import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
 import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspDiagnosticsSupport
@@ -19,6 +20,7 @@ import com.intellij.psi.PsiFile
 import dev.rtlume.lang.RtlumeTokenTypes
 import dev.rtlume.lang.isRtlumeFile
 import dev.rtlume.lang.isRtlumeFileType
+import java.util.concurrent.atomic.AtomicBoolean
 import org.eclipse.lsp4j.Diagnostic
 import org.jetbrains.annotations.TestOnly
 
@@ -59,6 +61,41 @@ class RtlumeLspClientDescriptor(
      */
     override fun createCommandLine(): GeneralCommandLine =
         GeneralCommandLine(serverPath).withWorkDirectory(roots.firstOrNull()?.path)
+
+    /**
+     * Pushes an immediate notification the moment the server dies (PLAN.md §4
+     * M2 spec: notify as soon as it happens, never on an intentional stop) -
+     * except while the *project itself* is disposed, which the platform can
+     * legitimately trigger with `shutdownNormally = false`: closing a project
+     * while a client is still initializing makes `LspClientImpl.connect`
+     * catch its own `AlreadyDisposedException` and call
+     * `ensureServerStopped(false)` (`LspClientImpl.kt:257-263`), i.e. an
+     * *unexpected* shutdown on an *already-disposed* project. [notify]'s
+     * disposed-project guard is what makes that safe here, not this class.
+     *
+     * Otherwise, [LspServerListener.serverStopped] is called with
+     * `shutdownNormally = false` only for crashes/disconnects/initialize
+     * failures, never for the project closing on a live client, settings
+     * "Apply", or the widget's Restart/Stop (verified in
+     * `Lsp4jServerConnector.shutdownExitDisconnect` and
+     * `LspClientManagerImpl`'s explicit-stop paths).
+     *
+     * Dedup is per *instance* of this descriptor, not per project: every
+     * restart (successful or not - `RtlumeLspIntegrationProvider.fileOpened`
+     * runs again and constructs a brand-new [RtlumeLspClientDescriptor])
+     * creates a fresh [hasNotifiedShutdownUnexpectedly], so a crash after a
+     * restart notifies again regardless of whether the restarted attempt
+     * ever reached [LspServerListener.serverInitialized].
+     */
+    private val hasNotifiedShutdownUnexpectedly = AtomicBoolean(false)
+
+    override val lspServerListener: LspServerListener = object : LspServerListener {
+        override fun serverStopped(shutdownNormally: Boolean) {
+            if (!shutdownNormally && hasNotifiedShutdownUnexpectedly.compareAndSet(false, true)) {
+                RtlumeLspNotifications.notifyServerShutdownUnexpectedly(project)
+            }
+        }
+    }
 
     override val lspCustomization: LspCustomization = RtlumeLspCustomization()
 

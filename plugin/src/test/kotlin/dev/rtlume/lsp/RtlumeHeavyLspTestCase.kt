@@ -110,7 +110,7 @@ abstract class RtlumeHeavyLspTestCase : CodeInsightFixtureTestCase<ModuleFixture
      * slang-server descendants of this JVM that did not exist before [setUp].
      * Matches the native binary by executable path; a shell-script wrapper would not match.
      */
-    private fun slangServerChildProcesses(): List<ProcessHandle> =
+    protected fun slangServerChildProcesses(): List<ProcessHandle> =
         ProcessHandle.current().descendants()
             .filter { it.pid() !in preexistingChildPids }
             .filter { it.info().command().orElse("").endsWith("/slang-server") }
