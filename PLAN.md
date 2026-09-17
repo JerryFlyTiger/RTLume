@@ -1,7 +1,30 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M2 完成（2026-09-17）。下一步 M3。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M2 完成（2026-09-17）。**下一步先做「M2 未解決事項」（見下方），做完才開始 M3。**獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
+
+---
+
+## 🔴 M2 未解決事項（使用者 2026-09-18 指定：下個 session 第一件事，全部要解決）
+
+M2 實作時跟計畫不一樣的地方。使用者認為很嚴重，不接受「記錄後放著」。
+
+1. **server 意外結束要等下次開檔才通知**
+   - 現況：`LspClientManagerListener` 是 `@ApiStatus.Internal`，改成 `fileOpened` 時檢查 `LspClient.state`。
+   - 要做到：server 一結束就通知。
+   - 未查證的方向：覆寫 `LspClientDescriptor.startServerProcess()`（public、可覆寫，回傳 `OSProcessHandler`），在 handler 掛 `ProcessListener.processTerminated`。要分辨「我們自己停掉」和「意外結束」。
+2. **inlay hints 沒有任何顯示**
+   - 現況：`.slang/server.json` 開 `portTypes`、`setBuildFile` + `setTopLevel` 兩種都試過，真 server 回傳空陣列。
+   - 要做到：真的看得到 hint，並有真 server 測試。
+   - 方向：讀 slang-server v0.3.0 原始碼的 inlay hint 實作，找出產生 hint 的條件（可能要等 elaboration 完成，或 range 參數不對）。
+3. **沒有 CI**
+   - 現況：M2 時沒有 git remote。2026-09-18 已建立 private repo `JerryFlyTiger/RTLume`。
+   - 要做到：GitHub Actions 在 Linux 跑 `dev/fetch-slang-server.sh linux-x64` 再跑閘門。找不到 server 必須失敗。
+4. **沒被引用的一般 `.sv` 也會出現假錯誤**
+   - 現況：只過濾 `.vh`/`.svh`。
+   - 要做到：先用 probe 確認實際情形和嚴重程度，再決定處理方式（例如沒有 build file 時的處理）。
+
+每一項照一般流程：實作 → 閘門 → reviewer 冷讀 → mutation → 修到尾段 diff 為空 → commit。
 
 ---
 
