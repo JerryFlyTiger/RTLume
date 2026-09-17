@@ -21,7 +21,7 @@
 - 產品名 **RTLume**（2026-09-17 定案；原名 VeriWell 與 1990 年代同名 Verilog 模擬器撞名而改掉）。
 - 已查：網路、GitHub、JetBrains Marketplace、PyPI、npm 都沒有同名；`rtlume.com` 未註冊。
 - 🟡 尚未查正式商標資料庫（USPTO / 台灣智慧財產局）。公開發佈前要補查。
-- 本機專案目錄仍叫 `VeriWell/`，不影響建置。
+- 本機專案目錄 2026-09-17 由 `VeriWell/` 改名為 `RTLume/`；外掛打包檔為 `RTLume-<版本>.zip`（`intellijPlatform.projectName`）。
 
 ---
 

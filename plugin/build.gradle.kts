@@ -31,6 +31,9 @@ dependencies {
 }
 
 intellijPlatform {
+    // Names the distribution zip and sandbox plugin directory; defaults to the Gradle project name ("plugin").
+    projectName = "RTLume"
+
     pluginConfiguration {
         id = "dev.rtlume"
         name = providers.gradleProperty("pluginName")
