@@ -1,0 +1,65 @@
+# Runs the same gate as local development (PLAN.md §5) on Linux, against the
+# real slang-server v0.3.0 fetched and sha256-verified by dev/fetch-slang-server.sh.
+name: gate
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      # verifyPlugin downloads two full IDE distributions on top of the one
+      # the build uses; the stock runner does not have room for all of them.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      # Must run before the first ./gradlew call in this job: the Gradle daemon
+      # captures PATH when it starts, and the real-server tests need slang-server on it.
+      - name: Fetch slang-server
+        run: |
+          dev/fetch-slang-server.sh linux-x64 "$RUNNER_TEMP/slang-server"
+          echo "$RUNNER_TEMP/slang-server" >> "$GITHUB_PATH"
+
+      - name: Check slang-server runs
+        # Unknown flags are silently ignored by slang-server (PLAN.md M2), which would
+        # leave it waiting on stdin as an LSP server; don't let that eat the job timeout.
+        timeout-minutes: 1
+        run: |
+          command -v slang-server
+          slang-server --version
+
+      - name: Gate
+        run: dev/gate.sh
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports
+          path: |
+            plugin/build/reports/
+            plugin/build/test-results/
+          if-no-files-found: ignore

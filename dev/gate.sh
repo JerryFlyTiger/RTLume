@@ -6,14 +6,38 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
-# Always JDK 21 (PLAN.md M0: Temurin 21), even if the caller exported another JAVA_HOME.
-# -F: fail instead of silently falling back to another JDK. Assignment and export
-# are separate so a failing command substitution is not masked by `export`.
-if ! JAVA_HOME="$(/usr/libexec/java_home -v 21 -F)"; then
-    echo "error: JDK 21 not found. Install Eclipse Temurin 21 (see PLAN.md M0)." >&2
+if [ "$(uname -s)" = "Darwin" ]; then
+    # Always JDK 21 (PLAN.md M0: Temurin 21), even if the caller exported another JAVA_HOME.
+    # -F: fail instead of silently falling back to another JDK. Assignment and export
+    # are separate so a failing command substitution is not masked by `export`.
+    if ! JAVA_HOME="$(/usr/libexec/java_home -v 21 -F)"; then
+        echo "error: JDK 21 not found. Install Eclipse Temurin 21 (see PLAN.md M0)." >&2
+        exit 1
+    fi
+    export JAVA_HOME
+else
+    # Linux (CI): no java_home helper, so the caller must export JAVA_HOME
+    # pointing at JDK 21 (actions/setup-java does). Check it instead of trusting it.
+    if [ -z "${JAVA_HOME:-}" ] || [ ! -x "$JAVA_HOME/bin/java" ]; then
+        echo "error: JAVA_HOME is not set to a JDK. Point it at JDK 21." >&2
+        exit 1
+    fi
+    if [ ! -f "$JAVA_HOME/release" ]; then
+        echo "error: $JAVA_HOME/release not found; can't tell which JDK JAVA_HOME is." >&2
+        exit 1
+    fi
+    if ! grep -q '^JAVA_VERSION="21' "$JAVA_HOME/release"; then
+        echo "error: JAVA_HOME ($JAVA_HOME) is not JDK 21." >&2
+        exit 1
+    fi
+fi
+
+# The real-server integration tests need slang-server; fail up front with a
+# clear message instead of deep inside a test run.
+if ! command -v slang-server >/dev/null 2>&1; then
+    echo "error: slang-server not found on PATH (dev/fetch-slang-server.sh downloads it)." >&2
     exit 1
 fi
-export JAVA_HOME
 
 cd "$REPO_ROOT"
 
