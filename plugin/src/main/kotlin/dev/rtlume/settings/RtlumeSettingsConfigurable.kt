@@ -1,0 +1,47 @@
+package dev.rtlume.settings
+
+import com.intellij.openapi.options.BoundConfigurable
+import com.intellij.openapi.options.Configurable
+import com.intellij.openapi.project.ProjectManager
+import com.intellij.openapi.ui.DialogPanel
+import com.intellij.platform.lsp.api.LspClientManager
+import com.intellij.ui.dsl.builder.AlignX
+import com.intellij.ui.dsl.builder.bindText
+import com.intellij.ui.dsl.builder.panel
+import dev.rtlume.lsp.RtlumeLspIntegrationProvider
+import dev.rtlume.lsp.RtlumeLspNotificationState
+
+/**
+ * Settings -> Languages & Frameworks -> RTLume (PLAN.md §4 M2 spec 1). Only
+ * field for now is the slang-server executable path; empty means "resolve
+ * from PATH" (see [dev.rtlume.lsp.RtlumeServerPathResolver]).
+ */
+class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoScroll {
+
+    private val settings = RtlumeSettings.getInstance()
+
+    override fun createPanel(): DialogPanel = panel {
+        row("slang-server path:") {
+            textFieldWithBrowseButton("Select slang-server Executable")
+                .bindText(settings::slangServerPath)
+                .comment("Leave empty to resolve <code>slang-server</code> from PATH.")
+                .align(AlignX.FILL)
+                .resizableColumn()
+        }
+    }
+
+    /**
+     * Applying settings must take effect without a full IDE restart (PLAN.md
+     * §4 M2 spec 1: "按 Apply 時，對每個已開啟的專案呼叫
+     * stopAndRestartClientsIfNeeded"), and a previously-shown "server not
+     * found" notification must be eligible to fire again if the new path is
+     * still bad (spec 2: "設定變更後重置").
+     */
+    override fun apply() {
+        super.apply()
+        for (project in ProjectManager.getInstance().openProjects) {
+            RtlumeLspNotificationState.getInstance(project).reset()
+            LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(RtlumeLspIntegrationProvider::class.java)
+        }
+    }
+}

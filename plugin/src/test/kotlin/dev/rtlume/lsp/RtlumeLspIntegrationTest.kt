@@ -2,20 +2,9 @@ package dev.rtlume.lsp
 
 import com.google.gson.Gson
 import com.intellij.lang.annotation.HighlightSeverity
-import com.intellij.openapi.application.AccessToken
-import com.intellij.openapi.fileEditor.FileEditorManager
-import com.intellij.openapi.util.Disposer
-import com.intellij.openapi.vfs.VirtualFile
-import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
-import com.intellij.platform.lsp.api.LspClientManagerListener
-import com.intellij.platform.lsp.api.LspServerState
 import com.intellij.testFramework.PlatformTestUtil
-import com.intellij.testFramework.builders.ModuleFixtureBuilder
-import com.intellij.testFramework.fixtures.CodeInsightFixtureTestCase
-import dev.rtlume.installUltimateObfuscationWorkaround
 import org.eclipse.lsp4j.ExecuteCommandParams
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * M0 D3 spike: drives a REAL slang-server process (must be on PATH; this
@@ -27,55 +16,13 @@ import java.util.concurrent.atomic.AtomicBoolean
  *  3. workspace/executeCommand (slang.setBuildFile) round-trips and takes
  *     effect (an elaborated design is observable via slang.getScopes).
  *
- * Uses a HEAVY fixture ([CodeInsightFixtureTestCase]), not the light
- * fixture [dev.rtlume.RtlumePlatformTestCase] the rest of the suite uses:
- * light-fixture projects are cached and reused across test *classes* for
- * speed, so an LSP client started by one class's files was observed leaking
- * into this class's listeners (a spurious ~0.5s "pass" with no real wait).
- * A heavy fixture gets its own real, disposed-after-the-test project.
- * `stopClients` in [tearDown] additionally makes sure no slang-server
- * process outlives this test.
+ * See [RtlumeHeavyLspTestCase] for why this uses a heavy fixture rather than
+ * the light fixture the rest of the suite uses, and for the shared
+ * setUp/tearDown/leak-check machinery. [RtlumeRealServerFeatureTest] covers
+ * the M2-specific real-server scenarios (multi-file find usages/rename,
+ * `.svh` diagnostics filtering, hover).
  */
-class RtlumeLspIntegrationTest : CodeInsightFixtureTestCase<ModuleFixtureBuilder<*>>() {
-
-    private var errorProcessorToken: AccessToken? = null
-
-    /** Child processes that existed before this test, so the leak check only sees servers this test started. */
-    private var preexistingChildPids: Set<Long> = emptySet()
-
-    override fun setUp() {
-        preexistingChildPids = ProcessHandle.current().descendants().map { it.pid() }.toList().toSet()
-        errorProcessorToken = installUltimateObfuscationWorkaround()
-        super.setUp()
-    }
-
-    override fun tearDown() {
-        try {
-            // Not wrapped in runCatching: failures here must turn the test red.
-            // stopClients removes clients from getClients() synchronously and
-            // kills the process asynchronously, so the clients-empty wait alone
-            // cannot catch a leaked process; the descendant-process wait can.
-            LspClientManager.getInstance(project).stopClients(RtlumeLspIntegrationProvider::class.java)
-            PlatformTestUtil.waitWithEventsDispatching(
-                "RTLume LSP client(s) did not stop before tearDown",
-                { LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java).isEmpty() },
-                10,
-            )
-            PlatformTestUtil.waitWithEventsDispatching(
-                "slang-server child process still alive after stopClients",
-                { slangServerChildProcesses().isEmpty() },
-                // LspClientImpl may wait up to 10 s for `shutdown`, then 1 s before force-killing.
-                20,
-            )
-        } finally {
-            try {
-                super.tearDown()
-            } finally {
-                errorProcessorToken?.finish()
-                errorProcessorToken = null
-            }
-        }
-    }
+class RtlumeLspIntegrationTest : RtlumeHeavyLspTestCase() {
 
     fun testServerStartsAndReportsDiagnosticForImplicitNet() {
         val psiFile = myFixture.addFileToProject(
@@ -90,52 +37,7 @@ class RtlumeLspIntegrationTest : CodeInsightFixtureTestCase<ModuleFixtureBuilder
         )
         myFixture.configureFromExistingVirtualFile(psiFile.virtualFile)
 
-        // Register ONE listener covering fileOpened + diagnosticsReceived +
-        // shutdown BEFORE opening the file. Registering a fresh listener
-        // for diagnostics only after waiting for fileOpened is a race:
-        // slang-server published diagnostics ~6ms after didOpen in
-        // practice (idea.log), long before a second listener could exist,
-        // and sendEventsForExistingClients replays client/file state, not
-        // past diagnosticsReceived events - so a second listener would
-        // wait out its full timeout for an event that already happened.
-        val opened = AtomicBoolean(false)
-        val diagnosticsReceived = AtomicBoolean(false)
-        val shutdown = AtomicBoolean(false)
-        val disposable = Disposer.newDisposable()
-        try {
-            LspClientManager.getInstance(project).addListener(
-                object : LspClientManagerListener {
-                    override fun serverStateChanged(lspClient: LspClient) {
-                        if (lspClient.state == LspServerState.ShutdownNormally ||
-                            lspClient.state == LspServerState.ShutdownUnexpectedly
-                        ) {
-                            shutdown.set(true)
-                        }
-                    }
-
-                    override fun fileOpened(lspClient: LspClient, file: VirtualFile) {
-                        if (file == psiFile.virtualFile) opened.set(true)
-                    }
-
-                    override fun diagnosticsReceived(lspClient: LspClient, file: VirtualFile) {
-                        if (file == psiFile.virtualFile) diagnosticsReceived.set(true)
-                    }
-                },
-                disposable,
-                sendEventsForExistingClients = true,
-            )
-
-            FileEditorManager.getInstance(project).openFile(psiFile.virtualFile, true)
-
-            PlatformTestUtil.waitWithEventsDispatching(
-                "RTLume LSP client did not open design.sv and publish diagnostics for it within 30s",
-                { (opened.get() && diagnosticsReceived.get()) || shutdown.get() },
-                30,
-            )
-            assertFalse("LSP client shut down before publishing diagnostics", shutdown.get())
-        } finally {
-            Disposer.dispose(disposable)
-        }
+        openFileAndWaitForLspClient(psiFile.virtualFile)
 
         var highlights = myFixture.doHighlighting()
         if (highlights.none { it.description == "use of undeclared identifier 'undeclared_sig'" }) {
@@ -166,39 +68,7 @@ class RtlumeLspIntegrationTest : CodeInsightFixtureTestCase<ModuleFixtureBuilder
         val buildFile = myFixture.addFileToProject("design2.f", "design2.sv\n")
         myFixture.configureFromExistingVirtualFile(psiFile.virtualFile)
 
-        val opened = AtomicBoolean(false)
-        val shutdown = AtomicBoolean(false)
-        val disposable = Disposer.newDisposable()
-        try {
-            LspClientManager.getInstance(project).addListener(
-                object : LspClientManagerListener {
-                    override fun serverStateChanged(lspClient: LspClient) {
-                        if (lspClient.state == LspServerState.ShutdownNormally ||
-                            lspClient.state == LspServerState.ShutdownUnexpectedly
-                        ) {
-                            shutdown.set(true)
-                        }
-                    }
-
-                    override fun fileOpened(lspClient: LspClient, file: VirtualFile) {
-                        if (file == psiFile.virtualFile) opened.set(true)
-                    }
-                },
-                disposable,
-                sendEventsForExistingClients = true,
-            )
-
-            FileEditorManager.getInstance(project).openFile(psiFile.virtualFile, true)
-
-            PlatformTestUtil.waitWithEventsDispatching(
-                "RTLume LSP client did not open design2.sv within 30s",
-                { opened.get() || shutdown.get() },
-                30,
-            )
-            assertFalse("LSP client shut down before opening design2.sv", shutdown.get())
-        } finally {
-            Disposer.dispose(disposable)
-        }
+        openFileAndWaitForLspClient(psiFile.virtualFile)
 
         val client = LspClientManager.getInstance(project)
             .getClients(RtlumeLspIntegrationProvider::class.java)
@@ -245,14 +115,4 @@ class RtlumeLspIntegrationTest : CodeInsightFixtureTestCase<ModuleFixtureBuilder
             scopesJson.contains("\"instName\":\"top\""),
         )
     }
-
-    /**
-     * slang-server descendants of this JVM that did not exist before [setUp].
-     * Matches the native binary by executable path; a shell-script wrapper would not match.
-     */
-    private fun slangServerChildProcesses(): List<ProcessHandle> =
-        ProcessHandle.current().descendants()
-            .filter { it.pid() !in preexistingChildPids }
-            .filter { it.info().command().orElse("").endsWith("/slang-server") }
-            .toList()
 }

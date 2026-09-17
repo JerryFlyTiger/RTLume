@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M1 完成（2026-09-17）。下一步 M2。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M2 完成（2026-09-17）。下一步 M3。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -352,17 +352,110 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
     - 已知小缺口（不修）：`\` 後面只接 `\r`（沒有 `\n`）不算續行。與 `DEFINE_LINE_STATE` 一致，實務上遇不到。
   - **審查迴圈結束，M1 已 commit。**
 
-### M2 — LSP 整合（第一個「好用」的版本）
+### M2 — LSP 整合（第一個「好用」的版本）（2026-09-17 完成）
 
 - 用 D3 選定的用戶端接 slang-server（stdio）。
-- Settings 頁：server 路徑（預設找 PATH）。
 - 功能：診斷、go-to-def、find usages、hover、補全、rename、inlay hints、結構視圖、Go to Symbol。
-- 標頭檔（`.vh`/`.svh`）診斷過濾。
-- server 找不到時跳出通知並附設定連結，不可靜默失敗。
-- 測試：
-  - 程序內的假 LSP server（lsp4j `Launcher`）：快速測我們的用戶端邏輯。
-  - 真 server 整合測試：CI 下載鎖定版本的 Linux 二進位檔，**找不到就失敗，不可跳過**。
-  - PSI 規則保護測試（見第 2 節）。
+
+**開工前偵察（2026-09-17）**
+
+- slang-server v0.3.0（probe 實測）：
+  - M2 列的功能全部支援。documentSymbol 是階層式。
+  - 診斷只有 push（`publishDiagnostics`），沒有 pull。
+  - 不支援 `textDocument/prepareRename`。
+  - **不需要 `.f` 就能跨檔案 definition / references / rename**（server 有自己的 workspace 索引）。
+  - `.svh` 單獨開啟會出現 Error 級假錯誤（例：`use of undeclared identifier 'WIDTH'`）。
+  - 沒被引用的一般 `.sv` 也可能有同類假錯誤。**M2 不處理**，之後另外追。
+  - macro 不支援 references，也不支援 rename。
+  - 未知的指令列參數會被靜默忽略。
+  - inlay hints 在 probe 裡回傳空陣列，原因未確認。
+  - Linux 發行檔：`https://github.com/hudson-trading/slang-server/releases/download/v0.3.0/slang-server-linux-x64.tar.gz`。上游沒有 checksum。
+- 平台內建 LSP API（2026.2.3 原始碼）：
+  - go-to-def、find usages、hover、補全、inlay hints、結構視圖、Go to Symbol：`LspCustomization` 預設就開。不用寫程式碼，只要補測試。
+  - **Rename 預設不會送給 server。** `LspRenameSupport.shouldRunRename` 只對 `TEXT`/`textmate` 語言回 true（`platform/lsp/src/api/customization/LspRenameCustomizer.kt:15`）。必須覆寫。
+  - 診斷過濾沒有依檔案類型的開關。要覆寫 `LspDiagnosticsSupport.createAnnotation`，用 `holder.currentAnnotationSession.file` 判斷檔案。
+  - server 啟動失敗時平台只寫 log，狀態變成 `ShutdownUnexpectedly`。**沒有任何使用者看得到的通知**，要自己做。
+  - 改設定後重啟：`LspClientManager.stopAndRestartClientsIfNeeded(providerClass)`。
+  - 假 server：`LspCommunicationChannel.Socket(port, startProcess = false)`。client 只連線一次、不重試，所以假 server 要先 `accept()`。lsp4j 由平台提供，不用加相依。
+
+**規格**
+
+1. 設定（application 層級，server 路徑是機器相關的）
+   - `RtlumeSettings`：`PersistentStateComponent`，欄位 `slangServerPath`，空字串代表從 PATH 找 `slang-server`。
+   - 設定頁放在 Settings → Languages & Frameworks → RTLume。Kotlin UI DSL，一個可瀏覽的路徑欄位。
+   - 按 Apply 時，對每個已開啟的專案呼叫 `stopAndRestartClientsIfNeeded`。
+2. 找不到 server 時不可靜默失敗
+   - `fileOpened` 啟動 client 前先解析路徑。設定的路徑不存在或不可執行、或 PATH 找不到，就不啟動，並跳通知。
+   - 通知附「Configure…」動作，打開設定頁。同一個專案同一個原因只跳一次，設定變更後重置。
+   - server 啟動後意外結束（`ShutdownUnexpectedly`）也跳通知，附同樣的動作。
+   - 覆寫 `createWidgetItem`，狀態列 widget 帶設定頁連結。
+3. Rename：覆寫 `shouldRunRename`，RTLume 檔案回 true。`getRenameableRangeAtOffset` 只接受 `IDENTIFIER` / `ESCAPED_IDENTIFIER` token。關鍵字、macro、system task、註解、字串一律回 null。
+4. 診斷過濾：`.vh`/`.svh` 的診斷全部丟掉（`createAnnotation` 直接 return，`shouldAskServerForDiagnostics` 回 false）。其他檔案走預設。
+5. PSI 規則（第 2 節）維持不變。
+6. slang-server 下載腳本：`dev/fetch-slang-server.sh`，鎖 v0.3.0，內建 linux-x64 與 macos-arm64 的 sha256，比對失敗就結束並回傳錯誤。
+   - 目前沒有 git remote，也沒有 CI。**CI workflow 等有 remote 再加**，到時候直接呼叫這支腳本。
+7. 測試
+   - 假 server（程序內 lsp4j，走 socket）：
+     - Find Usages：走使用者實際的 action 路徑，確認假 server 收到 `textDocument/references`、位置正確，結果來自假 server。
+     - Rename：走 rename handler 路徑，確認假 server 收到 `textDocument/rename`，回傳的 `WorkspaceEdit` 有套用到文件。在關鍵字上 rename 不會送出請求。
+     - 診斷：假 server 對 `.sv` 和 `.svh` 都發診斷，只有 `.sv` 出現標記。
+     - Go to Definition：游標跳到假 server 回傳的位置。
+   - 真 server（找不到就失敗，不可跳過）：
+     - 兩個檔案、不用 `.f`：module 名稱的 Find Usages 找到另一個檔案的 instantiation；rename 同時改兩個檔案。
+     - `.svh` 單獨開啟：沒有標記（真 server 確實有發假錯誤，測試要證明有收到診斷、只是被丟掉）。
+     - hover 內容非空。
+     - inlay hints：限時查證。可行就加測試；不行就把原因記進本檔，不硬做。
+   - 設定與通知：PATH 找不到、設定路徑不存在時有通知、有「Configure…」動作、client 沒有啟動。
+
+**實作結果（2026-09-17）**
+
+- 跟規格不同的地方：
+  - `LspClientManagerListener` 是 `@ApiStatus.Internal`，正式程式碼用了會讓 `verifyPlugin` 失敗（實測）。
+  - 所以「server 意外結束」改成每次開 RTLume 檔案時檢查 `LspClient.state`。
+  - 代價：server 掛掉後要等下一次開檔才通知。平台狀態列 widget 本身有「Restart」動作。
+  - 平台不會自動重啟已經是 `ShutdownUnexpectedly` 的 client（`LspClientManagerImpl.ensureStarted` 看到同 id 就不動作）。
+- inlay hints：試過兩種方法，真 server 都回傳空陣列。**沒有加測試，M2 不再追。**
+  - `.slang/server.json` 設 `{"inlayHints":{"portTypes":true,"activeParameterValues":true}}`。
+  - `slang.setBuildFile` 之後 `slang.setTopLevel`。
+  - 下一個會碰到的是 M6（設計階層、active instance），到時候再查。
+- slang-server 發行檔的 sha256（已實際下載兩次核對）：
+  - `slang-server-linux-x64.tar.gz`：`29ad91f245f100337c35ce27dba711d5f0ea50ebc70e73c78e2b27400a87ae62`
+  - `slang-server-macos.tar.gz`（universal binary，上游沒有單獨的 arm64 版）：`86cf9ec974a2c6291f4c46bebdf4fc2d1774cb47e0934d0643abcacf8c4c916a`
+
+**審查紀錄**
+
+- 第 1 輪 reviewer：已冷讀整份 M2 diff。沒有找到正式程式碼的正確性問題。
+  - 修了 3 項：
+    - `fetch-slang-server.sh` 的 `curl` 加 `-f`。下載失敗時直接報錯，不會變成誤導的 sha256 不符。
+    - Linux 用 `sha256sum`，macOS 退回 `shasum`。
+    - 一個測試的完整類別名稱改成 import。
+  - 補記 1 項：inlay hints 的查證結果（見上方「實作結果」）。
+  - 不修 2 項：
+    - descriptor 建構子參數 `project` 與繼承的 `project` 同名。兩者是同一個值，行為不會不同。
+    - 以 root 執行時「不可執行檔」測試會失敗。本機與預定的 CI 都不用 root。
+  - Mutation（主對話執行，12 條）：8 條失敗 ✅。**4 條存活**，交給 implementer 補測試：
+    - rename 範圍接受任何 token：關鍵字測試從來沒輸入新名稱，請求本來就不會送出，測試永遠綠。
+    - 非 RTLume 檔案沒被略過：測試用 `configureByText` 開編輯器，平台自動呼叫 `fileOpened` 先用掉通知去重。
+    - 開檔時沒檢查 server 意外結束：沒有測試。
+    - Apply 沒重啟 server：沒有測試。
+  - 補完後 4 條都失敗 ✅。
+- 第 2 輪 reviewer：已冷讀第 1 輪修正。
+  - 修了 4 項（主對話自己改）：
+    - 關鍵字 rename 測試裡 `assertNull` 之後的分支永遠跑不到，註解卻說它是第二道防線。刪掉，註解改成說明真正的防線是「沒有開始 template」。
+    - 意外結束的通知測試只數數量。改呼叫成 `notifyServerNotFound` 一樣會是 1 則，因為去重的 key 不同。補上內容斷言。
+    - 註解連到已刪除的 helper，失敗訊息還在描述舊做法。
+    - `reset()` 的註解理由寫錯。
+  - 不修 2 項：
+    - 狀態條件放寬成「不是 Running」抓不到。要抓就得控制 client 停在啟動中的時間點，測試不可靠。後果只是啟動期間多跳一次通知。
+    - 假 server 重新連線時共用欄位被覆寫。目前沒有測試會踩到。
+  - Mutation（主對話執行）：
+    - rename 範圍接受任何 token → 失敗 ✅
+    - 開檔時不檢查意外結束 → 失敗 ✅
+    - 意外結束時改發「找不到 server」通知 → 失敗 ✅
+
+- 第 3 輪 reviewer：已冷讀第 2 輪修正，沒有要修的東西。
+  - 已對照平台原始碼確認：server 不支援 prepareRename 時，`LspRenameHandler` 只在 `getRenameableRangeAtOffset` 回傳範圍時才開始 template，回傳 null 就直接結束、不送請求（`LspRenameHandler.kt:70,108-111`）。
+- **審查迴圈結束，M2 已 commit。**
 
 ### M3 — 專案設定與格式化
 

@@ -31,6 +31,16 @@
             implementationClass="dev.rtlume.lang.VerilogParserDefinition"/>
         <platform.lsp.integrationProvider implementation="dev.rtlume.lsp.RtlumeLspIntegrationProvider"/>
 
+        <applicationConfigurable
+            groupId="language"
+            id="dev.rtlume.settings.RtlumeSettingsConfigurable"
+            instance="dev.rtlume.settings.RtlumeSettingsConfigurable"
+            displayName="RTLume"/>
+
+        <notificationGroup
+            id="RTLume LSP"
+            displayType="STICKY_BALLOON"/>
+
         <lang.syntaxHighlighterFactory
             language="SystemVerilog"
             implementationClass="dev.rtlume.lang.SystemVerilogSyntaxHighlighterFactory"/>

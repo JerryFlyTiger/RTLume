@@ -1,0 +1,147 @@
+package dev.rtlume.lsp
+
+import org.eclipse.lsp4j.DefinitionParams
+import org.eclipse.lsp4j.DidChangeConfigurationParams
+import org.eclipse.lsp4j.DidChangeTextDocumentParams
+import org.eclipse.lsp4j.DidChangeWatchedFilesParams
+import org.eclipse.lsp4j.DidCloseTextDocumentParams
+import org.eclipse.lsp4j.DidOpenTextDocumentParams
+import org.eclipse.lsp4j.DidSaveTextDocumentParams
+import org.eclipse.lsp4j.InitializeParams
+import org.eclipse.lsp4j.InitializeResult
+import org.eclipse.lsp4j.Location
+import org.eclipse.lsp4j.PublishDiagnosticsParams
+import org.eclipse.lsp4j.ReferenceParams
+import org.eclipse.lsp4j.RenameParams
+import org.eclipse.lsp4j.ServerCapabilities
+import org.eclipse.lsp4j.TextDocumentSyncKind
+import org.eclipse.lsp4j.WorkspaceEdit
+import org.eclipse.lsp4j.jsonrpc.Launcher
+import org.eclipse.lsp4j.jsonrpc.messages.Either
+import org.eclipse.lsp4j.launch.LSPLauncher
+import org.eclipse.lsp4j.services.LanguageClient
+import org.eclipse.lsp4j.services.LanguageServer
+import org.eclipse.lsp4j.services.TextDocumentService
+import org.eclipse.lsp4j.services.WorkspaceService
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * In-process fake slang-server, used by the fake-server tests in
+ * PLAN.md §4 M2 spec 7. Runs over a real loopback socket (not stdio)
+ * because [com.intellij.platform.lsp.api.LspCommunicationChannel.Socket]
+ * with `startProcess = false` is the documented way to point the built-in
+ * LSP client at an already-running server without spawning a process
+ * (PLAN.md §4 M2 開工前偵察); the platform client connects to it exactly
+ * once with no retry, so [start] must accept() before the file that
+ * triggers client startup is opened.
+ *
+ * Deliberately minimal: only the LSP methods M2 actually needs are
+ * overridden; everything else falls back to lsp4j's default no-op/null
+ * implementations.
+ */
+class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceService {
+
+    private val serverSocket = ServerSocket(0)
+    val port: Int = serverSocket.localPort
+
+    private lateinit var socket: Socket
+    private lateinit var launcher: Launcher<LanguageClient>
+    private val acceptExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "rtlume-fake-lsp-accept").apply { isDaemon = true } }
+
+    val referencesRequests = CopyOnWriteArrayList<ReferenceParams>()
+    val renameRequests = CopyOnWriteArrayList<RenameParams>()
+    val definitionRequests = CopyOnWriteArrayList<DefinitionParams>()
+
+    /** Counts `initialize` calls - a settings Apply that restarts the client shows up as a second one. */
+    val initializeRequests = AtomicInteger(0)
+
+    var referencesResponse: List<Location> = emptyList()
+    var renameResponse: WorkspaceEdit? = null
+    var definitionResponse: List<Location> = emptyList()
+
+    /** uri -> diagnostics to push right after didOpen for that uri. */
+    var diagnosticsByUri: Map<String, List<org.eclipse.lsp4j.Diagnostic>> = emptyMap()
+
+    /**
+     * Blocks in a background thread waiting for the platform's socket
+     * client to connect, then starts the lsp4j server-side listener. Must
+     * be called before the file that triggers LSP client startup is opened
+     * (see class KDoc: no connection retry on the client side).
+     */
+    fun start() {
+        acceptExecutor.submit {
+            socket = serverSocket.accept()
+            launcher = LSPLauncher.createServerLauncher(this, socket.getInputStream(), socket.getOutputStream())
+            launcher.startListening()
+        }
+    }
+
+    fun stop() {
+        acceptExecutor.shutdownNow()
+        if (::socket.isInitialized) socket.close()
+        serverSocket.close()
+    }
+
+    // --- LanguageServer ---
+
+    override fun initialize(params: InitializeParams): CompletableFuture<InitializeResult> {
+        initializeRequests.incrementAndGet()
+        val capabilities = ServerCapabilities().apply {
+            textDocumentSync = Either.forLeft(TextDocumentSyncKind.Full)
+            referencesProvider = Either.forLeft(true)
+            renameProvider = Either.forLeft(true) // no prepareRename support, matching real slang-server v0.3.0
+            definitionProvider = Either.forLeft(true)
+        }
+        return CompletableFuture.completedFuture(InitializeResult(capabilities))
+    }
+
+    override fun shutdown(): CompletableFuture<Any> = CompletableFuture.completedFuture(null)
+
+    override fun exit() = Unit
+
+    override fun getTextDocumentService(): TextDocumentService = this
+
+    override fun getWorkspaceService(): WorkspaceService = this
+
+    // --- TextDocumentService ---
+
+    override fun didOpen(params: DidOpenTextDocumentParams) {
+        val uri = params.textDocument.uri
+        val diagnostics = diagnosticsByUri[uri] ?: return
+        launcher.remoteProxy.publishDiagnostics(PublishDiagnosticsParams(uri, diagnostics))
+    }
+
+    override fun didChange(params: DidChangeTextDocumentParams) = Unit
+
+    override fun didClose(params: DidCloseTextDocumentParams) = Unit
+
+    override fun didSave(params: DidSaveTextDocumentParams) = Unit
+
+    override fun references(params: ReferenceParams): CompletableFuture<MutableList<out Location>> {
+        referencesRequests.add(params)
+        return CompletableFuture.completedFuture(referencesResponse.toMutableList())
+    }
+
+    override fun rename(params: RenameParams): CompletableFuture<WorkspaceEdit> {
+        renameRequests.add(params)
+        return CompletableFuture.completedFuture(renameResponse)
+    }
+
+    override fun definition(
+        params: DefinitionParams,
+    ): CompletableFuture<Either<MutableList<out Location>, MutableList<out org.eclipse.lsp4j.LocationLink>>> {
+        definitionRequests.add(params)
+        return CompletableFuture.completedFuture(Either.forLeft(definitionResponse.toMutableList()))
+    }
+
+    // --- WorkspaceService ---
+
+    override fun didChangeConfiguration(params: DidChangeConfigurationParams) = Unit
+
+    override fun didChangeWatchedFiles(params: DidChangeWatchedFilesParams) = Unit
+}
