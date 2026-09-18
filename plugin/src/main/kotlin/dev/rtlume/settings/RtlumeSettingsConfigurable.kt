@@ -1,5 +1,6 @@
 package dev.rtlume.settings
 
+import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.project.ProjectManager
@@ -35,6 +36,13 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoS
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
+        row("verible-verilog-lint path:") {
+            textFieldWithBrowseButton("Select verible-verilog-lint Executable")
+                .bindText(settings::veribleLintPath)
+                .comment("Leave empty to resolve <code>verible-verilog-lint</code> from PATH.")
+                .align(AlignX.FILL)
+                .resizableColumn()
+        }
     }
 
     /**
@@ -45,10 +53,21 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoS
      * still bad (spec 2: "設定變更後重置").
      */
     override fun apply() {
+        val oldVeribleLintPath = settings.veribleLintPath
         super.apply()
+        val veribleLintPathChanged = settings.veribleLintPath != oldVeribleLintPath
         for (project in ProjectManager.getInstance().openProjects) {
             RtlumeLspNotificationState.getInstance(project).reset()
             LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(RtlumeLspIntegrationProvider::class.java)
+            if (veribleLintPathChanged) {
+                // Changing the executable path alone doesn't touch any
+                // document, so already-open files wouldn't otherwise get
+                // re-linted (or stop erroring on a now-fixed path) until the
+                // next unrelated edit (M3c 第 1 輪冷讀 item 3, mirroring the
+                // project settings page - RtlumeProjectSettingsConfigurable.kt's
+                // veribleLintEnabled handling).
+                DaemonCodeAnalyzer.getInstance(project).restart("RtlumeSettingsConfigurable.apply: veribleLintPath changed")
+            }
         }
     }
 }

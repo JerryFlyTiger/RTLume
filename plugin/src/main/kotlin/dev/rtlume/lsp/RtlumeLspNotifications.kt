@@ -37,6 +37,7 @@ object RtlumeLspNotifications {
     private const val REASON_COMPILATION_SOURCE_MISSING_PREFIX = "compilation-source-missing:"
     private const val REASON_PERSONAL_DEFINES_WRITE_FAILED = "personal-defines-write-failed"
     private const val REASON_FORMAT_EXECUTABLE_NOT_FOUND = "format-executable-not-found"
+    private const val REASON_LINT_EXECUTABLE_NOT_FOUND = "lint-executable-not-found"
 
     fun notifyServerNotFound(project: Project, configuredPath: String) {
         if (project.isDisposed) return
@@ -114,6 +115,26 @@ object RtlumeLspNotifications {
         } else {
             "RTLume's configured verible-verilog-format path (\"$configuredPath\") doesn't exist or isn't executable. " +
                 "Reformat Code won't work until it's fixed."
+        }
+        notify(project, content)
+    }
+
+    /**
+     * PLAN.md §4 M3c spec 2: "找不到執行檔：跳一次通知（附「Configure…」），之後
+     * 不再跳，直到設定變更". Dedup mirrors [notifyFormatExecutableNotFound]:
+     * reset by [dev.rtlume.settings.RtlumeSettingsConfigurable.apply] (app
+     * settings) and [dev.rtlume.project.RtlumeProjectSettingsConfigurable.apply]
+     * (project settings), both of which already reset every reason on Apply.
+     */
+    fun notifyLintExecutableNotFound(project: Project, configuredPath: String) {
+        if (project.isDisposed) return
+        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_LINT_EXECUTABLE_NOT_FOUND)) return
+
+        val content = if (configuredPath.isBlank()) {
+            "RTLume couldn't find verible-verilog-lint on PATH. Lint warnings won't be available until it's configured."
+        } else {
+            "RTLume's configured verible-verilog-lint path (\"$configuredPath\") doesn't exist or isn't executable. " +
+                "Lint warnings won't be available until it's fixed."
         }
         notify(project, content)
     }

@@ -21,6 +21,9 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
 
         /** Empty means "resolve from PATH" (PLAN.md §4 M3b spec 1; see [dev.rtlume.format.RtlumeVeribleFormatPathResolver]). */
         var veribleFormatPath: String = ""
+
+        /** Empty means "resolve from PATH" (PLAN.md §4 M3c spec 1; see [dev.rtlume.lint.RtlumeVeribleLintPathResolver]). */
+        var veribleLintPath: String = ""
     }
 
     private var state = State()
@@ -41,6 +44,12 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         get() = state.veribleFormatPath
         set(value) {
             state.veribleFormatPath = value
+        }
+
+    var veribleLintPath: String
+        get() = state.veribleLintPath
+        set(value) {
+            state.veribleLintPath = value
         }
 
     companion object {

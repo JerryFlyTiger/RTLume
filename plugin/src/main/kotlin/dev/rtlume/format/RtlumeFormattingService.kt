@@ -1,17 +1,13 @@
 package dev.rtlume.format
 
 import com.intellij.execution.configurations.GeneralCommandLine
-import com.intellij.execution.process.CapturingProcessHandler
-import com.intellij.execution.process.ProcessEvent
-import com.intellij.execution.process.ProcessListener
-import com.intellij.execution.process.ProcessOutput
 import com.intellij.formatting.service.AsyncDocumentFormattingService
 import com.intellij.formatting.service.AsyncFormattingRequest
 import com.intellij.formatting.service.FormattingService
-import com.intellij.openapi.progress.ProgressManager
 import com.intellij.openapi.util.TextRange
 import com.intellij.psi.PsiFile
 import dev.rtlume.exec.RtlumeExecutablePathResolver
+import dev.rtlume.exec.RtlumeStdinProcessRunner
 import dev.rtlume.lang.isRtlumeFile
 import dev.rtlume.lsp.RtlumeLspNotifications
 import dev.rtlume.project.RtlumeProjectPaths
@@ -97,7 +93,7 @@ class RtlumeFormattingService : AsyncDocumentFormattingService() {
                     .withCharset(StandardCharsets.UTF_8)
 
                 val output = try {
-                    runWithStdin(commandLine, documentText, PROCESS_TIMEOUT.toMillis().toInt())
+                    RtlumeStdinProcessRunner.run(commandLine, documentText, PROCESS_TIMEOUT.toMillis().toInt())
                 } catch (e: Exception) {
                     formattingRequest.onError("RTLume", "Failed to run verible-verilog-format: ${e.message}")
                     return
@@ -130,21 +126,6 @@ class RtlumeFormattingService : AsyncDocumentFormattingService() {
             // formatDocument() call for the same document superseding this one.
             override fun cancel(): Boolean = true
             override fun isRunUnderProgress(): Boolean = true
-        }
-    }
-
-    private fun runWithStdin(commandLine: GeneralCommandLine, stdin: String, timeoutMs: Int): ProcessOutput {
-        val handler = CapturingProcessHandler(commandLine)
-        handler.addProcessListener(object : ProcessListener {
-            override fun startNotified(event: ProcessEvent) {
-                handler.processInput.writer(commandLine.charset).use { it.write(stdin) }
-            }
-        })
-        val indicator = ProgressManager.getInstance().progressIndicator
-        return if (indicator != null) {
-            handler.runProcessWithProgressIndicator(indicator, timeoutMs, true)
-        } else {
-            handler.runProcess(timeoutMs, true)
         }
     }
 

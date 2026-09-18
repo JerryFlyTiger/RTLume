@@ -6,9 +6,10 @@
 #
 # Usage: dev/fetch-verible.sh <linux-x64|macos-arm64> <dest-dir>
 #
-# Extracts just the verible-verilog-format binary into <dest-dir> (flat, so
-# <dest-dir> can be added directly to PATH - same shape as
-# dev/fetch-slang-server.sh's `<dest-dir>/slang-server`).
+# Extracts verible-verilog-format and verible-verilog-lint (PLAN.md §4 M3c:
+# same release tarball has both - confirmed via `ls` on the local install)
+# into <dest-dir> (flat, so <dest-dir> can be added directly to PATH - same
+# shape as dev/fetch-slang-server.sh's `<dest-dir>/slang-server`).
 set -euo pipefail
 
 VERSION="v0.0-4126-g2b611e4d"
@@ -68,12 +69,14 @@ fi
 echo "== sha256 verified, extracting =="
 tar xzf "$TMP_TARBALL" -C "$TMP_EXTRACT_DIR"
 
-BINARY="$(find "$TMP_EXTRACT_DIR" -type f -name verible-verilog-format -print -quit)"
-if [ -z "$BINARY" ]; then
-    echo "error: verible-verilog-format not found inside $ASSET_NAME" >&2
-    exit 1
-fi
-cp "$BINARY" "$DEST_DIR/verible-verilog-format"
-chmod +x "$DEST_DIR/verible-verilog-format"
+for name in verible-verilog-format verible-verilog-lint; do
+    binary="$(find "$TMP_EXTRACT_DIR" -type f -name "$name" -print -quit)"
+    if [ -z "$binary" ]; then
+        echo "error: $name not found inside $ASSET_NAME" >&2
+        exit 1
+    fi
+    cp "$binary" "$DEST_DIR/$name"
+    chmod +x "$DEST_DIR/$name"
+done
 
-echo "== done: $DEST_DIR/verible-verilog-format =="
+echo "== done: $DEST_DIR/verible-verilog-format, $DEST_DIR/verible-verilog-lint =="

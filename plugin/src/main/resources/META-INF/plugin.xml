@@ -97,5 +97,13 @@
 
         <!-- PLAN.md §4 M3b spec 3: slang-server has no formatting support yet. -->
         <formattingService implementation="dev.rtlume.format.RtlumeFormattingService"/>
+
+        <!-- PLAN.md §4 M3c spec 2: optional verible-verilog-lint, off by default. -->
+        <externalAnnotator
+            language="SystemVerilog"
+            implementationClass="dev.rtlume.lint.RtlumeVeribleLintAnnotator"/>
+        <externalAnnotator
+            language="Verilog"
+            implementationClass="dev.rtlume.lint.RtlumeVeribleLintAnnotator"/>
     </extensions>
 </idea-plugin>

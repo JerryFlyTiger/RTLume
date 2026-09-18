@@ -63,6 +63,12 @@ jobs:
           command -v verible-verilog-format
           verible-verilog-format --version
 
+      # Same tarball as above (dev/fetch-verible.sh extracts both binaries) - PLAN.md §4 M3c.
+      - name: Check verible-verilog-lint runs
+        run: |
+          command -v verible-verilog-lint
+          verible-verilog-lint --version
+
       - name: Gate
         run: dev/gate.sh
 

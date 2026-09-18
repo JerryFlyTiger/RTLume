@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3a、M3b 完成（2026-09-18）。**下一步 M3c lint**，規格見「M3 — 專案設定與格式化」的「M3c 規格：lint」。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M3 完成（2026-09-19）。**下一步 M5 模擬與波形**（開工前先偵察、寫規格）。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -640,7 +640,7 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
 - `RtlumeFakeLspServer` 的 `socket`/`launcher` 是單一 `lateinit var`，重複 `start()` 會覆蓋前一條連線的參照。
   目前沒有測試會踩到。
 
-### M3 — 專案設定與格式化
+### M3 — 專案設定與格式化（2026-09-19 完成）
 
 - 專案設定（`PersistentStateComponent`）：build file（`.f`）、top module、個人 define。
 - **不自己重產 server 設定、不重啟 server**。做法：
@@ -922,7 +922,61 @@ mutation（主對話執行，拋棄式 worktree，9 條全紅）：拿掉 `--fai
 
 **M3c 規格：lint**
 
-> 2026-09-18：M3c implementer 已派出（背景）。session 中斷時：先看 `git status`／`git diff --cached`，implementer 完成時會 `git add -A`；接著跑 `./dev/gate.sh`，再交 reviewer 冷讀。
+**M3c 實作結果（2026-09-18，已 `git add`，未 commit）**
+
+- 閘門綠（220 測試、0 失敗），`RtlumeRealVeribleLintTest` 5/5 有跑。第 1 輪 reviewer 已冷讀 staged 的首版。**第 1 輪修復是 unstaged 的工作樹改動（`git diff`），還沒冷讀。**
+
+**M3c 第 1 輪冷讀（2026-09-18）：不通過。**
+
+- 已確認：verible-verilog-lint 的 `--helpfull` **沒有** `--stdin_name`（format 才有），`module-filename` 在 stdin 模式下就是用不到。tab 算 1 欄、CRLF 不會進到 stdin、threading 符合 `ExternalAnnotator` 契約、`RtlumeStdinProcessRunner` 是逐字搬移。
+
+要修：
+1. 🔴 `testRulesConfigDisablesRule`（`RtlumeRealVeribleLintTest.kt:100-117`）疑似假綠燈：light fixture 的專案根目錄在 `temp:///`，`--rules_config=<虛擬路徑>` 讓 verible 直接報錯、零違規，外觀跟「規則被關掉」一樣。
+   - 測試：同一份檔案要有另一條**沒被關掉**的違規仍然出現，才能分辨；設定檔要寫到真實磁碟（參考 M3b flagfile 測試的做法）。先用「設定檔改關別的規則」驗證假綠燈是否真的存在，並回報。
+   - 正式程式碼：只有 `.rules.verible_lint` 在 `LocalFileSystem` 上才傳 `--rules_config`。
+2. 非 BMP 字元（emoji）讓欄位偏移：verible 的 column 以 codepoint 計（reviewer 實測 117 vs UTF-16 118），`toTextRange`（`RtlumeVeribleLintAnnotator.kt:125-137`）直接當 UTF-16 offset 用。改成依該行文字把 codepoint 欄位換成 UTF-16 offset，補純函式測試與真 verible 測試（違規前有 emoji）。
+3. app 設定頁（`RtlumeSettingsConfigurable.kt:54-60`）改 `veribleLintPath` 後沒有 `DaemonCodeAnalyzer.restart()`，已開檔案不會重新 lint。比照專案設定頁，路徑有變才 restart。
+4. `doAnnotate` 只看 `isTimeout`（`:100`），被取消時也應該回 null（`isCancelled`）。
+5. `catch (e: Exception)`（`:91-95`）會吞 PCE。先接 `ProcessCanceledException` 重拋。
+
+第 1 輪修復結果（implementer，閘門綠，224 測試、0 失敗）：
+- 第 1 項**假綠燈已證實**：設定檔改成關 `-no-tabs`，`testRulesConfigDisablesRule` 照樣綠。
+  - 修法：測試多斷言一條沒被關的 `no-tabs` 違規仍在；只有這一條測試用 `getProjectDescriptor()` 覆寫，把 source root 放到真實磁碟 `build/tmp/rtlumeLintTest/src`（換 `TempDirTestFixtureImpl` 不夠，`projectRoot` 仍是 `temp:///src`）。
+  - 為什麼不整個類別都用真實磁碟：`testSyntaxErrorFileProducesNoLintWarnings` 會變不穩（slang-server 對真實磁碟檔案多報了 "unused net 'a'"）。
+  - mutation：拿掉 `--rules_config` → 這條測試紅。
+- 第 2 項：新增 `codepointIndexToUtf16Offset`、純函式測試 `RtlumeVeribleLintAnnotatorTest`、真 verible 測試 `testEmojiBeforeViolationUsesUtf16Offset`（用 `no-tabs`）。mutation：拿掉換算 → 紅。
+  - ⚠️ implementer 說 `line-length` 在含 emoji 的行上，起始欄位跟 codepoint 算法對不起來，所以改用 `no-tabs`。**verible 不同規則的欄位計法可能不一致，第 2 輪 reviewer 要查。**
+- 第 3–5 項沒有新測試。
+- implementer 一度把閘門丟到背景執行（違規），自己砍掉了；主對話查過沒有殘留行程（只有常駐的 Gradle／Kotlin daemon）。
+- 第 2 輪 reviewer 已冷讀，已 staged。
+
+**M3c 第 2 輪冷讀（2026-09-19）：不通過，1 項。** 第 2 輪修復是 unstaged 的 `git diff`，還沒冷讀。
+
+要修：
+1. 🔴 `rulesConfigFile.fileSystem is LocalFileSystem`（`RtlumeVeribleLintAnnotator.kt:77-81`）是空判斷：`TempFileSystem extends LocalFileSystemBase extends LocalFileSystem`，平台自己的 `VirtualFile.isInLocalFileSystem()` KDoc（`VirtualFile.java:672-680`）就警告過 temp 也算 local。改用「有真實磁碟路徑」判斷（`TempFileSystem.getNioPath()` 回 null）。補測試：預設 light fixture（`temp:` 根目錄）放 `.rules.verible_lint` 時，lint 仍然照常報違規（守衛把設定檔略過，而不是讓 verible 整個失敗）。
+
+不修（理由）：
+- `line-length` 在含多位元組字元的行上，起始欄位比 101 小（emoji 差 3、4 個中文字差 8）。原因是 verible 用 UTF-8 byte 數算長度門檻，但**回報的欄位仍是 codepoint**。reviewer 實測 `no-tabs`、`no-trailing-spaces`、`explicit-parameter-storage-type` 都是 codepoint。我們的換算因此正確標出 verible 認定超長的那一段，不是我們的 bug。
+- 第 3–5 項（app 設定改路徑後 restart daemon、`isCancelled`、PCE 重拋）沒有測試：要製造「doAnnotate 執行中被取消」或觀察 `restart()` 都要加注入點。冷讀確認邏輯正確。
+- 測試 helper `lintWarnings()` 只依嚴重度篩選，不分 verible 或 slang-server 來源：既有弱點，目前的測試沒有被它誤導。
+
+第 2 輪修復結果（implementer，閘門綠）：改用公開的 `toNioPathOrNull()`（`VirtualFileUtil.kt`，`TempFileSystem.getNioPath()` 回 null），並把真實路徑傳給 `--rules_config`。
+新測試 `testUnusableRulesConfigOnInMemoryFsIsSkipped`（預設 light fixture）：還原成 `is LocalFileSystem` → 紅；修後 → 綠。
+第 3 輪 reviewer：沒有功能性發現。只指出測試註解「The other 4 tests」數錯，主對話改成不寫數字（"Every other test"），同一個 reviewer 冷讀這一行後通過。**審查迴圈結束。**
+
+**M3c 收尾（2026-09-19）：已 commit。** 閘門綠（225 測試、0 失敗；最後一次完整閘門在第 2 輪修復後，之後只改了一行測試註解）。
+
+mutation（主對話執行，拋棄式 worktree，9 條全紅）：只解析 stderr、只解析 stdout、colEnd 當 exclusive、語法錯誤也標記、
+不跳過 `.svh`、忽略啟用開關、拿掉 `--rules_config`、拿掉 codepoint→UTF-16 換算、把 `temp:` 路徑傳給 verible。
+抽查 C9 確認是 `testUnusableRulesConfigOnInMemoryFsIsSkipped` 失敗、不是編譯失敗。
+
+**M3 全部完成（M3a、M3b、M3c）。**
+- 新增 `dev/rtlume/exec/RtlumeStdinProcessRunner.kt`（從格式化抽出來共用）、`dev/rtlume/lint/`（path resolver、輸出 parser、`RtlumeVeribleLintAnnotator`）。
+- `plugin.xml` 註冊兩個 `externalAnnotator`（SystemVerilog、Verilog），因為 EP 的 `language` 必填。
+- 開關變更時 Apply 呼叫 `DaemonCodeAnalyzer.restart()`（只切開關不會動到文件，daemon 不會自己重跑）。
+- `fetch-verible.sh` 同一個 tarball 也解出 `verible-verilog-lint`；`gate.sh`、CI 檢查它在 PATH。
+- colEnd 實測是 **inclusive、1-based**（`module foo;` → `1:8-10`；128 字元的行 → `2:101-128`）。
+- ⚠️ 走 stdin 時 `module-filename` 規則永遠不會觸發（沒有檔名可比）。測試改用 `line-length`。使用者實際上用不到這條規則——reviewer 要查有沒有 `--stdin_name` 之類的補法。
 
 1. application 設定新增 `veribleLintPath`（同 M3b 解析方式）。project 設定新增 `veribleLintEnabled`（預設關閉）。
 2. `RtlumeVeribleLintAnnotator : ExternalAnnotator`（`dev.rtlume.lint`），`language` 填 RTLume 的語言。

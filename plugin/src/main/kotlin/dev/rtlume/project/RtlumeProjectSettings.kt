@@ -57,6 +57,9 @@ class RtlumeProjectSettings : PersistentStateComponent<RtlumeProjectSettings.Sta
          * never absolute. Empty means no `--flagfile` argument is added.
          */
         var formatFlagfile: String = ""
+
+        /** Optional verible lint (PLAN.md §4 M3c spec 1), off by default: "project 設定新增 veribleLintEnabled（預設關閉）". */
+        var veribleLintEnabled: Boolean = false
     }
 
     private var state = State()
@@ -101,6 +104,12 @@ class RtlumeProjectSettings : PersistentStateComponent<RtlumeProjectSettings.Sta
         get() = state.formatFlagfile
         set(value) {
             state.formatFlagfile = value
+        }
+
+    var veribleLintEnabled: Boolean
+        get() = state.veribleLintEnabled
+        set(value) {
+            state.veribleLintEnabled = value
         }
 
     companion object {

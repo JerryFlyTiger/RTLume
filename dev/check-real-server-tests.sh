@@ -18,6 +18,7 @@ CLASSES=(
     dev.rtlume.project.RtlumeRealServerCompilationSourceTest
     dev.rtlume.project.RtlumeRealServerTopFileBugTest
     dev.rtlume.format.RtlumeRealVeribleFormatTest
+    dev.rtlume.lint.RtlumeRealVeribleLintTest
 )
 
 status=0

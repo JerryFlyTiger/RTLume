@@ -45,6 +45,13 @@ if ! command -v verible-verilog-format >/dev/null 2>&1; then
     exit 1
 fi
 
+# The real-verible lint tests need verible-verilog-lint (PLAN.md §4 M3c spec 3),
+# same tarball as verible-verilog-format above (dev/fetch-verible.sh extracts both).
+if ! command -v verible-verilog-lint >/dev/null 2>&1; then
+    echo "error: verible-verilog-lint not found on PATH (dev/fetch-verible.sh downloads it)." >&2
+    exit 1
+fi
+
 cd "$REPO_ROOT"
 
 echo "== JAVA_HOME=$JAVA_HOME =="

@@ -1,5 +1,6 @@
 package dev.rtlume.project
 
+import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
@@ -41,6 +42,9 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
 
     /** Always project-relative on disk (PLAN.md §4 M3b spec 2); shown to the user as an absolute path like buildFile/topFile. */
     private var formatFlagfilePath: String = RtlumeProjectPaths.toAbsolutePath(project, settings.formatFlagfile)
+
+    /** PLAN.md §4 M3c spec 1: "project 設定新增 veribleLintEnabled（預設關閉）". */
+    private var veribleLintEnabled: Boolean = settings.veribleLintEnabled
 
     /**
      * Set by [createPanel]; used only by [selectCompilationSourceForTest] -
@@ -136,6 +140,16 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
+
+        row {
+            checkBox("Lint with verible-verilog-lint")
+                .bindSelected(::veribleLintEnabled)
+                .comment(
+                    "Runs on every highlighting pass, not just on save. Reads " +
+                        "<code>.rules.verible_lint</code> from the project root if present. " +
+                        "<code>.vh</code>/<code>.svh</code> headers are never linted standalone.",
+                )
+        }
     }
 
     override fun apply() {
@@ -169,15 +183,23 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
                 RtlumeCompilationSource.TOP_FILE -> newTopFile != settings.topFile
             }
         val definesChanged = definesLines() != settings.defines
+        val lintEnabledChanged = veribleLintEnabled != settings.veribleLintEnabled
 
         settings.compilationSource = compilationSource
         settings.buildFile = newBuildFile
         settings.topFile = newTopFile
         settings.defines = definesLines()
         settings.formatFlagfile = RtlumeProjectPaths.toStoredPath(project, formatFlagfilePath)
+        settings.veribleLintEnabled = veribleLintEnabled
 
         if (definesChanged) {
             RtlumePersonalDefinesWriter.write(project)
+        }
+        if (lintEnabledChanged) {
+            // Toggling the setting alone doesn't touch any document, so the
+            // daemon wouldn't otherwise re-run collectInformation() on
+            // already-open files until the next unrelated edit.
+            DaemonCodeAnalyzer.getInstance(project).restart("RtlumeProjectSettingsConfigurable.apply: veribleLintEnabled changed")
         }
         if (sourceChanged) {
             val clients = LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java)
