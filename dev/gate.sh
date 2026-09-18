@@ -58,6 +58,13 @@ if ! command -v iverilog >/dev/null 2>&1; then
     exit 1
 fi
 
+# The real iverilog/vvp Run Configuration tests need vvp too (PLAN.md §4 M5b
+# spec 6); it ships in the same icarus-verilog package as iverilog.
+if ! command -v vvp >/dev/null 2>&1; then
+    echo "error: vvp not found on PATH (brew install icarus-verilog / apt-get install iverilog)." >&2
+    exit 1
+fi
+
 cd "$REPO_ROOT"
 
 echo "== JAVA_HOME=$JAVA_HOME =="

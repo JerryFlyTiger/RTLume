@@ -110,5 +110,9 @@
         <externalAnnotator
             language="Verilog"
             implementationClass="dev.rtlume.lint.RtlumeVeribleLintAnnotator"/>
+
+        <!-- PLAN.md §4 M5b spec 2/4: iverilog/vvp Run Configuration. -->
+        <configurationType implementation="dev.rtlume.run.iverilog.RtlumeIverilogConfigurationType"/>
+        <runConfigurationProducer implementation="dev.rtlume.run.iverilog.RtlumeIverilogRunConfigurationProducer"/>
     </extensions>
 </idea-plugin>

@@ -20,6 +20,7 @@ CLASSES=(
     dev.rtlume.format.RtlumeRealVeribleFormatTest
     dev.rtlume.lint.RtlumeRealVeribleLintTest
     dev.rtlume.run.filelist.RealIverilogFilelistTest
+    dev.rtlume.run.iverilog.RealIverilogRunConfigurationTest
 )
 
 status=0

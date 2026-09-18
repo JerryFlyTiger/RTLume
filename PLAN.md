@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5a 完成（2026-09-19）。**下一步 M5b**（iverilog/vvp Run Configuration、右鍵建立、console filter）：先寫規格，偵察結果在「M5 — 模擬與波形」。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M3、M5a、M5b 完成（2026-09-19）。**下一步 M5c 波形**：先寫規格（偵察結果在「M5 — 模擬與波形」，送 `slang.openWaveform` 前必須確認 viewer 存在）。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -1158,6 +1158,76 @@ mutation（主對話執行，拋棄式 worktree，8 條全紅，逐條確認是�
      - `forever` 迴圈 → Stop 後沒有殘留的 iverilog/vvp 子程序（照 `RtlumeHeavyLspTestCase` 的洩漏檢查）。
      - `.f` 模式：含 `-F`、`-I`、`-D` 的 slang `.f` 能跑。
    - 右鍵建立：`.f` 與原始碼檔各一條。
+
+**M5b 實作結果（2026-09-19，已 `git add`，未 commit）**
+
+- 閘門綠（297 測試、0 失敗）。`verifyPlugin` 兩邊都 Compatible。`RealIverilogRunConfigurationTest` 5/5 有跑。
+- 新增 `dev/rtlume/run/iverilog/`：path resolver、`RtlumeIverilogRunOptions`、configuration type、run configuration（`checkConfiguration` 驗證二擇一與路徑存在）、UI DSL editor、自訂 `RtlumeIverilogProcessHandler`（依序跑兩段、Stop 殺目前那段）、`RtlumeIverilogRunProfileState`（extends `CommandLineState`）、console filter、producer。
+- 跟規格不同：
+  - 找不到 iverilog/vvp 時丟 `ExecutionException`（Run 動作上的紅色 balloon），不用 LSP 那種 dedup 通知。
+  - `FilelistParser` 的 diagnostics（缺檔、循環、未定義環境變數）會擋；`toIverilogArgs` 的 diagnostics（丟掉個別含空白的 `+` token）只印出、照跑。
+  - console filter 用一條 regex 抓共同前綴 `(ERROR:|FATAL:)? path:line:`。
+- ⚠️ **vvp 沒接 TTY 時整段緩衝 stdout，到結束才輸出**：`forever` 迴圈的模擬在 console 看不到任何 `$display`。測試改成用 `ProcessHandle` 找 vvp 子程序來同步。**這是使用者看得到的問題**，第 1 輪 reviewer 要評估（例如平台的 `PtyCommandLine`）。
+- implementer 超過 60 次工具呼叫的預算而沒有停下來回報（違反派工規則）。
+- 第 1 輪 reviewer 已冷讀 staged 的首版。**第 1 輪修復是 unstaged 的 `git diff`，還沒冷讀。**
+- 主對話 2026-09-19 清掉一個孤兒 vvp（PPID 1、`.intellijPlatform/sandbox/.../system-test/rtlume/sim/<uuid>/`，跑了 16 分鐘），疑似下面第 1 項。
+
+**M5b 第 1 輪冷讀（2026-09-19）：不通過。**
+
+要修：
+1. 🔴 兩段交接時按 Stop 會丟下活的 vvp：`KillableProcessHandler(commandLine)` 在建構子裡就啟動程序（`OSProcessHandler.java:44`），`RtlumeIverilogProcessHandler.runStage()`（`:56-77`）在 `alreadyDestroying` 分支直接 return，沒殺剛建的 handler。修法：這個分支要殺掉它；交接用鎖保護。補一條能穩定觸發這個時序的測試（例如測試用的 handler factory 在建立第二段前觸發 destroy），並用子程序檢查確認沒有殘留。
+2. 🔴 vvp 沒接 TTY 時整段緩衝 stdout：reviewer 實測 `$display` ＋ `forever #1` 經 pipe 3 秒 0 bytes，經 PTY 立刻出現。改用 `PtyCommandLine`（`platform-util-io`，不看 `run.processes.with.pty` registry），handler 覆寫 `readerOptions()` = `BaseOutputReader.Options.forTerminalPtyProcess()`，照 `plugins/sh` 的 `ShRunConfigurationProfileState`。評估一般 console 能否正確顯示 PTY 輸出（CR/LF），不行才換 `TerminalExecutionConsole`（它有 `addMessageFilter`）。補真 vvp 測試：`forever` 迴圈裡偶爾 `$display`，幾秒內出現在 console。
+3. `testCompileErrorStopsBeforeVvpAndReportsNonZeroExit` 守不住：vvp 對不存在的 `.vvp` 印 `Unable to open input file` 並 exit 255，三個斷言照樣全過。改成斷言 vvp 真的沒啟動。
+4. 每次執行的暫存目錄（`PathManager.getSystemDir()/rtlume/sim/<uuid>/`）從不刪除：run 結束時刪掉。
+5. console filter 只靠「檔案存在」擋誤判：`$display("a:1: ...")` 在有 `a` 檔案時會變成連結。只接受 RTLume 副檔名（`.v`、`.sv`、`.vh`、`.svh`）的路徑。
+6. 讀 `.f` 時非「不存在」的 IOException（例如權限）會以原始例外逃出 `startProcess()`：包成 `ExecutionException`。
+7. 註解與 PLAN 說「`-o` 一定要在來源之前」太籠統：只有直接列來源檔時才需要，`-c` 模式順序無關（reviewer 實測）。改寫註解；程式碼維持 `-o` 在前。
+
+不修（理由）：
+- 「關閉 stdin」沒有測試守：`-N` 單獨就能防止卡住（reviewer 實測三種組合），關閉 stdin 是多一層保險。
+- `checkConfiguration()` 不預先檢查 iverilog/vvp 存在：執行時才報錯，與平台其他 run config 一致。
+- 兩個偏離規格（`ExecutionException` 取代通知、所有 `FilelistParser` diagnostics 都擋）：reviewer 認為更安全，接受。
+
+第 1 輪修復結果（implementer，閘門綠，`pgrep vvp|iverilog` 乾淨）：7 項全修。
+- 第 1 項：`RtlumeIverilogProcessHandler` 加 `handlerFactory` 參數（測試可在交接瞬間觸發 destroy）；`alreadyDestroying` 分支改成 `handler.killProcess()`。新測試 `RtlumeIverilogProcessHandlerTest`（追蹤 vvp PID）修正前失敗。
+- 第 2 項：兩段都用 `PtyCommandLine`，handler 的 `readerOptions()` = `forTerminalPtyProcess()`；console 改用 `TerminalExecutionConsoleBuilder`（一般 console 會把 PTY 的 `\r` 顯示成控制字元）；filter 改用 `addMessageFilter`。
+  - 連帶修正：PTY 下關閉 stdin 會關掉共用的 master fd，子程序 stdout 跟著壞（`fflush: Input/output error`）→ PTY 時不關 stdin（`-N` 仍防止 `$stop` 卡住）。
+  - 新測試 `testForeverLoopDisplayAppearsPromptlyAndConsoleHasNoStrayArtifacts`：修正前 5 秒內沒輸出而失敗。
+- 第 3 項：改斷言沒有 `Unable to open input file`；拿掉 guard 會紅。第 4 項：run 結束時刪 sim 目錄，新測試。第 5 項：副檔名白名單，新測試。第 6 項：包成 `ExecutionException`，**沒有測試**（造不出非「不存在」的 IOException）。第 7 項：只改註解。
+- ⚠️ implementer 自稱約 65 次工具呼叫，實際 145 次（超過 70 的硬上限），自我回報不可信。
+- 第 2 輪 reviewer 已冷讀，已 staged。
+
+**M5b 第 2 輪冷讀（2026-09-19）：不通過。** 第 1 輪 7 項中 6 項站得住。**第 2 輪修復是 unstaged 的 `git diff`，還沒冷讀。**
+- 確認：`TerminalExecutionConsoleBuilder` 在 `intellij.platform.execution.impl`（`essential.minimal`、embedded），不需要額外 `<depends>`。
+
+要修：
+1. `.f` 讀取丟 `ExecutionException` 時（`RtlumeIverilogRunProfileState.kt:65-67` 已建 `simDir`，`:156` 丟出），清理 listener 還沒掛上 → sim 目錄洩漏。`startProcess()` 在 handler 建立前失敗時要自己刪掉 `simDir`。
+2. 換成 `TerminalExecutionConsole` 沒有任何測試守（所有測試只看 raw `ProcessHandler`）。補測試：執行結果的 console 是 `TerminalExecutionConsole`，而且掛了 RTLume 的 filter（能驗證到哪一層就驗證到哪一層）。
+3. console filter 自己有一份副檔名清單（`RtlumeIverilogConsoleFilter.kt:61`），違反 `FileTypes.kt:28-31` 的「單一來源」慣例。改用註冊的 FileType 判斷（例如依檔名取 file type 再用 `isRtlumeFileType`）。
+
+不修（理由）：
+- testbench 主動讀 stdin（`$fopen("/dev/stdin")` + `$fgetc`）時，PTY 下會等輸入，不再立刻讀到 EOF（reviewer 實測）。**這是刻意的行為改變**：console 現在是終端機型，使用者可以直接打字輸入，也可以按 Stop；跟 IDE 其他 run config 讀 stdin 的行為一致。
+- PTY 下 stdout/stderr 合併，iverilog 錯誤可能失去 STDERR 著色：`plugins/sh` 同樣做法，平台接受的模式。
+- 第 2 輪 reviewer 跑了 `find / -iname 'pty4j*.jar'`（違規），它以為已 `pkill`，實際是 `bfs` 沒砍到；主對話已用 PID 清掉。
+
+第 2 輪修復結果（implementer，閘門綠，`pgrep` 乾淨；工具呼叫約 48 次，超過 40 的硬上限，這次有如實回報）：
+- 第 1 項：`startProcess()` 從 `buildCompileArgs()` 到建好兩個 `PtyCommandLine` 包在 try/catch，失敗就刪 `simDir` 再重拋。新測試 `testSimDirIsDeletedWhenStartProcessFailsBeforeHandlerExists`（用 `chmod 0` 讓 `.f` 讀不到）。
+- 第 2 項：新測試 `RtlumeIverilogRunProfileStateTest`，用反射呼叫 `createConsole()`，確認是 `TerminalExecutionConsole`，再反射進 `JBTerminalWidget` 的 filter 鏈，實際跑到 RTLume 的 filter。
+- 第 3 項：改用 `FileTypeManager.getFileTypeByFileName` + `isRtlumeFileType`。
+- ⚠️ 第 1、2 項的「修正前會失敗」**沒有驗證**：留到 mutation 步驟由主對話執行。
+- ⚠️ 疑點：上一輪 implementer 說 `chmod` 擋不住擁有者本人。如果真的擋不住，第 1 項測試會因為 run 正常結束、目錄正常刪除而通過，等於沒測到。
+- 第 3 輪 reviewer：**通過，3 項都查證正確。** 實測 macOS 非 root 下 `chmod 000` 會讓擁有者讀檔失敗，第 1 項測試確實走到提早失敗路徑（root 下會明確失敗，不會默默通過）。反射鏈逐一對照平台原始碼確認。
+  - 不修：`getFileTypeByFileName` 傳完整路徑而非檔名（目前只用副檔名比對，結果相同）。
+
+**M5b 收尾（2026-09-19）：已 commit。** 閘門綠（303 測試、0 失敗），`pgrep vvp|iverilog` 乾淨。
+
+mutation（主對話執行，拋棄式 worktree，8 條全紅，每條都是預期的測試失敗）：vvp 不用 PTY、filter 沒接上 console、
+交接時不殺剛建的 vvp、編譯失敗仍啟動 vvp、拿掉 `-N`、結束時不刪 sim 目錄、提早失敗不清理、filter 接受任何副檔名。
+（第一版「vvp 不用 PTY」的 mutation 是語法錯誤，修正後重跑才紅。）
+
+尾段修正（主對話自己改）：「交接時不殺 vvp」的 mutation 讓 `RtlumeIverilogProcessHandlerTest` 失敗時留下一個 `forever` 的 vvp。
+測試改成 try/finally，finally 強制殺掉記錄到的 vvp PID。驗證：mutation 下仍然失敗，而且不留 vvp。第 3 輪 reviewer 冷讀通過。
+- 不修：該測試的暫存目錄沒清（只佔空間）；若第二段根本沒被排程、`waitFor` 逾時，PID 還沒記錄，安全網接不到（推論情境，沒有對應 mutation）。
 
 ### M6 — 設計階層
 
