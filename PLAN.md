@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3 完成（2026-09-19）。**下一步 M5 模擬與波形**（開工前先偵察、寫規格）。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M3 完成（2026-09-19）。**M5 進行中**：偵察完成、規格見「M5 — 模擬與波形」，依序做 M5a → M5b → M5c。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -993,8 +993,7 @@ mutation（主對話執行，拋棄式 worktree，9 條全紅）：只解析 std
 
 ### M5 — 模擬與波形
 
-> 2026-09-19：M5 開工前偵察已派出（2 個 surveyor：平台 Run Configuration／console filter、slang-server 波形指令／`.f` 方言／iverilog 行為）。
-> 本機工具：iverilog 13.0（Homebrew）有；**verilator、Surfer、GTKWave 都沒有**。session 中斷時偵察要重派。
+> 本機工具：iverilog 13.0（Homebrew）有；**verilator、Surfer、GTKWave 都沒有**。
 
 **開工前偵察（2026-09-19）— 平台 Run Configuration（surveyor 1 已回報）**
 
@@ -1011,6 +1010,54 @@ mutation（主對話執行，拋棄式 worktree，9 條全紅）：只解析 std
 - 開 GTKWave：`GeneralCommandLine` + `OSProcessHandler`，不要等它結束（`ExecUtil` 是阻塞式）。對 `.vcd`/`.fst` 的右鍵動作不需要 `FileType`；雙擊直接開才需要（未查）。
 - 可重用：`RtlumeExecutablePathResolver`、`RtlumeSettings` 路徑欄位樣板、`RtlumeLspNotifications` 的 not-found 通知。`RtlumeStdinProcessRunner` **不能**用（一次拿完整輸出，run config 要串流）。
 - 測試：端到端參考 `ExecutionManagerRerunSingletonTest.java:49-97`（`ExecutionEnvironmentBuilder`），真程序照 `RtlumeHeavyLspTestCase` 的 `waitWithEventsDispatching` 與子程序洩漏檢查（`:113-117`）。
+
+**開工前偵察（2026-09-19）— 波形、`.f` 方言、iverilog（surveyor 2 已回報，實驗在本機 iverilog 13.0）**
+
+- 🔴 **`slang.openWaveform` 在 viewer 起不來時會讓整個 slang-server 永久卡死**：
+  - server 自己是 WCP TCP server，`fork()+execvp()` 啟動 `wcpCommand`（預設 `surfer --wcp-initiate {}`），再**無 timeout 地 `accept()`**（`src/ast/WcpClient.cpp:69-108,141`、`include/ast/WcpClient.h:151-156`、`src/SlangServer.cpp:614-626`）。
+  - `execvp` 失敗只在子程序 `exit(0)`，父程序不知道。所有請求由單一 worker thread 持全域 mutex 處理（`include/lsp/JsonRpcServer.h:322,403`）→ 診斷、hover、補全全部不回應，只能重啟 server。
+  - **規則：送 `slang.openWaveform` 前，IDE 端必須先確認 viewer 執行檔存在且可執行。**
+  - `addToWaveform({path, recursive})` 需要已有 WCP session，否則回錯誤（`SlangServer.cpp:603-612`）。
+  - VS Code client 完全不走 WCP（用 Vaporview 擴充套件）；只有 neovim 走 WCP。WCP 目前只有 Surfer 實作。
+  - GTKWave：Homebrew 2025-10-29 起 deprecated，也不支援 WCP。退回方案只能是「直接用外部程式開檔」。
+- `.f` 方言（slang = `external/slang` v11.0）：
+  | 項目 | slang | iverilog |
+  |---|---|---|
+  | include | `-I`、`+incdir+` | 只有 `+incdir+`（`.f` 裡寫 `-I` 解析失敗） |
+  | define | `-D`、`+define+` | 只有 `+define+`（`-D` 解析失敗） |
+  | 巢狀 | `-f`（相對 cwd）、`-F`（相對 `.f` 本身） | 只有 `-f`/`-c`，永遠相對 cwd，**沒有 `-F`** |
+  | 環境變數 | `$VAR`、`$(VAR)`、`${VAR}` | 只有 `$(VAR)`、`${VAR}` |
+  | 註解 | `#`、`//`、`/* */` | 幾乎相同 |
+  | library | `-y`、`-Y`/`+libext+`、`-v` | `-y`、`+libext+`、`-v`/`-l` |
+  - 做法：自己的解析器展開巢狀、三種環境變數、全部轉成絕對路徑，只輸出兩邊都認得的子集（`+incdir+`、`+define+`、`-y`、`+libext+`、`-v`、絕對路徑檔名）給 iverilog。
+- iverilog/vvp：
+  - ⚠️ **`-o <out>` 必須放在來源檔之前**：`iverilog tb.v -o tb.vvp` 在程式碼正確時也失敗（`-o: No such file or directory`，exit 1，不產生檔案）。
+  - ⚠️ `$stop` 沒加 `-n`/`-N` 時 vvp 進互動模式等 stdin。**固定用 `vvp -N`**（`$stop` → exit 1，`$finish` → 0），stdin 也要關閉。
+  - SystemVerilog 要 `-g2012`。
+  - iverilog 錯誤在 **stderr**：`file:line: error: msg`、`file:line: warning: msg`、`file:line: syntax error`、`file:line: Include file X not found`。exit：編譯錯誤 2、前置處理失敗 1。
+  - vvp 全部在 **stdout**：`ERROR: file:line: msg`、`FATAL: file:line: msg`（exit 1）、`file:line: $finish called at T (unit)`（exit 0）。
+  - 本機 vvp **不能產生 FST**（沒有 `-fst`、沒有 `fst.vpi`），只有 VCD。
+  - 微型 testbench：編譯約 60 ms、執行約 5 ms。
+- verilator：Homebrew 有 bottle（5.052），未安裝；訊息格式 `%Warning-CAT: file:line:col: msg` 未實測。Surfer 也未安裝。
+
+**決定（2026-09-19）**
+
+- M5 拆三段，各自走完「閘門 → 冷讀 → mutation → 修到尾段 diff 為空 → commit」：
+  - **M5a**：`modules.lang` 相依 + verifyPlugin 驗證、`.f` 解析器（slang 方言）與 iverilog 參數輸出。
+  - **M5b**：iverilog/vvp Run Configuration、右鍵建立、console filter。
+  - **M5c**：波形（有 Surfer 才送 `slang.openWaveform`，否則用外部程式開 VCD）。
+- verilator（run config 與 lint）、Surfer 端到端驗證：**等使用者決定要不要用 Homebrew 安裝**，不在 M5a–c 範圍。
+- project-scope 假錯誤過濾收斂：M5a 完成後評估（有 `.f` 解析器才做得到）。
+
+**M5a 規格：相依 + `.f` 解析器**
+
+1. `plugin.xml` 加 `<depends>com.intellij.modules.lang</depends>`，**先單獨跑 `verifyPlugin`**（IDEA 2026.2.3 + PyCharm 2026.2.2），通過才繼續；不通過就停下回報。PLAN.md §2 相依原則同步改寫。
+2. `dev.rtlume.run.filelist`（純 Kotlin，不碰 IntelliJ API，方便單元測試）：
+   - 輸入：`.f` 路徑、cwd、環境變數表（可注入）。輸出：`Filelist(files, incdirs, defines(name→value?), libdirs, libexts, libfiles, unknownArgs, diagnostics)`，路徑全部絕對且正規化。
+   - 支援：`-f`（相對 cwd）、`-F`（相對該 `.f` 所在目錄），巢狀、循環偵測（報 diagnostic，不無限遞迴）；`-I x`/`-Ix`/`+incdir+a+b`；`-D X`/`-DX=1`/`+define+A+B=2`；`-y`、`-Y`/`+libext+`、`-v`；註解 `#`、`//`、`/* */`；單雙引號與 `\` 跳脫；`$VAR`、`$(VAR)`、`${VAR}`（未定義 → diagnostic）。
+   - 不認得的參數收進 `unknownArgs`（不丟例外），其中 `--single-unit`、`--top` 等 slang 參數要能辨識但忽略。
+3. iverilog 參數輸出：`toIverilogArgs(filelist)` 只輸出 `+incdir+`、`+define+`、`-y`、`+libext+`、`-v` 與絕對路徑檔名（不含 `-o`，順序由 M5b 決定）。
+4. 測試：純 JUnit，涵蓋上面每一種語法、巢狀 `-f`/`-F` 相對路徑差異、循環、環境變數三種寫法與未定義、引號與空白路徑、註解位置；外加一條**真 iverilog** 測試：解析一個含 `-F`、`-I`、`-D` 的 slang `.f`，輸出的參數讓 `iverilog -o <tmp> <args>` 編譯成功（驗證轉換真的可用）。真 iverilog 測試找不到 iverilog 要失敗（CI 要安裝 iverilog：`apt-get install iverilog`，並加進 `check-real-server-tests.sh`）。
 
 - 自己的 `.f` 解析器（只給模擬用；iverilog 與 slang 的 `.f` 方言不同，要分開處理）。
 - Run Configuration：Icarus Verilog（`iverilog` + `vvp`）、Verilator（`--binary`）。
