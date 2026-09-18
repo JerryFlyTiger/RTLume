@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3 完成（2026-09-19）。**M5 進行中**：偵察完成、規格見「M5 — 模擬與波形」，依序做 M5a → M5b → M5c。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M3、M5a 完成（2026-09-19）。**下一步 M5b**（iverilog/vvp Run Configuration、右鍵建立、console filter）：先寫規格，偵察結果在「M5 — 模擬與波形」。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -171,7 +171,10 @@ M2 實作時跟計畫不一樣的地方。使用者認為很嚴重，不接受�
 
 ### 相依原則（為 M7 獨立 IDE 預作準備）
 
-- `plugin.xml` 只相依 `com.intellij.modules.platform` 與 LSP 模組。
+- `plugin.xml` 相依 `com.intellij.modules.platform`、LSP 模組，以及 `com.intellij.modules.lang`
+  （M5a 起：Run Configuration 的 EP 都屬於這個模組，PyCharm 與從 intellij-community 建置的
+  獨立 IDE 都有，`verifyPlugin` 對兩個 IDE 都已確認 Compatible）。**不可**相依 Java 外掛 API
+  （`com.intellij.modules.java` 等）——那是 §5 `verifyPlugin` 要擋的對象。
 - 不使用 `ModuleType`、Facet、Project Structure 頁。獨立 IDE 會像 PyCharm 那樣「開資料夾」。
 - 專案設定用 project 層級的 `PersistentStateComponent`。
 
@@ -1057,6 +1060,9 @@ mutation（主對話執行，拋棄式 worktree，9 條全紅）：只解析 std
    - 支援：`-f`（相對 cwd）、`-F`（相對該 `.f` 所在目錄），巢狀、循環偵測（報 diagnostic，不無限遞迴）；`-I x`/`-Ix`/`+incdir+a+b`；`-D X`/`-DX=1`/`+define+A+B=2`；`-y`、`-Y`/`+libext+`、`-v`；註解 `#`、`//`、`/* */`；單雙引號與 `\` 跳脫；`$VAR`、`$(VAR)`、`${VAR}`（未定義 → diagnostic）。
    - 不認得的參數收進 `unknownArgs`（不丟例外），其中 `--single-unit`、`--top` 等 slang 參數要能辨識但忽略。
 3. iverilog 參數輸出：`toIverilogArgs(filelist)` 只輸出 `+incdir+`、`+define+`、`-y`、`+libext+`、`-v` 與絕對路徑檔名（不含 `-o`，順序由 M5b 決定）。
+3a. **2026-09-19 修正（implementer 實測）**：`+incdir+`/`+define+` 只在 iverilog **command file 裡**有效；直接放在 argv 上會被當成檔名（`+incdir+/abs/inc: No such file or directory`）。反過來 `-I`/`-D` 只在 argv 上有效、寫進 command file 會解析失敗。
+   - **決定**：`toIverilogArgs` 的輸出一律寫進暫存 command file，用 `iverilog -o <out> -c <file>` 呼叫（M5b 的 Run Configuration 也照這樣做）。好處之一是大型 filelist 不會撞到 argv 長度上限。
+   - 路徑含空白時 command file 要怎麼寫，要實測；iverilog 讀不了就回 diagnostic，不要靜默產生壞參數。
 4. 測試：純 JUnit，涵蓋上面每一種語法、巢狀 `-f`/`-F` 相對路徑差異、循環、環境變數三種寫法與未定義、引號與空白路徑、註解位置；外加一條**真 iverilog** 測試：解析一個含 `-F`、`-I`、`-D` 的 slang `.f`，輸出的參數讓 `iverilog -o <tmp> <args>` 編譯成功（驗證轉換真的可用）。真 iverilog 測試找不到 iverilog 要失敗（CI 要安裝 iverilog：`apt-get install iverilog`，並加進 `check-real-server-tests.sh`）。
 
 - 自己的 `.f` 解析器（只給模擬用；iverilog 與 slang 的 `.f` 方言不同，要分開處理）。
@@ -1066,6 +1072,66 @@ mutation（主對話執行，拋棄式 worktree，9 條全紅）：只解析 std
 - 評估收斂 M2 的 project-scope 假錯誤過濾（有 `.f` 解析器之後），見 M3「決定」。
 - 波形：透過 slang-server 的 `slang.openWaveform` / `slang.addToWaveform` 開 Surfer（WCP）；沒有 Surfer 時退回外部開啟 GTKWave。
 - 測試：`.f` 解析器單元測試（巢狀 `-f`、相對路徑、環境變數）、console filter 單元測試、iverilog 端到端冒煙測試。
+
+**M5a 實作結果（2026-09-19，已 `git add`，未 commit）**
+
+- 閘門綠（253 測試、0 失敗）。`verifyPlugin`：加了 `modules.lang` 後 IDEA（IU-262.10968.63）與 PyCharm（PY-262.10315.174）都 Compatible。§2 相依規則已改寫。
+- 新增 `dev/rtlume/run/filelist/`：`Filelist.kt`、`FilelistParser.kt`、`IverilogArgs.kt`（`toIverilogArgs` 回 `IverilogArgs(lines, diagnostics)`，`writeIverilogCommandFile` 給 M5b 用）。
+- 測試：`FilelistParserTest`（26 條）、`RealIverilogFilelistTest`（2 條，真 iverilog，用 `-o <out> -c <cmdfile>`），已登記到 `check-real-server-tests.sh`；CI 加 `apt-get install -y iverilog`，`gate.sh` 檢查 iverilog。
+- **command file 路徑含空白**（實測 iverilog 13.0）：一行就是一個 token、照字面讀；加引號或反斜線都會被當成字面字元而失敗；兩個 token 同一行也會失敗。所以一行一個 token、原樣寫入就能處理空白；路徑含換行符號時丟 diagnostic、不輸出。
+- 第 1 輪 reviewer 已冷讀 staged 的首版。**第 1 輪修復是 unstaged 的工作樹改動（`git diff`），還沒冷讀。**
+
+**M5a 第 1 輪冷讀（2026-09-19）：不通過。** 對照 slang driver 原始碼（`external/slang/source/driver/Driver.cpp`、`source/util/CommandLine.cpp`、`source/util/OS.cpp`）並用真 iverilog 實測。
+
+要修：
+1. 🔴 菱形引入造成重複檔案：真 iverilog 對重複的 `tb.sv` 報 `'tb' has already been declared`，編譯失敗。`files`（以及 incdir、libdir、libfile）保留第一次出現、去除重複。補真 iverilog 測試。
+2. 🔴 `-f` 的相對路徑基準錯：slang 的 `-F` 真的 `fs::current_path(該檔目錄)`，解析完再切回；`-f` 不改 cwd（`Driver.cpp:568-598`）；檔案內容裡的裸檔名、`-I`、`-y` 等一律對**當下 cwd** 解析（`SourceLoader.cpp:507`）。目前 `FilelistParser.kt:75` 一律用「該 `.f` 自己的目錄」。改成維護一個「當下 cwd」：`-f` 不變、`-F` 進入時換成該檔目錄、離開時還原。補測試：`-f sub/list.f` 裡的 `foo.sv` 解析成 `<cwd>/foo.sv`；`-F` 底下巢狀 `-f` 相對外層 `-F` 檔的目錄。
+3. 🔴 `+incdir+`/`+define+`/`+libext+` 的值含空白時，iverilog 把那行拆成兩個 token（`+define+FOO=hello world` → `world: No such file or directory`）。`-y`/`-v` 分兩行、純檔名一行都沒問題。含空白的這類值無法在 command file 表示 → 回 diagnostic、不輸出。補真 iverilog 測試（空白在 `-y` 目錄與檔名中可以編譯；在 incdir 中得到 diagnostic）。
+4. `//` 與 `/* */` 只有在 token 邊界（前面是空白或行首）才是註解；`#` 任何位置都是（`CommandLine.cpp:239-268`、user-manual「only if preceded by whitespace」）。
+5. 引號跳脫：單引號內不處理跳脫；雙引號內只認 `\\` 和 `\"`，其他 `\X` 保留反斜線（`CommandLine.cpp:302-331`）。
+6. 逗號分隔多值：`-I`、`-y`、`-Y`、`-v`、`+incdir+`、`+libext+` 的每個值再按 `,` 切（`Driver.cpp:66-92,110,173-180`、`CommandLine.cpp:953-973`）。
+7. 會吃值的旗標：長選項別名 `--include-directory`、`--define-macro`、`--libdir`、`--libext`、`--libfile` 等對應到同一個欄位；其他會吃值的 slang 旗標（例如 `-U`、`--timescale`、`--top`）消耗下一個 token 並放進 `unknownArgs`，不可把值當成檔名。清單以 `Driver.cpp` 為準。
+8. `-I=foo`、`--include-directory=foo` 這類 `=` 寫法（`CommandLine.cpp:741-750`）。
+9. `${...}`/`$(...)` 的變數名不限字元，找到對應的結束括號為止（`OS.cpp:378-393`）。
+10. CI：`apt-get install` 前加 `sudo apt-get update`。
+
+不修：引號內跨行時換行字元被收進 token——下游 `emit()` 已對換行回 diagnostic。
+
+第 1 輪修復結果（implementer，閘門綠）：10 項全修。`FilelistParserTest` 38 條、`RealIverilogFilelistTest` 4 條。
+- 第 1–3 項的新測試都先在修正前跑過並失敗（重複檔案、`/proj/sub/foo.sv` vs `/proj/foo.sv`、incdir 含空白沒有 diagnostic），再還原修正。
+- 第 2 項：新增 `currentCwd`；`-F` 進入時換成該檔目錄、離開時還原，`-F` 自己的路徑仍對包含它的檔案目錄解析。
+- 第 7 項：`VALUE_CONSUMING_UNKNOWN_FLAGS` 50 個（原寫 49，第 2 輪 reviewer 更正），逐一取自 `Driver.cpp` 的 `cmdLine.add`/`addEnum`。
+- 第 8 項延伸：`=` 寫法也套用到 `-D`/`--define-macro`、`--libdir`、`--libext`、`--libfile`（規格只寫了 `-I`）。
+- 第 2 輪 reviewer 已冷讀，已 staged。
+
+**M5a 第 2 輪冷讀（2026-09-19）：不通過。** 第 1 輪 10 項中 8 項確認正確。**第 2 輪修復是 unstaged 的 `git diff`，還沒冷讀。**
+
+要修：
+1. 🔴 狀態殘留（這輪重構引入的回歸）：累積用的欄位變成 class 欄位，`parse()` 只重設 `currentCwd`（`FilelistParser.kt:48-75`）。同一個實例呼叫兩次 `parse()` 會混進上次的結果。每次 `parse()` 都要從乾淨狀態開始。補測試。
+2. 🔴 `-F` 自己的路徑要對**當下 cwd**（`currentCwd`）解析，不是對包含它的檔案目錄（`FilelistParser.kt:107-113` 的 `fileDir`）。slang：`Driver.cpp:548-557` 用空 base 做 glob，`Glob.cpp:244-248` 以行程 cwd 補齊，只有 `-F` 會 push/pop cwd。反例：`top.f: -f sub/mid.f`、`sub/mid.f: -F other.f`、`/proj/other.f` → slang 找 `/proj/other.f`，我們找 `/proj/sub/other.f`。修正錯誤的 KDoc 推論（`:29-33`）。補這個方向的測試。
+3. `VALUE_CONSUMING_UNKNOWN_FLAGS` 補 `--suppress-warnings`、`--suppress-macro-warnings`（`Driver.cpp:429-450`）。PLAN 裡「49 個」實為 50，改正。
+4. `-y`/`-Y`/`-v` 支援黏貼（`-ylib`）與 `=`（`-y=lib`）寫法（`CommandLine.cpp:482-508,755-779` 對所有旗標一致）。
+5. `-C <file>`：目前只當成吃值旗標，檔案內容完全不進 `files`、也沒提示。改成回 diagnostic（「不支援 `-C`」），不要靜默遺失。
+
+不修：
+- symlink 造成的重複（兩條不同路徑指向同一實體檔案）不去重：少見，規格沒要求。
+- 裸 `$VAR` 的第一個字元不接受數字（slang 接受）：既有行為，實務上不會遇到。
+
+第 2 輪修復結果（implementer，閘門綠，`FilelistParserTest` 43 條、`RealIverilogFilelistTest` 4 條）：
+- 第 1 項：改成 `private inner class State`，每次 `parse()` 新建。第 2 項：`-F` 路徑改對 `currentCwd` 解析，KDoc 改寫成單一 cwd 模型。兩項的新測試都先在修正前失敗。
+- 第 2 項連帶：原有測試「`-F` nested filelist resolves relative to the including file's directory」是照舊的錯誤模型寫的，改寫成 `top.f` 在 cwd、`-F sub/other.f`。
+- 第 5 項：`-C` 從吃值清單移出，改成自己的分支並回 diagnostic。清單現為 51 個。
+- 第 3 輪 reviewer：**通過，沒有正確性問題，審查迴圈結束。** 逐一追過 slang 的四種 `-f`/`-F` 巢狀組合。
+  - 不修：「`-F` 裡再 `-F`」沒有直接測試。遞迴加區域變數 `saved` 天生支援任意深度，reviewer 手動追蹤確認正確。
+  - 不修：`processFile` 丟例外時 `currentCwd` 不還原——每次 `parse()` 都是新的 `State`，丟例外的那個整個丟棄，觀察不到。
+
+**M5a 收尾（2026-09-19）：已 commit。** 閘門綠。
+
+mutation（主對話執行，拋棄式 worktree，8 條全紅，逐條確認是預期的測試失敗、不是編譯失敗）：
+`-F` 路徑改對所在檔案目錄解析、拿掉 `-F` 切換 cwd、拿掉檔案去重（單元測試 + 真 iverilog 都紅）、拿掉循環偵測、
+拿掉 `+` token 的空白防護（真 iverilog 紅）、拿掉兩個 suppress 旗標、拿掉 `-y` 黏貼寫法、`+incdir+` 改成 `-I`（單元測試 + 真 iverilog 都紅）。
+
+
 
 ### M6 — 設計階層
 

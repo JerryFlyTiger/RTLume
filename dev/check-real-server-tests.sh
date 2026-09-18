@@ -19,6 +19,7 @@ CLASSES=(
     dev.rtlume.project.RtlumeRealServerTopFileBugTest
     dev.rtlume.format.RtlumeRealVeribleFormatTest
     dev.rtlume.lint.RtlumeRealVeribleLintTest
+    dev.rtlume.run.filelist.RealIverilogFilelistTest
 )
 
 status=0

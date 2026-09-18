@@ -52,6 +52,12 @@ if ! command -v verible-verilog-lint >/dev/null 2>&1; then
     exit 1
 fi
 
+# The real-iverilog filelist test needs iverilog (PLAN.md §4 M5a spec 4).
+if ! command -v iverilog >/dev/null 2>&1; then
+    echo "error: iverilog not found on PATH (brew install icarus-verilog / apt-get install iverilog)." >&2
+    exit 1
+fi
+
 cd "$REPO_ROOT"
 
 echo "== JAVA_HOME=$JAVA_HOME =="

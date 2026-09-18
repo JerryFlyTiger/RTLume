@@ -69,6 +69,18 @@ jobs:
           command -v verible-verilog-lint
           verible-verilog-lint --version
 
+      # Must run before the first ./gradlew call, same reasoning as slang-server
+      # and verible above (PLAN.md §4 M5a spec 4).
+      - name: Install iverilog
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog
+
+      - name: Check iverilog runs
+        run: |
+          command -v iverilog
+          iverilog -V
+
       - name: Gate
         run: dev/gate.sh
 

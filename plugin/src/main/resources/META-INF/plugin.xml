@@ -9,6 +9,11 @@
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lsp</depends>
+    <!-- PLAN.md §4 M5a spec 1: needed for Run Configuration extension points
+         (configurationType, programRunner, etc. live in LangExtensionPoints.xml,
+         part of com.intellij.modules.lang). PyCharm and independent IDEs built
+         from intellij-community (M7) both have this platform language layer. -->
+    <depends>com.intellij.modules.lang</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <fileType
