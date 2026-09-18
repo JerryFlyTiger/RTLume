@@ -1133,6 +1133,32 @@ mutation（主對話執行，拋棄式 worktree，8 條全紅，逐條確認是�
 
 
 
+**M5b 規格：iverilog/vvp Run Configuration（2026-09-19）**
+
+1. application 設定 `RtlumeSettings` 加 `iverilogPath`、`vvpPath`（空 = 從 PATH 找），設定頁各一個路徑欄位，沿用 `RtlumeExecutablePathResolver` 與 not-found 通知樣式。
+2. `RtlumeIverilogConfigurationType`（`SimpleConfigurationType`）＋ `RtlumeIverilogRunConfiguration`（`LocatableConfigurationBase<RtlumeIverilogRunOptions>`，options 用 `RunConfigurationOptions` 委任屬性，不手寫 `readExternal`）。欄位：
+   - 來源：`.f` 路徑，或一個以上的來源檔（二擇一）；top module（選填，`-s`）；working directory（預設專案根目錄）。
+   - `-g2012`（預設開）；額外 iverilog 參數；額外 vvp 參數（plusargs）。
+3. `RunProfileState`（自己寫，平台沒有兩段式範例）：
+   - `.f` 用 M5a 的 `FilelistParser`（cwd = working directory）＋ `toIverilogArgs` ＋ `writeIverilogCommandFile`，寫到 IDE system 目錄下的暫存資料夾（`PathManager.getSystemDir()/rtlume/sim/…`），不寫進使用者的 repo。
+   - filelist diagnostics 印到 console。任何 diagnostic 都照印；缺檔或循環這類錯誤就停止，不啟動 iverilog。
+   - 第一段：`iverilog -o <out.vvp> [-g2012] [-s top] [額外參數] -c <cmdfile>`（**`-o` 一定在來源之前**）。exit ≠ 0 就停，不啟動 vvp，整個 run 以該 exit code 結束。
+   - 第二段：`vvp -N <out.vvp> [plusargs]`，**stdin 關閉**，cwd = working directory（`$dumpfile` 相對它）。
+   - 兩段接同一個 console；Stop 殺掉**目前**那一段；整個 run 的 exit code = 最後一段的 exit code。
+4. 右鍵建立（`LazyRunConfigurationProducer`）：在 `.f` 檔上 → `.f` 模式；在 RTLume 原始碼檔上 → 單一檔案模式。
+5. console filter：只掛在這個 state 自己的 console（`TextConsoleBuilder.filters`），不註冊全域 `ConsoleFilterProvider`。
+   - iverilog：`path:line: error|warning|syntax error|Include file …`；vvp：`ERROR: path:line:`、`FATAL: path:line:`、`path:line: $finish called at …`。
+   - 相對路徑先接 working directory；檔案不存在就不建連結。
+6. 測試：
+   - 純函式：filter 對上面每種格式、絕對與相對路徑、不該匹配的行；options 序列化往返。
+   - 真 iverilog/vvp（heavy fixture，找不到要失敗；登記到 `check-real-server-tests.sh`）：
+     - `$display` ＋ `$finish` → console 有輸出、exit 0。
+     - 編譯錯誤 → vvp 沒啟動、exit ≠ 0、錯誤行有連結。
+     - `$stop` → `vvp -N` exit 1，不會卡住。
+     - `forever` 迴圈 → Stop 後沒有殘留的 iverilog/vvp 子程序（照 `RtlumeHeavyLspTestCase` 的洩漏檢查）。
+     - `.f` 模式：含 `-F`、`-I`、`-D` 的 slang `.f` 能跑。
+   - 右鍵建立：`.f` 與原始碼檔各一條。
+
 ### M6 — 設計階層
 
 - 工具視窗：從 top 展開 instance 樹，點擊跳轉。
