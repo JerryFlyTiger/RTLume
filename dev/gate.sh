@@ -39,6 +39,12 @@ if ! command -v slang-server >/dev/null 2>&1; then
     exit 1
 fi
 
+# The real-verible formatting tests need verible-verilog-format (PLAN.md §4 M3b spec 4).
+if ! command -v verible-verilog-format >/dev/null 2>&1; then
+    echo "error: verible-verilog-format not found on PATH (dev/fetch-verible.sh downloads it)." >&2
+    exit 1
+fi
+
 cd "$REPO_ROOT"
 
 echo "== JAVA_HOME=$JAVA_HOME =="

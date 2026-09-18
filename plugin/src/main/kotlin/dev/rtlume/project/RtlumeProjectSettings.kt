@@ -49,6 +49,14 @@ class RtlumeProjectSettings : PersistentStateComponent<RtlumeProjectSettings.Sta
          * disturbing flags the user wrote by hand.
          */
         var writtenDefineFlags: MutableList<String> = mutableListOf()
+
+        /**
+         * Optional verible-verilog-format `--flagfile` (PLAN.md §4 M3b spec
+         * 2), stored relative to the project root (spec: "選填，專案相對路徑") -
+         * unlike [buildFile]/[topFile] this one is always project-relative,
+         * never absolute. Empty means no `--flagfile` argument is added.
+         */
+        var formatFlagfile: String = ""
     }
 
     private var state = State()
@@ -87,6 +95,12 @@ class RtlumeProjectSettings : PersistentStateComponent<RtlumeProjectSettings.Sta
         get() = state.writtenDefineFlags
         set(value) {
             state.writtenDefineFlags = value.toMutableList()
+        }
+
+    var formatFlagfile: String
+        get() = state.formatFlagfile
+        set(value) {
+            state.formatFlagfile = value
         }
 
     companion object {

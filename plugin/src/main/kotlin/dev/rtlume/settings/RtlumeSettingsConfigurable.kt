@@ -28,6 +28,13 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoS
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
+        row("verible-verilog-format path:") {
+            textFieldWithBrowseButton("Select verible-verilog-format Executable")
+                .bindText(settings::veribleFormatPath)
+                .comment("Leave empty to resolve <code>verible-verilog-format</code> from PATH.")
+                .align(AlignX.FILL)
+                .resizableColumn()
+        }
     }
 
     /**

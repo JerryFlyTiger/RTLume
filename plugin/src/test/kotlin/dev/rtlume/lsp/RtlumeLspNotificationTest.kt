@@ -133,6 +133,20 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         RtlumeLspNotifications.notifyServerNotFound(disposedProject, "/does/not/exist")
     }
 
+    /** PLAN.md §4 M3b spec 3: dedup mirrors [RtlumeLspNotifications.notifyServerNotFound]. */
+    fun testFormatExecutableNotFoundNotifiesOnceWithConfigureAction() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyFormatExecutableNotFound(project, "/does/not/exist")
+            RtlumeLspNotifications.notifyFormatExecutableNotFound(project, "/does/not/exist")
+        }
+        assertEquals("expected exactly one notification despite two calls (dedup)", 1, notifications.size)
+        assertTrue(notifications.single().content.contains("/does/not/exist"))
+        assertTrue(
+            "expected a 'Configure…' action to open RTLume settings",
+            notifications.single().actions.any { it.templateText == "Configure…" },
+        )
+    }
+
     fun testFileOpenedDoesNotStartClientWhenConfiguredServerPathIsInvalid() {
         val missingPath = File(myFixture.tempDirFixture.tempDirPath, "does-not-exist").absolutePath
         RtlumeSettings.getInstance().slangServerPath = missingPath

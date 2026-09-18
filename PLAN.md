@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3a 完成（2026-09-18）。**下一步 M3b 格式化**，規格見「M3 — 專案設定與格式化」，之後 M3c lint。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M3a、M3b 完成（2026-09-18）。**下一步 M3c lint**，規格見「M3 — 專案設定與格式化」的「M3c 規格：lint」。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -869,6 +869,56 @@ mutation（主對話執行，拋棄式 worktree，12 條：11 紅、1 條是已�
    - `--flagfile` 生效（例如 `--indentation_spaces=4`）。
    - 執行檔路徑不存在：有錯誤、文件不變。
    - Reformat Code 選到的是 RTLume 的 service（regression：LSP 不搶）。
+
+**M3b 實作結果（2026-09-18，已 `git add`，未 commit，還沒冷讀）**
+
+- implementer 跑滿 3 次閘門後依規定停下；第 3 次的失敗原因已修。主對話補跑第 4 次：**閘門綠，203 測試、0 失敗**，`RtlumeRealVeribleFormatTest` 5/5 有跑。
+- 第 1 輪 reviewer 已冷讀 staged 的首版。**第 1 輪修復是 unstaged 的工作樹改動（`git diff`），還沒冷讀。**
+
+**M3b 第 1 輪冷讀（2026-09-18）：不通過（主要是測試守不住）。**
+
+要修：
+1. 🔴 `toLinesArgument` 的 exclusive→inclusive 調整（`RtlumeFormattingService.kt:161-167`）沒有測試碰得到：所有測試範圍的結尾都剛好落在換行字元上，拿掉 `-1` 結果不變。補「範圍結尾落在下一行開頭」的純函式測試與真 verible 測試。
+2. 🔴 `testSyntaxErrorLeavesDocumentUnchanged` 守不住 `--failsafe_success=false`：reviewer 實測語法錯誤時 stdout 與原文逐位元相同，有無旗標只差 exit code。改成同時斷言有錯誤回報（onError / 通知）。
+3. `cancel()` 回 true 但不殺程序。改用 `runProcessWithProgressIndicator`（平台在 `coroutineToIndicator` 裡跑，有 indicator），或保存 handler 讓 `cancel()` 呼叫 `destroyProcess()`。
+4. `RtlumeProjectPaths.toStoredPath(project, …)`（`:20-21`）跟剛修的 `toAbsolutePath` 同一個 bug（先對 `temp:` 根目錄呼叫 `toNioPath()`）。比照修，補 light fixture 測試。
+5. 結果與原文相同時仍 `onTextReady(stdout)`，會整份 `setText`、觸發重新解析。比照 `BlackFormattingService.kt:107-115` 改成 `onTextReady(null)`。
+6. 內層程序逾時與外層 `getTimeout()` 都是 10 秒會互搶。內層改短（例如 8 秒）。
+7. 空的 `formattingRanges` 會產生 `--lines=`。當成整份檔案（不帶 `--lines`）。
+8. 多段範圍依起點排序後再組 `--lines`。
+
+不修（理由）：
+- `RtlumeVeribleFormatPathResolver` 沒有「設定路徑找得到」的單元測試：一行委派，共用邏輯已由 `RtlumeServerPathResolverTest` 測。
+- `parseErrorOffset` 的 regex 可能被檔名裡的 `:數字:數字:` 誤導：實務機率極低。
+- 新增：`dev/rtlume/exec/RtlumeExecutablePathResolver.kt`（通用 PATH 解析，`RtlumeServerPathResolver` 改成委派給它）、
+  `dev/rtlume/format/RtlumeFormattingService.kt`、`RtlumeVeribleFormatPathResolver.kt`、`dev/fetch-verible.sh`、
+  測試 `RtlumeFormattingServiceTest`（純函式）、`RtlumeRealVeribleFormatTest`（真 verible，已登記到 `check-real-server-tests.sh`）。
+- verible 鎖 `v0.0-4126-g2b611e4d`：
+  - linux-x64：`verible-v0.0-4126-g2b611e4d-linux-static-x86_64.tar.gz`，sha256 `fa39e567f2dd20641489602fb1cca88e7125fc63f0bfc142140b75e69f61f057`
+  - macos-arm64：`verible-v0.0-4126-g2b611e4d-macOS.tar.gz`（只有 arm64，不是 universal），sha256 `a7716abb4eaca6c9104d0fe2d0d32f3e34329d288ebfad411a7a47376c376b93`
+- 跟規格不同：
+  - 通知沿用既有的 `"RTLume LSP"` 群組，找不到執行檔的通知放在 `RtlumeLspNotifications`。
+  - **修了 M3a 的 bug**：`RtlumeProjectPaths.toAbsolutePath` 即使路徑已經是絕對路徑，也先呼叫 `projectRoot(...).toNioPath()`，
+    在 light fixture 的 `temp:` 根目錄上會丟 `UnsupportedOperationException`。改成絕對路徑直接回傳。真實專案不受影響。
+  - 範圍格式化測試改用不在對齊群組裡的行（verible 對切到群組中間的範圍會靜默跳過，見偵察）。
+- 沒做：修改前 Reformat Code 會不會撞到 `FormattingServiceUtil` 斷言，沒有實測。
+
+第 1 輪修復結果（implementer，閘門綠，209 測試、0 失敗）：8 項全修。
+- 第 1、2 項的新測試由 implementer 做過 mutation：拿掉 `-1` → 新測試紅；拿掉 `--failsafe_success=false` → 語法錯誤測試紅。
+- 第 2 項的做法是攔截 `System.err`，確認有 `onError`。**第 2 輪 reviewer 要檢查這個做法是否可靠。**
+- 第 3 項改用 `runProcessWithProgressIndicator`（平台在 `coroutineToIndicator` 裡跑 `run()`，逾時或新請求會取消 indicator）。
+- 第 4 項新測試 `RtlumeProjectPathsLightFixtureTest`。第 5、7 項沒有新測試（從 `CodeStyleManager` 很難觸發空範圍或無變化）。
+- 第 2 輪 reviewer 冷讀：**通過，8 項都驗證正確，沒有要改的。審查迴圈結束。**
+  - `System.err` 攔截可靠：headless 下 `onError` 只印 `"$title: $message"` 到 `System.err`、不發通知（`FormattingNotificationServiceImpl.kt:33-44`）；verible 子程序的 stderr 不會轉到 JVM 的 `System.err`。
+  - 取消真的會殺程序：`coroutineToIndicator` 包住 `run()`，`CapturingProcessRunner` 每 10 ms 查 `isCanceled()`。取消後的 `onError` 不會誤報（`taskResult` 先到先贏）。
+  - 不修（已知缺口）：第 5 項（結果不變 → `onTextReady(null)`）、第 7 項（空範圍當整份）沒有測試，從 `CodeStyleManager` 觸發不到；reviewer 用真 verible 實測第 5 項 4 種情境沒有反例。`indicator == null` 的 fallback 實際上走不到。
+  - 不修：`toStoredPath` 對「真正的絕對路徑」在 light fixture 上仍會丟例外（修前就這樣，真實專案不受影響；`RtlumeProjectSettingsConfigurable` 沒有測試）。
+
+**M3b 收尾（2026-09-18）：已 commit。** 閘門綠（209 測試、0 失敗）。
+
+mutation（主對話執行，拋棄式 worktree，9 條全紅）：拿掉 `--failsafe_success=false`、永遠不帶 `--lines`、
+範圍結尾差一行、多段範圍不排序、拿掉 `--flagfile`、`canFormat` 排除 `.svh`、拿掉 `toStoredPath` 相對路徑防護、
+拿掉 `toAbsolutePath` 絕對路徑防護、路徑解析忽略設定值。抽查 B1 確認是 `testSyntaxErrorLeavesDocumentUnchanged` 失敗、不是編譯失敗。
 
 **M3c 規格：lint**
 

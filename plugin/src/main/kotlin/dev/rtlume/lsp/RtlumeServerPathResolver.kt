@@ -1,20 +1,17 @@
 package dev.rtlume.lsp
 
-import com.intellij.execution.configurations.PathEnvironmentVariableUtil
+import dev.rtlume.exec.RtlumeExecutablePathResolver
 import dev.rtlume.settings.RtlumeSettings
-import java.io.File
 
 /**
  * Resolves the slang-server executable path (PLAN.md §4 M2 spec 1-2): the
  * configured [RtlumeSettings.slangServerPath] wins if set, otherwise PATH is
- * searched.
- *
- * [PathEnvironmentVariableUtil.findExecutableInPathOnAnyOS] reads PATH via
- * `EnvironmentUtil`, which on macOS shells out to the user's login shell to
- * pick up PATH entries a Dock-launched IDE process wouldn't otherwise see
- * (e.g. entries added by shell rc files) - exactly the "IDE launched from
- * the Dock" case called out in the M2 spec, so this doesn't need any
- * macOS-specific handling of its own.
+ * searched. Delegates the actual lookup to [RtlumeExecutablePathResolver]
+ * (PLAN.md §4 M3b spec 1), which verible-verilog-format's own resolver
+ * ([dev.rtlume.format.RtlumeVeribleFormatPathResolver]) also uses - this
+ * class keeps its own [Resolution] type (rather than switching callers over
+ * to the generic one) so none of the existing call sites/tests need to
+ * change shape.
  */
 object RtlumeServerPathResolver {
 
@@ -25,14 +22,14 @@ object RtlumeServerPathResolver {
         data class NotFound(val configuredPath: String) : Resolution()
     }
 
-    fun resolve(): Resolution {
-        val configuredPath = RtlumeSettings.getInstance().slangServerPath
-        if (configuredPath.isNotBlank()) {
-            val file = File(configuredPath)
-            return if (file.isFile && file.canExecute()) Resolution.Found(configuredPath) else Resolution.NotFound(configuredPath)
+    fun resolve(): Resolution =
+        when (
+            val resolution = RtlumeExecutablePathResolver.resolve(
+                RtlumeLspIntegrationProvider.SLANG_SERVER_COMMAND,
+                RtlumeSettings.getInstance().slangServerPath,
+            )
+        ) {
+            is RtlumeExecutablePathResolver.Resolution.Found -> Resolution.Found(resolution.path)
+            is RtlumeExecutablePathResolver.Resolution.NotFound -> Resolution.NotFound(resolution.configuredPath)
         }
-
-        val found = PathEnvironmentVariableUtil.findExecutableInPathOnAnyOS(RtlumeLspIntegrationProvider.SLANG_SERVER_COMMAND)
-        return if (found != null) Resolution.Found(found.path) else Resolution.NotFound("")
-    }
 }

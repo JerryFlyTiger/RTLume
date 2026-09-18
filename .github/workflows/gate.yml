@@ -51,6 +51,18 @@ jobs:
           command -v slang-server
           slang-server --version
 
+      # Same reasoning as slang-server above: must run before the first ./gradlew
+      # call so the Gradle daemon's captured PATH includes it (PLAN.md §4 M3b spec 4).
+      - name: Fetch verible-verilog-format
+        run: |
+          dev/fetch-verible.sh linux-x64 "$RUNNER_TEMP/verible"
+          echo "$RUNNER_TEMP/verible" >> "$GITHUB_PATH"
+
+      - name: Check verible-verilog-format runs
+        run: |
+          command -v verible-verilog-format
+          verible-verilog-format --version
+
       - name: Gate
         run: dev/gate.sh
 

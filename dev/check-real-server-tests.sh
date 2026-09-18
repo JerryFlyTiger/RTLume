@@ -10,13 +10,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 RESULTS_DIR="$REPO_ROOT/plugin/build/test-results/test"
 
-# Test classes that drive a real slang-server process (PLAN.md §5).
+# Test classes that drive a real slang-server or verible process (PLAN.md §5).
 CLASSES=(
     dev.rtlume.lsp.RtlumeLspIntegrationTest
     dev.rtlume.lsp.RtlumeRealServerFeatureTest
     dev.rtlume.lsp.RtlumeRealServerInlayHintTest
     dev.rtlume.project.RtlumeRealServerCompilationSourceTest
     dev.rtlume.project.RtlumeRealServerTopFileBugTest
+    dev.rtlume.format.RtlumeRealVeribleFormatTest
 )
 
 status=0

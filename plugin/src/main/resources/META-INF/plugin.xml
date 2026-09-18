@@ -94,5 +94,8 @@
         <indexPatternBuilder implementation="dev.rtlume.lang.RtlumeIndexPatternBuilder"/>
 
         <fileBasedIndex implementation="dev.rtlume.lsp.RtlumeUnitScopeIndex"/>
+
+        <!-- PLAN.md §4 M3b spec 3: slang-server has no formatting support yet. -->
+        <formattingService implementation="dev.rtlume.format.RtlumeFormattingService"/>
     </extensions>
 </idea-plugin>

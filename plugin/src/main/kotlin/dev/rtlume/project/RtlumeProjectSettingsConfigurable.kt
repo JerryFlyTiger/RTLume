@@ -39,6 +39,9 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
     /** Raw multi-line text, validated in [apply] before being split into [RtlumeProjectSettings.defines]. */
     private var definesText: String = settings.defines.joinToString("\n")
 
+    /** Always project-relative on disk (PLAN.md §4 M3b spec 2); shown to the user as an absolute path like buildFile/topFile. */
+    private var formatFlagfilePath: String = RtlumeProjectPaths.toAbsolutePath(project, settings.formatFlagfile)
+
     /**
      * Set by [createPanel]; used only by [selectCompilationSourceForTest] -
      * tests can't drive the real radio-button click, so they flip the
@@ -122,6 +125,17 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
                 .resizableColumn()
                 .comment("One per line: NAME or NAME=VALUE. Written only to .slang/local/server.json.")
         }
+
+        row("Format flagfile:") {
+            textFieldWithBrowseButton(
+                FileChooserDescriptorFactory.singleFile().withTitle("Select verible-verilog-format Flagfile"),
+                project,
+            ) { it.path }
+                .bindText(::formatFlagfilePath)
+                .comment("Optional verible-verilog-format --flagfile, e.g. for --indentation_spaces or --column_limit.")
+                .align(AlignX.FILL)
+                .resizableColumn()
+        }
     }
 
     override fun apply() {
@@ -160,6 +174,7 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
         settings.buildFile = newBuildFile
         settings.topFile = newTopFile
         settings.defines = definesLines()
+        settings.formatFlagfile = RtlumeProjectPaths.toStoredPath(project, formatFlagfilePath)
 
         if (definesChanged) {
             RtlumePersonalDefinesWriter.write(project)

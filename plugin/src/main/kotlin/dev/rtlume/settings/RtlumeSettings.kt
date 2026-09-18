@@ -18,6 +18,9 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
     class State {
         /** Empty means "resolve from PATH" (see [dev.rtlume.lsp.RtlumeServerPathResolver]). */
         var slangServerPath: String = ""
+
+        /** Empty means "resolve from PATH" (PLAN.md §4 M3b spec 1; see [dev.rtlume.format.RtlumeVeribleFormatPathResolver]). */
+        var veribleFormatPath: String = ""
     }
 
     private var state = State()
@@ -32,6 +35,12 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         get() = state.slangServerPath
         set(value) {
             state.slangServerPath = value
+        }
+
+    var veribleFormatPath: String
+        get() = state.veribleFormatPath
+        set(value) {
+            state.veribleFormatPath = value
         }
 
     companion object {

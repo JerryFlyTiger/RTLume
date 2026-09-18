@@ -30,11 +30,13 @@ import dev.rtlume.settings.RtlumeSettingsConfigurable
  */
 object RtlumeLspNotifications {
 
-    private const val GROUP_ID = "RTLume LSP"
+    /** Also used as [dev.rtlume.format.RtlumeFormattingService]'s `getNotificationGroupId()` (PLAN.md §4 M3b spec 3). */
+    const val GROUP_ID = "RTLume LSP"
 
     private const val REASON_SERVER_NOT_FOUND = "server-not-found"
     private const val REASON_COMPILATION_SOURCE_MISSING_PREFIX = "compilation-source-missing:"
     private const val REASON_PERSONAL_DEFINES_WRITE_FAILED = "personal-defines-write-failed"
+    private const val REASON_FORMAT_EXECUTABLE_NOT_FOUND = "format-executable-not-found"
 
     fun notifyServerNotFound(project: Project, configuredPath: String) {
         if (project.isDisposed) return
@@ -95,6 +97,25 @@ object RtlumeLspNotifications {
             project,
             "RTLume couldn't update .slang/local/server.json: $reason. Personal defines were not written.",
         )
+    }
+
+    /**
+     * PLAN.md §4 M3b spec 3: "找不到執行檔 → onError，並跳通知附「Configure…」
+     * （開 application 設定頁）". Dedup mirrors [notifyServerNotFound]: reset
+     * by [dev.rtlume.settings.RtlumeSettingsConfigurable.apply], which already
+     * resets every reason for the project on every application-settings Apply.
+     */
+    fun notifyFormatExecutableNotFound(project: Project, configuredPath: String) {
+        if (project.isDisposed) return
+        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_FORMAT_EXECUTABLE_NOT_FOUND)) return
+
+        val content = if (configuredPath.isBlank()) {
+            "RTLume couldn't find verible-verilog-format on PATH. Reformat Code won't work until it's configured."
+        } else {
+            "RTLume's configured verible-verilog-format path (\"$configuredPath\") doesn't exist or isn't executable. " +
+                "Reformat Code won't work until it's fixed."
+        }
+        notify(project, content)
     }
 
     private fun notify(project: Project, content: String) {
