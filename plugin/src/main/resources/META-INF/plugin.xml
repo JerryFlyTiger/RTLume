@@ -114,6 +114,13 @@
         <!-- PLAN.md §4 M5b spec 2/4: iverilog/vvp Run Configuration. -->
         <configurationType implementation="dev.rtlume.run.iverilog.RtlumeIverilogConfigurationType"/>
         <runConfigurationProducer implementation="dev.rtlume.run.iverilog.RtlumeIverilogRunConfigurationProducer"/>
+
+        <!-- PLAN.md §4 M6 spec 1: design hierarchy tool window. -->
+        <toolWindow
+            id="RTLume Hierarchy"
+            anchor="right"
+            factoryClass="dev.rtlume.hierarchy.RtlumeHierarchyToolWindowFactory"
+            icon="/icons/rtlume.svg"/>
     </extensions>
 
     <!-- PLAN.md §4 M5c spec 3: "Open Waveform" on .vcd/.fst files, project view and editor popups. -->

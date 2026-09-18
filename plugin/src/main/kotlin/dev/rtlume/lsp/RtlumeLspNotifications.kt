@@ -234,6 +234,20 @@ object RtlumeLspNotifications {
         LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(RtlumeLspIntegrationProvider::class.java)
     }
 
+    /**
+     * PLAN.md §4 M6 spec 4: "Set as Active Instance" right-click action -
+     * `slang.setActiveInstance` returning `false` (path unresolvable, e.g.
+     * the instance vanished after a recompile) must not fail silently.
+     */
+    fun notifySetActiveInstanceFailed(project: Project, hierPath: String) {
+        if (project.isDisposed) return
+
+        NotificationGroupManager.getInstance()
+            .getNotificationGroup(GROUP_ID)
+            .createNotification("slang-server couldn't set \"$hierPath\" as the active instance.", NotificationType.WARNING)
+            .notify(project)
+    }
+
     private fun notify(project: Project, content: String) {
         NotificationGroupManager.getInstance()
             .getNotificationGroup(GROUP_ID)

@@ -1,6 +1,7 @@
 package dev.rtlume.lsp
 
 import com.intellij.openapi.application.AccessToken
+import com.intellij.openapi.application.impl.NonBlockingReadActionImpl
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
@@ -37,6 +38,15 @@ abstract class RtlumeHeavyLspTestCase : CodeInsightFixtureTestCase<ModuleFixture
     override fun tearDown() {
         try {
             RtlumeLspIntegrationProvider.testDescriptorFactory = null
+            // Settle server->client EDT work first (e.g. window/showDocument's
+            // queued openTextEditor) and the opened-files processing it
+            // schedules, while the client still runs. Otherwise that
+            // selectionChanged is dispatched after stopClients and the
+            // platform starts a fresh slang-server for the "opened" file
+            // (PLAN.md §4 M6: the gate-only leak-check failure).
+            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+            NonBlockingReadActionImpl.waitForAsyncTaskCompletion()
+            PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
             // Not wrapped in runCatching: failures here must turn the test red.
             // stopClients removes clients from getClients() synchronously and
             // kills the process asynchronously, so the clients-empty wait alone

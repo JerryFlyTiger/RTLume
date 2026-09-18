@@ -2,6 +2,7 @@ package dev.rtlume.project
 
 import com.intellij.openapi.project.Project
 import com.intellij.platform.lsp.api.LspClient
+import dev.rtlume.hierarchy.RtlumeHierarchyRefreshListener
 import dev.rtlume.lsp.RtlumeLspNotifications
 import org.eclipse.lsp4j.ExecuteCommandParams
 import org.jetbrains.annotations.TestOnly
@@ -47,7 +48,7 @@ object RtlumeCompilationSourceSync {
     private fun send(project: Project, client: LspClient, sendNoneAsClear: Boolean) {
         val settings = RtlumeProjectSettings.getInstance(project)
         when (settings.compilationSource) {
-            RtlumeCompilationSource.NONE -> if (sendNoneAsClear) sendCommand(client, "slang.setBuildFile", "")
+            RtlumeCompilationSource.NONE -> if (sendNoneAsClear) sendCommand(project, client, "slang.setBuildFile", "")
             RtlumeCompilationSource.BUILD_FILE -> sendPathCommand(project, client, "slang.setBuildFile", settings.buildFile)
             RtlumeCompilationSource.TOP_FILE -> sendPathCommand(project, client, "slang.setTopLevel", settings.topFile)
         }
@@ -66,15 +67,24 @@ object RtlumeCompilationSourceSync {
             RtlumeLspNotifications.notifyCompilationSourceFileMissing(project, absolutePath)
             return
         }
-        sendCommand(client, command, absolutePath)
+        sendCommand(project, client, command, absolutePath)
     }
 
-    private fun sendCommand(client: LspClient, command: String, path: String) {
+    /**
+     * PLAN.md §4 M6 spec 5: the tool window refreshes itself after this
+     * class sends a new compilation source (`serverInitialized` / Apply /
+     * the M3a top-file re-send), via this project-level message bus topic -
+     * it doesn't know or care whether a hierarchy tool window is even open.
+     */
+    private fun sendCommand(project: Project, client: LspClient, command: String, path: String) {
         val start = System.currentTimeMillis()
         client.sendRequestSync(10_000) { languageServer ->
             languageServer.workspaceService.executeCommand(ExecuteCommandParams(command, listOf(path)))
         }
         lastSendCommandDurationMillis = System.currentTimeMillis() - start
+        if (!project.isDisposed) {
+            project.messageBus.syncPublisher(RtlumeHierarchyRefreshListener.TOPIC).hierarchyMightHaveChanged()
+        }
     }
 
     /**

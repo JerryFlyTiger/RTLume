@@ -1,5 +1,6 @@
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 
 plugins {
     kotlin("jvm")
@@ -25,6 +26,18 @@ repositories {
 
 kotlin {
     jvmToolchain(21)
+    compilerOptions {
+        // Item 4 of PLAN.md §4 M6 第 1 輪冷讀: without this, Kotlin's default
+        // interface-compatibility mode (`enable`) still emits DefaultImpls-style
+        // bridge overrides for *every* member of a Java interface with default
+        // methods (e.g. platform's ToolWindowFactory) in any implementing
+        // class, even members RtlumeHierarchyToolWindowFactory never actually
+        // overrides - `verifyPlugin` then flags those synthetic bridges as
+        // deprecated/experimental API usage. `no-compatibility` makes Kotlin
+        // use real JVM 8 default methods instead, so only members this plugin
+        // genuinely overrides show up.
+        freeCompilerArgs.add("-jvm-default=no-compatibility")
+    }
 }
 
 // Lexer generation (PLAN.md §3, §4 M1): plain JFlex + IntelliJ's own
@@ -105,6 +118,19 @@ intellijPlatform {
             create(IntelliJPlatformType.IntellijIdea, "2026.2.3")
             create(IntelliJPlatformType.PyCharm, "2026.2.2")
         }
+        // PLAN.md §5: deprecated or internal API use must fail the gate, not
+        // just show up in the report (M6 got 4 deprecated usages past a green
+        // gate). Experimental API is still allowed: the Kotlin UI DSL's
+        // textFieldWithBrowseButton is experimental and has no alternative.
+        failureLevel = listOf(
+            VerifyPluginTask.FailureLevel.COMPATIBILITY_PROBLEMS,
+            VerifyPluginTask.FailureLevel.INVALID_PLUGIN,
+            VerifyPluginTask.FailureLevel.DEPRECATED_API_USAGES,
+            VerifyPluginTask.FailureLevel.SCHEDULED_FOR_REMOVAL_API_USAGES,
+            VerifyPluginTask.FailureLevel.INTERNAL_API_USAGES,
+            VerifyPluginTask.FailureLevel.OVERRIDE_ONLY_API_USAGES,
+            VerifyPluginTask.FailureLevel.NON_EXTENDABLE_API_USAGES,
+        )
     }
 }
 

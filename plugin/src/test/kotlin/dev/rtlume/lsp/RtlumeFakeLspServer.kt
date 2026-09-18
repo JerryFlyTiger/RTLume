@@ -114,6 +114,18 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
     var renameResponse: WorkspaceEdit? = null
     var definitionResponse: List<Location> = emptyList()
 
+    /**
+     * Per-command `executeCommand` responses (PLAN.md §4 M6 spec 6), keyed
+     * by command name - the same response is returned for every call to a
+     * given command regardless of its arguments (e.g. every
+     * `slang.getScope` call, whatever `hierPath` it was for). A command
+     * with no entry keeps the old always-`null` behavior. Values are
+     * whatever object lsp4j's own Gson should serialize as the response -
+     * typically a [com.google.gson.JsonElement] tree built with
+     * [com.google.gson.JsonParser.parseString].
+     */
+    var executeCommandResponses: Map<String, Any?> = emptyMap()
+
     /** uri -> diagnostics to push right after didOpen for that uri. */
     var diagnosticsByUri: Map<String, List<org.eclipse.lsp4j.Diagnostic>> = emptyMap()
 
@@ -215,6 +227,6 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
     override fun executeCommand(params: ExecuteCommandParams): CompletableFuture<Any> {
         executeCommandRequests.add(params)
         eventLog.add("executeCommand:${params.command}")
-        return CompletableFuture.completedFuture(null)
+        return CompletableFuture.completedFuture(executeCommandResponses[params.command])
     }
 }

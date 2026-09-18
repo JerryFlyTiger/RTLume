@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5 完成（2026-09-19）。**M6 設計階層進行中**：偵察完成、規格見「M6 — 設計階層」。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M3、M5、M6 完成（2026-09-19）。**下一步 M7 獨立 RTLume IDE**：範圍很大（從 intellij-community 原始碼建置），開工前要先拆解並跟使用者確認。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -1322,7 +1322,7 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
   主對話補 `testUnreadableLocalLayerNeverSendsEvenWhenAnEarlierLayerResolves`（workspace 層可用、local 層結尾逗號 → 不送、走退回）。
   驗證：正確程式碼上通過，H3 下紅。第 4 輪 reviewer 冷讀通過（`homeDir = null` 已隔離真實的 `~/.slang/server.json`）。
 
-### M6 — 設計階層
+### M6 — 設計階層（2026-09-19 完成）
 
 
 **開工前偵察（2026-09-19）— 平台工具視窗（surveyor 已回報；slang-server 指令那份待回報）**
@@ -1387,6 +1387,75 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
 - 支援選擇「目前 instance」：它會改變 hover 與 inlay hints 顯示的參數值。
 - 這些指令沒有正式文件，唯一參考是它的 Neovim 用戶端（`clients/neovim/lua/slang-server/_lsp/client.lua`）。
 - 測試：對鎖定版本的**合約測試**。升級 server 時先跑這組。
+
+**M6 實作結果（2026-09-19，已 `git add`，未 commit）**
+
+- implementer 沒跑完整閘門（系統記錄 112 次工具呼叫，超過 75 的硬上限且沒停下）。主對話補跑：**綠（374 測試、0 失敗）**，但：
+  - ⚠️ `verifyPlugin` 出現 **4 處 deprecated API**（之前是 0，§5 不允許）：`ToolWindowFactory.isApplicable`、`isDoNotActivateOnStart` 被「覆寫」；另有 experimental 的 `getAnchor`/`getIcon`/`manage`。原始碼只覆寫了 `isApplicableAsync` 與 `createToolWindowContent`——這些是 **Kotlin 編譯器替 interface 預設方法產生的橋接**。要從編譯設定（jvm-default 模式）或實作方式解決。
+- 第 1 輪 reviewer 已冷讀 staged 的首版。**第 1 輪修復是 unstaged 的 `git diff`，還沒冷讀。**
+
+**M6 第 1 輪冷讀（2026-09-19）：不通過。**（reviewer 又跑了 `find / -maxdepth 6`，第 6 次；它說已 `kill -9`，實際仍在跑，主對話用 PID 清掉。）
+
+要修：
+1. 🔴 陣列 / generate-block 的 hierPath：陣列元素的 `instName` 就是 `"[0]"`（`HierarchicalView.h:307-339` 的 `handleInstanceArray`、`handleBlockScopeArray`）；slang 的路徑是 `top.arr[0]`，索引前不加點（`external/slang/source/ast/Symbol.cpp:173-186`）；VS Code 的 `InstanceArrayItem`/`ScopeArrayItem` 覆寫成不加點。我們組成 `top.arr.[0]` → server 解析失敗回空陣列（`ServerCompilation.cpp:339-369`）→ 展開變空、跳轉沒反應、Set Active 失敗。
+   - 修法：`instName` 以 `[` 開頭時不加點。拿掉前提錯誤的 `testHierPathWithArrayIndexInstName`（假設 instName 是 `arr[0]`）。
+   - 補：假 server 陣列測試；真 server 合約測試加 instance 陣列（`child c[2]();`）與 generate 迴圈，驗證 `getScope("top.c[0]")`、`showHierLocation`、`setActiveInstance` 都成功。
+2. 🔴 Go to Declaration 用 `VirtualFileManager.findFileByUrl(loc.uri)`（`RtlumeHierarchyPanel.kt:180`），不做 percent-decode，路徑有空白就靜默失敗。改用 `client.descriptor.findFileByUri(loc.uri)`（`LspClientDescriptor.kt:181-205`，平台的 Call/Type Hierarchy 也這樣用）。補測試（路徑含空白）。
+3. `StructureTreeModel(structure, this)` 用 `forBackgroundThreadWithReadAction`、單執行緒（`Invoker.java:522-524`）：`getChildren()` 只做網路 I/O，不需要 read action。改用不帶 read action 的 invoker（例如 `Invoker.forBackgroundThreadWithoutReadAction(this)`；若 `getChildren` 有碰 PSI/VFS 就要另外處理）。
+4. `verifyPlugin` 的 4 處 deprecated / 3 處 experimental：reviewer 用 `javap` 確認是 Kotlin 替 interface 預設方法產生的橋接（`RtlumeLspIntegrationProvider` 也有，只是那些方法沒被標記）。在 `plugin/build.gradle.kts` 的 `kotlin { compilerOptions { … } }` 加 jvm-default 全部模式（Kotlin 2.4 的正確旗標名稱要查：`-jvm-default=no-compatibility` 或 `-Xjvm-default=all`），確認 `verifyPlugin` 回到 0 deprecated，且其他類別不受影響。
+5. 兩種空狀態的測試分不出是哪一張卡（只斷言沒有樹）。加 `@TestOnly` 取目前卡片名，兩條測試各自斷言。
+6. 「送出編譯來源後自動重新整理」沒有測試：補一條，觀察 topic 或面板重新整理。
+7. `testSetActiveInstanceSendsHierPath` 的 fixture 裡 `instName == declName == "top"`，送錯欄位測不出來。改成不同值。
+8. 合約測試的 reload 輪詢逾時 15 秒，跟已知最壞情況打平。放寬到 45 秒。
+
+不修（理由）：
+- escaped identifier（`\name `）沒處理：VS Code client 同樣沒有，是共同限制。
+- package 成員的分隔符應是 `::`：server 的 `handlePackage()` 從不設 `hasChildren`，目前走不到。
+
+第 1 輪修復結果（implementer，閘門綠，378 測試、0 失敗；工具呼叫 59 次，超過 55）：
+- 第 1 項：`instName` 以 `[` 開頭不加點。真 server 實測：instance 陣列與 generate 陣列元素的 `instName` 都是 `"[0]"`；`top.arr[0]`、`top.gen_blk[0]` 經 `getScope`/`showHierLocation`/`setActiveInstance` 都成功（新合約測試）。單元測試修正前失敗。
+- 第 2 項：改用 `client.descriptor.findFileByUri`；新測試（路徑含空白）修正前失敗。
+- 第 3 項：`StructureTreeModel(structure, null, Invoker.forBackgroundThreadWithoutReadAction(this), this)`。
+- 第 4 項：`plugin/build.gradle.kts` 加 `freeCompilerArgs.add("-jvm-default=no-compatibility")`（Kotlin 2.4.10 的名稱）。`verifyPlugin`：deprecated 4 → **0**，experimental 9 → 3（剩下的是既有的 `textFieldWithBrowseButton`）。⚠️ 這會改變**所有**類別的編譯方式，第 2 輪要評估。
+- 第 5–8 項：`currentCardForTest()`；`testApplyRefreshesPanelViaRefreshTopic`；fixture 改成 `instName="c"`、`declName="child"`；輪詢逾時 45 秒。
+- 第 2 輪 reviewer 已冷讀，已 staged。
+
+**M6 第 2 輪冷讀（2026-09-19）：8 項生產程式碼修法都查證正確；3 項發現。** **第 2 輪修復（主對話自己改）是 unstaged 的 `git diff`，還沒冷讀。**
+
+- 修：`testApplyRefreshesPanelViaRefreshTopic` 有競態——`waitForTree` 只看同步建立的樹，晚到的初次 `getScope("")` 就足以讓計數變大，拿掉 topic 發布也可能綠。改成先 `waitForNodeNamed(…, "top")` 再取基準。**驗證：拿掉 topic 發布 → 這條測試紅。**
+- 修：**閘門擋不住 deprecated API**——`pluginVerification` 沒設 `failureLevel`，M6 的 4 處 deprecated 讓閘門照樣綠，違反 §5。加 `failureLevel`：COMPATIBILITY_PROBLEMS、INVALID_PLUGIN、DEPRECATED_API_USAGES、SCHEDULED_FOR_REMOVAL_API_USAGES、INTERNAL_API_USAGES、OVERRIDE_ONLY_API_USAGES、NON_EXTENDABLE_API_USAGES（experimental 仍允許：`textFieldWithBrowseButton` 沒有替代）。**驗證：閘門綠；拿掉 jvm-default 旗標 → `verifyPlugin` 回報 4 處 deprecated 並失敗。**
+- 不修：`-jvm-default=no-compatibility`（平台自己的設定用 `-Xjvm-default=all`）——實際重新編譯沒有任何警告，Kotlin 2.4 接受此名稱。
+- 記錄：多維 instance 陣列的索引字串由 slang-server 決定，外掛只決定要不要加點，不在我們的範圍。
+- 上面兩項主對話修正：第 2 輪 reviewer 冷讀通過（`failureLevel` 名稱正確；新 `verifyPlugin` 報告兩個 IDE 都只有 3 處 experimental、其他類別 0）。已 staged。
+
+**M6 mutation（2026-09-19，主對話執行，7 條）**：5 紅——陣列元素前永遠加點、NONE 顯示錯的卡片、`takeFocus` 永遠 false、改回 `findFileByUrl`、拿掉 NONE 檢查。
+- 存活（無害）：拿掉 `fetchedChildren` 快取——`StructureTreeModel` 本身就快取子節點，「只抓一次」由平台保證、也有測試守；我們的快取是多餘的。不修。
+- 存活（真缺口，已補）：Set Active 送 `hierPath.substringBeforeLast('.')`——測試節點在根層、路徑沒有點。主對話把 `testSetActiveInstanceSendsHierPath` 改成巢狀 `top.c`、`instName != declName`；正確程式碼上通過、mutation 下紅；reviewer 冷讀通過。已 staged。
+
+**閘門只在整套測試時失敗（2/2；單獨跑該類別 3/3 通過）→ 已找到根因並修正。**
+- 症狀：`testInstanceArrayAndGenerateLoopElementHierPathsRoundTrip` 本體通過，但 tearDown 等 20 秒後 slang-server 子程序仍活著。
+- 根因（architect 用 IDE log 與刻意製造的最壞情況重現）：**測試收尾的時序競態，不是產品 bug**。
+  - `slang.showHierLocation` → server 送 `window/showDocument` → 平台用 `runInEdt` 排入 `openTextEditor`（`LspServerNotificationsHandlerImpl.kt:161-190`），不是立即執行。
+  - tearDown 先 `stopClients`，排隊的 `openTextEditor` 到之後的事件處理才執行；`TestEditorManagerImpl` 對已開啟的檔案也無條件發 `selectionChanged`（`TestEditorManagerImpl.kt:176,204`）→ `LspOpenedFilesService` 找不到 client → `fileOpened` 啟動**新的** slang-server，活過 20 秒的洩漏檢查。
+  - 只在整套測試重現：負載重時舊 server 還沒退出，洩漏檢查的等待迴圈因此處理了事件，觸發排隊的開檔。
+  - 排除：別的測試類別殘留狀態、server 卡住不理 `shutdown`（舊 server 1 ms 內就退出）、洩漏檢查誤抓別的程序。
+- 修法（只改測試基底 `RtlumeHeavyLspTestCase.tearDown`）：`stopClients` 之前先 `dispatchAllEventsInIdeEventQueue()`、`NonBlockingReadActionImpl.waitForAsyncTaskCompletion()`、再 dispatch 一次。stopClients 之後的兩道洩漏檢查不變。
+- 驗證：完整閘門綠；強制重跑整套測試（`--rerun-tasks`）綠；reviewer 冷讀通過（intellij-community 自己的測試也用同一組寫法；被排空的事件只在測試環境出現）。
+- 殘留風險（記錄）：drain 與 `stopClients` 之間，server 若自發推播仍有窗口；查過 slang-server 原始碼沒有這種路徑。
+
+**M6 收尾（2026-09-19）：已 commit。** 閘門綠（378 測試、0 失敗；`verifyPlugin` 0 deprecated、3 experimental）。
+
+後續待辦（不影響 M6）：
+- `RtlumeFakeLspServer` 從不回應 `shutdown`，每個假 server 測試在 tearDown 卡一個 pooled thread 10 秒（log 有 `shutdown request failed: TimeoutException`）。讓它回應 `shutdown` 可以縮短測試時間、降低負載。
+- `slang/activeInstanceChanged` 即時同步、`searchHierarchy`、`getScopes` 游標 reveal：M6 決定不做。
+- 新增 `dev/rtlume/hierarchy/`：`RtlumeHierItem`（扁平 DTO、字串 enum、`UNKNOWN`）、`RtlumeHierarchyLspCommands`（`getScope`/`setActiveInstance`/`showHierLocation`，回應經 Gson `toJsonTree` 轉換）、樹節點（延遲 `getScope`、第一次後快取）、`RtlumeHierarchyTreeStructure`、`RtlumeHierarchyPanel`（兩種空狀態、Refresh、右鍵、Enter/雙擊）、`RtlumeHierarchyToolWindowFactory`、`RtlumeHierarchyRefreshListener`（project topic）。
+- `RtlumeCompilationSourceSync.sendCommand` 每次送出後發 refresh topic（涵蓋 serverInitialized、Apply、top file 重送）。假 server 的 `executeCommand` 改成依指令名稱回傳設定的回應。
+- 合約測試實測（真 slang-server，`top` 例化 `child`，只 `setTopLevel`）：
+  - `getScope("")` 有 `top`（Instance，declKind Module）；hierPath `top`、`top.c` 與 server 一致；`getScope("top")` 有 `c`（declName child）；`child` 的 `instCount == 1`；`getInstancesOfModule("child")` → `top.c`。
+  - `setActiveInstance("top.c")` → true，`getActiveInstance("child")` → `top.c`。
+  - **設定檔 reload 後 active instance 仍在**（在 M3a 的 top file 重送啟用下）；但要輪詢，重新計算最多慢了約 15 秒。沒有在 M6 補救。
+- 跟規格不同：沒有實作 `getActiveInstance` 的正式程式碼（UI 用不到）；節點圖示用平台的 `AllIcons.Nodes.*`。
+- 測試：`RtlumeHierItemParsingTest`（9）、`RtlumeHierarchyFakeServerTest`（5）、`RtlumeRealServerHierarchyContractTest`（5，已登記）。
 
 ### M7 — 獨立 RTLume IDE
 
