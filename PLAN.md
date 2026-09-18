@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5 完成（2026-09-19）。**下一步 M6 設計階層**（開工前先偵察）。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M3、M5 完成（2026-09-19）。**M6 設計階層進行中**：偵察完成、規格見「M6 — 設計階層」。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -1324,7 +1324,6 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
 
 ### M6 — 設計階層
 
-> 2026-09-19：開工前偵察已派出（2 個 surveyor：slang-server 階層指令、平台工具視窗）。session 中斷時偵察要重派。
 
 **開工前偵察（2026-09-19）— 平台工具視窗（surveyor 已回報；slang-server 指令那份待回報）**
 
@@ -1334,6 +1333,54 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
 - 測試：`RtlumeFakeServerLspTestCase` 可用，但 **`RtlumeFakeLspServer.executeCommand` 永遠回 null**（`RtlumeFakeLspServer.kt:215-219`），要加可設定的回應。
 - ⚠️ 設定檔 reload 清掉 top file 的 server bug（M3a）可能也會清掉 active instance，M6 規格要驗證。
 - 未查：`PlatformTestUtil` 的樹狀測試工具、`Invoker` 取消舊請求的語意。
+
+**開工前偵察（2026-09-19）— slang-server 階層指令（surveyor 已回報）**
+
+- 全部走 `workspace/executeCommand`（`src/SlangServer.cpp:100-154`）。**都需要 `m_driver->comp`**（setBuildFile 或 setTopLevel 之後才有）；沒有時回空/false/null，**不報錯**——「沒設定」和「真的是空的」分不出來，UI 要看 M3a 的 `compilationSource`。例外：`slang.getFilesContainingModule` 不需要。
+- 主要指令：
+  - `slang.getScope(hierPath)`：`""` = 根（top instances + packages，top 的子節點預先填好一層）；其他路徑回該節點下一層（`ServerCompilation.cpp:715-718`、`HierarchicalView.h:276-284`）。
+  - `slang.getScopes(hierPath)` → `ScopeStep[] {path, children}`：一次拿到整條祖先鏈（reveal 用），可取消。
+  - `slang.getScopesByModule()` → `InstanceSet[] {declName, declLoc, instCount, inst?}`：扁平的模組清單。
+  - `slang.getInstancesOfModule(name)` → `QualifiedInstance[] {instPath, instLoc(deprecated)}`；找不到時 server 會 `showError`。
+  - `slang.setActiveInstance(hierPath)` → bool：改變該 module 的 hover / inlay hints 用哪個 instance 的參數（`ServerCompilation.cpp:629-670`），不通知 client。
+  - `slang.activateInstance({hierPath, interactionSource})` → bool：同上，外加送自訂通知 `slang/activeInstanceChanged`。
+  - `slang.getActiveInstance(moduleName)` → `QualifiedInstance | null`。
+  - `slang.showHierLocation({hierPath, takeFocus})`：server 送 `window/showDocument`（平台已支援，`LspServerNotificationsHandlerImpl.kt:161-211`）。
+  - `slang.searchHierarchy(query)` → `{totalResults, matches[]}`。
+- 資料形狀（`include/ast/HierarchicalView.h`）：`HierItem_t = Variant<Var, Scope, Instance>`，**沒有型別標記**，靠 `kind` 分辨 → Kotlin 用一個扁平 data class。
+  - `Var {kind, instName, type, value?}`；`Scope {kind, instName, type?, children}`（children 一次給齊）；`Instance {kind, instName, declName, declLoc, declKind, hasChildren, children}`（children 延遲，`hasChildren` 決定要不要顯示展開箭頭）。
+  - `SlangKind`：Instance, Scope, ScopeArray, InterfacePort, InterfacePortArray, Port, Param, Logic, InstanceArray, Package。`DeclKind`：Module, Interface, Program, Package。
+- ⚠️ **enum 格式不對稱**（`include/lsp/LspServer.h:45,68`）：請求參數的 enum 用**整數**（只影響 `activateInstance.interactionSource`），回應裡的 enum 是**字串名稱**。
+- ⚠️ server 單一 worker thread、全程持有 `serverStateMutex`，LSP 與 WCP 共用（`JsonRpcServer.h:321-347,388-419`）。只有 `getScopes`、`activateInstance` 可取消。**`searchHierarchy` 第一次呼叫會走遍整個設計建索引、不可取消**，大設計上會卡住所有 LSP 功能與 M5 的波形。
+- VS Code client 的做法（`clients/vscode/src/sidebar/ProjectComponent.ts`）：根用 `getScope("")`，Instance 第一次展開時 `getScope(path)`，Scope 直接用內嵌 children；跳轉用 `showHierLocation`；跳到宣告用 `declLoc`；選取節點時 `setActiveInstance` + `showHierLocation`；監聽 `slang/activeInstanceChanged` 同步。
+- 真 server 合約測試：兩個 module（`top` 例化 `child`）＋ 只做 `setTopLevel`（不用 `.f`）就能跑全部指令。
+
+**決定（2026-09-19）**
+
+- M6 不做：`searchHierarchy`（成本與卡住風險）、`slang/activeInstanceChanged` 即時同步（要覆寫 `createLsp4jClient`，之後再說）、`getScopes` 游標 reveal。
+- 要求 LSP 一律用 `sendRequestSync`，在 `StructureTreeModel` 的背景 invoker 或 pooled thread 上呼叫，timeout 10 秒。
+
+**M6 規格：設計階層工具視窗**
+
+1. 工具視窗「RTLume Hierarchy」（`toolWindow` EP，`ToolWindowFactory`，`isApplicableAsync`），內容延遲建立。
+2. 空狀態：
+   - `compilationSource == NONE` → 說明文字＋連結開專案設定頁。
+   - 沒有執行中的 RTLume LSP client → 說明文字。
+   - 請求逾時或回 null → 錯誤節點，可以重新整理。
+3. 樹（`StructureTreeModel` + `AsyncTreeModel`）：
+   - 根：`slang.getScope("")`。Instance 且 `hasChildren` 且 children 還沒填 → 展開時 `slang.getScope(path)`；Scope 用內嵌 children；Var 是葉節點，顯示 type 與 value。
+   - 節點的 hierPath 由父路徑 + `instName` 組成（驗證是否跟 server 一致，例如陣列、generate block）。
+   - DTO：一個扁平 data class，`kind`/`declKind` 從字串解析，未知的 kind 不丟例外（顯示成一般節點）。
+4. 導覽：Enter／雙擊 → `slang.showHierLocation({hierPath, takeFocus: true})`。右鍵：
+   - 「Set as Active Instance」→ `slang.setActiveInstance(path)`；回 false 時通知。
+   - 「Go to Declaration」→ 用 `declLoc`（URI + range）開 `OpenFileDescriptor`。
+5. 工具列「Refresh」；M3a 送出新的編譯來源（serverInitialized / Apply / top file 重送）後自動重新整理（例如 project 層級的 message bus topic）。
+6. 假 server：`RtlumeFakeLspServer.executeCommand` 改成可依指令名稱設定回應（JSON）。
+7. 測試：
+   - 純函式：DTO 解析（字串 enum、沒有型別標記的聯集、缺欄位、未知 kind）、hierPath 組法。
+   - 假 server：根節點、延遲展開只在第一次展開時送 `getScope(path)`、空狀態（NONE、沒 client）、雙擊送出正確的 `showHierLocation` 參數、Set as Active Instance。
+   - 真 server 合約測試（找不到要失敗）：`top`/`child` 兩個 module、`setTopLevel` → 斷言 `getScope("")`、`getScope("top")` 或 `getScope("top.c")`、`getScopesByModule`、`getInstancesOfModule("child")`、`setActiveInstance` + `getActiveInstance` 的實際形狀；並**驗證**寫 `.slang/local/server.json` 觸發 reload 後 active instance 會不會被清掉，把結果記進本檔（會的話先記錄，不在 M6 補救）。
+   - 工具視窗有註冊；`verifyPlugin` 兩邊 Compatible。
 
 - 工具視窗：從 top 展開 instance 樹，點擊跳轉。
 - 使用 slang-server 自訂指令：`slang.getScopes`、`slang.getScope`、`slang.getInstancesOfModule`、`slang.searchHierarchy`、`slang.setActiveInstance`。
