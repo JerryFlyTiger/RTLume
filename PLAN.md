@@ -993,6 +993,9 @@ mutation（主對話執行，拋棄式 worktree，9 條全紅）：只解析 std
 
 ### M5 — 模擬與波形
 
+> 2026-09-19：M5 開工前偵察已派出（2 個 surveyor：平台 Run Configuration／console filter、slang-server 波形指令／`.f` 方言／iverilog 行為）。
+> 本機工具：iverilog 13.0（Homebrew）有；**verilator、Surfer、GTKWave 都沒有**。session 中斷時偵察要重派。
+
 - 自己的 `.f` 解析器（只給模擬用；iverilog 與 slang 的 `.f` 方言不同，要分開處理）。
 - Run Configuration：Icarus Verilog（`iverilog` + `vvp`）、Verilator（`--binary`）。
 - Console filter：把 `file.sv:12:` 轉成可點擊連結。
