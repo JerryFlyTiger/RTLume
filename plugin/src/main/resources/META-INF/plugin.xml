@@ -37,9 +37,29 @@
             instance="dev.rtlume.settings.RtlumeSettingsConfigurable"
             displayName="RTLume"/>
 
+        <projectConfigurable
+            parentId="dev.rtlume.settings.RtlumeSettingsConfigurable"
+            id="dev.rtlume.project.RtlumeProjectSettingsConfigurable"
+            instance="dev.rtlume.project.RtlumeProjectSettingsConfigurable"
+            displayName="Project"/>
+
         <notificationGroup
             id="RTLume LSP"
             displayType="STICKY_BALLOON"/>
+
+        <!--
+          PLAN.md §4 M3a spec 4: works around a confirmed slang-server v0.3.0
+          bug that silently clears an active top file on any `.slang/**/*.json`
+          config reload. Ordered after LspFileListener (the platform's own
+          didChangeWatchedFiles forwarder) so this listener's afterVfsChange
+          runs after LspFileListener's own - but the actual re-send is a
+          separately-scheduled pooled-thread task with a fixed delay, not a
+          same-executor ordering guarantee - see RtlumeTopFileReloadListener's
+          KDoc ("Ordering, and why this uses a delay").
+        -->
+        <vfs.asyncListener
+            implementation="dev.rtlume.project.RtlumeTopFileReloadListener"
+            order="after LspFileListener"/>
 
         <lang.syntaxHighlighterFactory
             language="SystemVerilog"

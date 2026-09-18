@@ -1,0 +1,214 @@
+package dev.rtlume.project
+
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.diagnostic.thisLogger
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
+import com.intellij.openapi.options.BoundConfigurable
+import com.intellij.openapi.options.Configurable
+import com.intellij.openapi.options.ConfigurationException
+import com.intellij.openapi.progress.ProcessCanceledException
+import com.intellij.openapi.project.Project
+import com.intellij.platform.lsp.api.LspClientManager
+import com.intellij.openapi.ui.TextFieldWithBrowseButton
+import com.intellij.ui.components.JBRadioButton
+import com.intellij.ui.dsl.builder.AlignX
+import com.intellij.ui.dsl.builder.Cell
+import com.intellij.ui.dsl.builder.bindSelected
+import com.intellij.ui.dsl.builder.bindText
+import com.intellij.ui.dsl.builder.panel
+import com.intellij.ui.layout.selected
+import dev.rtlume.lsp.RtlumeLspIntegrationProvider
+import dev.rtlume.lsp.RtlumeLspNotificationState
+import org.jetbrains.annotations.TestOnly
+
+/**
+ * Settings -> Languages & Frameworks -> RTLume -> Project (PLAN.md §4 M3a
+ * spec 5): compilation source (build file / top file / neither) and
+ * personal defines.
+ */
+class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundConfigurable("Project"), Configurable.NoScroll {
+
+    private val settings = RtlumeProjectSettings.getInstance(project)
+
+    /** Local mirror of [RtlumeProjectSettings.compilationSource] for the radio group; committed to [settings] in [apply]. */
+    private var compilationSource: RtlumeCompilationSource = settings.compilationSource
+
+    private var buildFilePath: String = RtlumeProjectPaths.toAbsolutePath(project, settings.buildFile)
+    private var topFilePath: String = RtlumeProjectPaths.toAbsolutePath(project, settings.topFile)
+
+    /** Raw multi-line text, validated in [apply] before being split into [RtlumeProjectSettings.defines]. */
+    private var definesText: String = settings.defines.joinToString("\n")
+
+    /**
+     * Set by [createPanel]; used only by [selectCompilationSourceForTest] -
+     * tests can't drive the real radio-button click, so they flip the
+     * underlying Swing selection directly (this still goes through
+     * [javax.swing.ButtonGroup]'s normal exclusive-selection handling, since
+     * [javax.swing.AbstractButton.setSelected] delegates to it).
+     */
+    private lateinit var noneRadio: Cell<JBRadioButton>
+    private lateinit var buildFileRadio: Cell<JBRadioButton>
+    private lateinit var topFileRadio: Cell<JBRadioButton>
+
+    /** Set by [createPanel]; used only by [setBuildFilePathForTest] - see its KDoc. */
+    private lateinit var buildFileField: Cell<TextFieldWithBrowseButton>
+
+    override fun createPanel() = panel {
+        // No ButtonsGroup.bind(::compilationSource): that inline extension
+        // pulls in bytecode built against a newer JVM target than this
+        // project compiles for (JDK 21) and fails to compile. Each radio
+        // button is bound individually via bindSelected instead - equivalent
+        // behavior (mutually exclusive by virtue of the shared buttonsGroup),
+        // just without the single group-level property binding.
+        buttonsGroup {
+            row {
+                noneRadio = radioButton("None")
+                    .bindSelected({ compilationSource == RtlumeCompilationSource.NONE }, { if (it) compilationSource = RtlumeCompilationSource.NONE })
+                    .comment("Shallow analysis only - no cross-file elaboration.")
+            }
+            row {
+                buildFileRadio = radioButton("Build file (.f)")
+                    .bindSelected(
+                        { compilationSource == RtlumeCompilationSource.BUILD_FILE },
+                        { if (it) compilationSource = RtlumeCompilationSource.BUILD_FILE },
+                    )
+            }
+            indent {
+                row("Build file:") {
+                    buildFileField = textFieldWithBrowseButton(
+                        FileChooserDescriptorFactory.createSingleFileDescriptor("f").withTitle("Select Build File"),
+                        project,
+                    ) { it.path }
+                        .bindText(::buildFilePath)
+                        .align(AlignX.FILL)
+                        .resizableColumn()
+                }
+            }.enabledIf(buildFileRadio.component.selected)
+            row {
+                topFileRadio = radioButton("Top file")
+                    .bindSelected(
+                        { compilationSource == RtlumeCompilationSource.TOP_FILE },
+                        { if (it) compilationSource = RtlumeCompilationSource.TOP_FILE },
+                    )
+                    .comment("slang-server elaborates from this file and follows its own dependencies - no .f needed.")
+            }
+            indent {
+                row("Top file:") {
+                    textFieldWithBrowseButton(
+                        FileChooserDescriptorFactory.singleFile()
+                            .withExtensionFilter("SystemVerilog/Verilog", "sv", "svh", "v", "vh"),
+                        project,
+                    ) { it.path }
+                        .bindText(::topFilePath)
+                        .align(AlignX.FILL)
+                        .resizableColumn()
+                }
+            }.enabledIf(topFileRadio.component.selected)
+        }
+
+        row {
+            comment(
+                "Files that reference each other's `define`s or \$unit-scope names must all be listed in the " +
+                    "build file - files left out still get shallow (no-build-file) analysis, regardless of " +
+                    "--single-unit (PLAN.md §4 M3a spec 6 real-server test: --single-unit made no observable " +
+                    "difference once the files were already listed).",
+            )
+        }
+
+        row("Personal defines:") {
+            textArea()
+                .bindText(::definesText)
+                .align(AlignX.FILL)
+                .resizableColumn()
+                .comment("One per line: NAME or NAME=VALUE. Written only to .slang/local/server.json.")
+        }
+    }
+
+    override fun apply() {
+        // Populates compilationSource/buildFilePath/topFilePath/definesText
+        // from the live UI components (bindSelected/bindText) - must run
+        // before reading them below. Does not touch `settings`.
+        super.apply()
+
+        val invalidLine = definesLines().firstOrNull { !isValidDefine(it) }
+        if (invalidLine != null) {
+            throw ConfigurationException("Invalid define \"$invalidLine\": expected NAME or NAME=VALUE with no whitespace in VALUE.")
+        }
+
+        // A previously-shown "compilation source file missing" notification
+        // must be eligible to fire again after Apply (item 3, mirroring the
+        // app settings page - RtlumeSettingsConfigurable.kt:43 - PLAN.md §4
+        // M3a spec 2: "設定變更後重置").
+        RtlumeLspNotificationState.getInstance(project).reset()
+
+        // Compares the mode *and* the effective (stored) path of whichever
+        // mode is active (第 1 輪冷讀 item 2): comparing the enum alone
+        // missed "same mode, different path" - e.g. picking a different
+        // build file while staying on BUILD_FILE never re-sent the command,
+        // leaving slang-server pointed at the old file.
+        val newBuildFile = RtlumeProjectPaths.toStoredPath(project, buildFilePath)
+        val newTopFile = RtlumeProjectPaths.toStoredPath(project, topFilePath)
+        val sourceChanged = compilationSource != settings.compilationSource ||
+            when (compilationSource) {
+                RtlumeCompilationSource.NONE -> false
+                RtlumeCompilationSource.BUILD_FILE -> newBuildFile != settings.buildFile
+                RtlumeCompilationSource.TOP_FILE -> newTopFile != settings.topFile
+            }
+        val definesChanged = definesLines() != settings.defines
+
+        settings.compilationSource = compilationSource
+        settings.buildFile = newBuildFile
+        settings.topFile = newTopFile
+        settings.defines = definesLines()
+
+        if (definesChanged) {
+            RtlumePersonalDefinesWriter.write(project)
+        }
+        if (sourceChanged) {
+            val clients = LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java)
+            ApplicationManager.getApplication().executeOnPooledThread {
+                for (client in clients) {
+                    try {
+                        RtlumeCompilationSourceSync.onApply(project, client)
+                    } catch (e: ProcessCanceledException) {
+                        throw e
+                    } catch (e: Exception) {
+                        thisLogger().warn("RtlumeCompilationSourceSync.onApply failed", e)
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * [TestOnly] seam: selects [source]'s radio button the way a real click
+     * would (through [javax.swing.ButtonGroup]'s exclusive selection), since
+     * tests can't dispatch an actual Swing click. [createComponent] must have
+     * already been called.
+     */
+    @TestOnly
+    fun selectCompilationSourceForTest(source: RtlumeCompilationSource) {
+        when (source) {
+            RtlumeCompilationSource.NONE -> noneRadio.component.isSelected = true
+            RtlumeCompilationSource.BUILD_FILE -> buildFileRadio.component.isSelected = true
+            RtlumeCompilationSource.TOP_FILE -> topFileRadio.component.isSelected = true
+        }
+    }
+
+    /**
+     * [TestOnly] seam: sets the build file text field the way typing into it
+     * (or picking a file from the browse dialog) would, since tests can't
+     * dispatch real keystrokes. [createComponent] must have already been
+     * called.
+     */
+    @TestOnly
+    fun setBuildFilePathForTest(path: String) {
+        buildFileField.component.text = path
+    }
+
+    // isModified(): BoundConfigurable's default (from the panel's own bound
+    // properties - compilationSource/buildFilePath/topFilePath/definesText)
+    // is sufficient; no need to compare against `settings` directly.
+
+    private fun definesLines(): List<String> = definesText.lines().map { it.trim() }.filter { it.isNotEmpty() }
+}

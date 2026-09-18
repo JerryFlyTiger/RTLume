@@ -15,6 +15,8 @@ CLASSES=(
     dev.rtlume.lsp.RtlumeLspIntegrationTest
     dev.rtlume.lsp.RtlumeRealServerFeatureTest
     dev.rtlume.lsp.RtlumeRealServerInlayHintTest
+    dev.rtlume.project.RtlumeRealServerCompilationSourceTest
+    dev.rtlume.project.RtlumeRealServerTopFileBugTest
 )
 
 status=0

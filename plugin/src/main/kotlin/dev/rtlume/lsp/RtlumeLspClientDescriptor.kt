@@ -3,11 +3,15 @@ package dev.rtlume.lsp
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.codeInsight.intention.IntentionAction
 import com.intellij.lang.annotation.AnnotationHolder
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.editor.Document
+import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspCommunicationChannel
 import com.intellij.platform.lsp.api.LspServerListener
 import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
@@ -23,8 +27,10 @@ import com.intellij.util.indexing.FileBasedIndex
 import dev.rtlume.lang.RtlumeTokenTypes
 import dev.rtlume.lang.isRtlumeFile
 import dev.rtlume.lang.isRtlumeFileType
+import dev.rtlume.project.RtlumeCompilationSourceSync
 import java.util.concurrent.atomic.AtomicBoolean
 import org.eclipse.lsp4j.Diagnostic
+import org.eclipse.lsp4j.InitializeResult
 import org.jetbrains.annotations.TestOnly
 
 /**
@@ -134,6 +140,48 @@ class RtlumeLspClientDescriptor(
     private val hasNotifiedShutdownUnexpectedly = AtomicBoolean(false)
 
     override val lspServerListener: LspServerListener = object : LspServerListener {
+        /**
+         * PLAN.md §4 M3a spec 2(a): sends the project's compilation source
+         * every time this exact server instance finishes initializing -
+         * `setBuildFile`/`setTopLevel` only live in slang-server's memory
+         * and are lost on every restart (M3 開工前偵察). `serverInitialized`
+         * itself is not passed the [com.intellij.platform.lsp.api.LspClient]
+         * it fired for, so it's found by identity among
+         * [LspClientManager.getClients] - no existing call site in this
+         * codebase needed that before M3.
+         *
+         * The actual send is dispatched onto a pooled thread rather than run
+         * inline here (第 1 輪冷讀 item 1): this callback runs on lsp4j's
+         * single read-dispatch thread (`Lsp4jServerConnector.kt:71-95,108-118`),
+         * and [RtlumeCompilationSourceSync.onServerInitialized] blocks on
+         * `client.sendRequestSync`, whose completion is only observed by that
+         * *same* thread reading the response off the wire - a self-deadlock
+         * that resolved only via the 10s request timeout. Measured before
+         * this fix: `RtlumeSelfDeadlockRegressionTest` recorded the response
+         * consistently at ~10000ms (the timeout); after moving to a pooled
+         * thread it's a few ms.
+         *
+         * Wrapped in try/catch: an uncaught exception here would otherwise
+         * surface through the platform's own listener-dispatch machinery as
+         * an apparent server startup failure (item 11), which is misleading -
+         * this code runs well after the server has already started fine.
+         */
+        override fun serverInitialized(params: InitializeResult) {
+            val client = LspClientManager.getInstance(project)
+                .getClients(RtlumeLspIntegrationProvider::class.java)
+                .firstOrNull { it.descriptor === this@RtlumeLspClientDescriptor }
+                ?: return
+            ApplicationManager.getApplication().executeOnPooledThread {
+                try {
+                    RtlumeCompilationSourceSync.onServerInitialized(project, client)
+                } catch (e: ProcessCanceledException) {
+                    throw e
+                } catch (e: Exception) {
+                    thisLogger().warn("RtlumeCompilationSourceSync.onServerInitialized failed", e)
+                }
+            }
+        }
+
         override fun serverStopped(shutdownNormally: Boolean) {
             if (!shutdownNormally && hasNotifiedShutdownUnexpectedly.compareAndSet(false, true)) {
                 RtlumeLspNotifications.notifyServerShutdownUnexpectedly(project)

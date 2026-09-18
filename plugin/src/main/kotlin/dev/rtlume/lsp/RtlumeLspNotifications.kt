@@ -33,6 +33,8 @@ object RtlumeLspNotifications {
     private const val GROUP_ID = "RTLume LSP"
 
     private const val REASON_SERVER_NOT_FOUND = "server-not-found"
+    private const val REASON_COMPILATION_SOURCE_MISSING_PREFIX = "compilation-source-missing:"
+    private const val REASON_PERSONAL_DEFINES_WRITE_FAILED = "personal-defines-write-failed"
 
     fun notifyServerNotFound(project: Project, configuredPath: String) {
         if (project.isDisposed) return
@@ -62,6 +64,36 @@ object RtlumeLspNotifications {
             project,
             "slang-server stopped unexpectedly. Verilog/SystemVerilog language features won't be available " +
                 "until it's restarted.",
+        )
+    }
+
+    /**
+     * PLAN.md §4 M3a spec 2: a configured build/top file that doesn't exist
+     * on disk is otherwise a silent no-op (slang-server reports it only via
+     * `window/showMessage`, which the built-in LSP API doesn't expose a hook
+     * for - PLAN.md §4 M2 開工前偵察). Dedup is per *path*, not just per
+     * project, matching spec 2's "同一路徑只跳一次" - a project alternating
+     * between two bad paths must notify about each.
+     */
+    fun notifyCompilationSourceFileMissing(project: Project, path: String) {
+        if (project.isDisposed) return
+        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_COMPILATION_SOURCE_MISSING_PREFIX + path)) return
+
+        notify(
+            project,
+            "RTLume's configured build/top file (\"$path\") doesn't exist. The compilation source won't take " +
+                "effect until it's fixed.",
+        )
+    }
+
+    /** PLAN.md §4 M3a spec 3: "JSON 解析失敗就不寫，跳錯誤通知". */
+    fun notifyPersonalDefinesWriteFailed(project: Project, reason: String) {
+        if (project.isDisposed) return
+        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_PERSONAL_DEFINES_WRITE_FAILED)) return
+
+        notify(
+            project,
+            "RTLume couldn't update .slang/local/server.json: $reason. Personal defines were not written.",
         )
     }
 

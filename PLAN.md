@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M2 與 M2 未解決事項都已完成（2026-09-18）。**M3 進行中**：規格見「M3 — 專案設定與格式化」，依序做 M3a → M3b → M3c。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M3a 完成（2026-09-18）。**下一步 M3b 格式化**，規格見「M3 — 專案設定與格式化」，之後 M3c lint。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -650,7 +650,7 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
   - server 自己會監看 `.f` 與設定檔並重新載入。
 - 格式化：verible-verilog-format，走 `AsyncDocumentFormattingService`。
 - 可選 lint：verible lint、verilator lint（存檔觸發、背景執行、帶 filelist）。
-- **2026-09-18 補記（M2 未解決事項 4 量測結果）**：專案設定流程要引導使用者用帶 `--single-unit` 的 `.f`。實測：光是列出檔案的 `.f`（沒有 `--single-unit`）不會讓跨檔案 `` `define ``/`$unit` 的假錯誤消失；沒被列進 `.f` 的檔案永遠是「沒有 build file」那種淺層分析，不會因為專案裡別的檔案有 `.f` 就變好。
+- **2026-09-18 補記（M2 未解決事項 4 量測結果）**：~~專案設定流程要引導使用者用帶 `--single-unit` 的 `.f`。~~（已被 M3a 實測推翻，見「M3a 實作結果」）實測：光是列出檔案的 `.f`（沒有 `--single-unit`）不會讓跨檔案 `` `define ``/`$unit` 的假錯誤消失；沒被列進 `.f` 的檔案永遠是「沒有 build file」那種淺層分析，不會因為專案裡別的檔案有 `.f` 就變好。
 
 **開工前偵察（2026-09-18，3 個 surveyor）**
 
@@ -758,6 +758,99 @@ verible（本機 `v0.0-4126-g2b611e4d`，實際執行驗證）：
      - define 生效：`` `ifdef FOO `` 包住的錯誤在加 `FOO` 之前/之後診斷不同。
      - `--single-unit` 定案：兩個檔案一個 `` `define `` 一個使用，列在 `.f`，有/沒有 `--single-unit` 各跑一次，記錄哪個會有假錯誤。
    - 純函式單元測試：`flags` 改寫（保留手寫 flags、只移除自己寫的、重複 token、空字串、欄位缺失）、define 驗證、路徑相對/絕對轉換。
+
+**M3a 實作結果（2026-09-18，已 `git add`，未 commit）**
+
+- 進度：implementer 完成、閘門綠（180 測試、0 失敗）。第 1 輪冷讀不通過，見下方。
+- top file bug **已用真 server 重現**（`RtlumeRealServerTopFileBugTest`：沒重送時 `getScopes` 變空，有重送時非空）。
+  - 根因：`SlangServer.cpp:718-724` 的 `loadConfig()` 沒有 `build` 就 `setExplore()`；`:935-957` 只存回 build file。
+  - BUILD_FILE 模式不受影響。
+- 跟規格不同：**重送排序用 500 ms 延遲，不是保證的先後順序。**
+  - 平台轉送 `didChangeWatchedFiles` 是丟到共用的多執行緒 pool（`LspFileListener.kt:96-136` → `LspWatchedFiles.kt:15-20`），我們的重送也是，兩者會搶。
+  - `order="after LspFileListener"` 只保證 listener 呼叫順序，不保證送出順序。實測重送常常先到，被後來的 reload 清掉。
+  - 沒找到平台有「已送出 watched files」的公開掛勾。延遲是 workaround，CI 機器慢時要重跑 `RtlumeRealServerTopFileBugTest`。
+- **`--single-unit` 定案：沒有差別。** 兩個檔案都列在 `.f` 時，有沒有 `--single-unit` 都沒有跨檔案假錯誤（`RtlumeRealServerCompilationSourceTest`）。
+  - 推翻上方 M2 補記「要引導使用者用帶 `--single-unit` 的 `.f`」。M2 當時的 `.f` 可能沒有把兩個檔案都列進去（未回頭查證）。
+  - 設定頁說明改成「把互相參照的檔案都列進 `.f`」。
+- 其他偏離：
+  - radio 用逐顆 `bindSelected`，不用 `ButtonsGroup.bind`（後者是 inline 函式，bytecode 目標 JVM 25，JDK 21 編不過）。
+  - 無參數的 `createSingleFileDescriptor()` 已 deprecated，改用 `.singleFile().withExtensionFilter(...)`。
+- 🟡 上游 bug 可以回報給 slang-server（公開動作，要使用者同意才做）。
+
+**M3a 第 1 輪冷讀（2026-09-18）：不通過。** 第 0 批（implementer 首版）已 staged，diff 快照在 index。
+第 1 輪修復已由第 2 輪 reviewer 冷讀，已 staged。**第 2 輪修復是 unstaged 的工作樹改動（`git diff`），還沒冷讀。**
+
+第 1 輪修復結果（implementer，閘門綠，184 測試、0 失敗）：
+- 12 項全修。第 1 項實測：修前 `sendCommand` 卡 **10009 ms**（剛好是 `sendRequestSync` 逾時），修後幾毫秒到幾十毫秒。
+  新測試 `RtlumeSelfDeadlockRegressionTest` 斷言 < 5000 ms。量測用 `@TestOnly` 的 `lastSendCommandDurationMillis`。
+- 第 2 項新增 `@TestOnly` 的 `setBuildFilePathForTest`，測試 `testApplySameModeDifferentPathSendsCommandWithNewPath`。
+- 第 6 項合併：`pendingPaths` + `AtomicBoolean`，一次只排一個 500 ms 重送。
+- 第 12 項測試在 `RtlumePersonalDefinesWriterTest`。
+
+要修：
+1. 🔴 `serverInitialized` 同步送指令 → 自我死結 10 秒。回呼跑在 lsp4j 唯一的讀取執行緒上（`Lsp4jServerConnector.kt:71-95,108-118`），`sendRequestSync` 等的回應只有它自己讀得到。修法：丟到 pooled thread。要有測試證明 server 啟動後不再多等（例如量 didOpen 或初始化後第一個請求的時間）。
+2. 🔴 Apply 只比 enum：同模式換路徑不送指令（`RtlumeProjectSettingsConfigurable.kt:131,142`）。改比模式＋有效路徑，補「同模式換路徑」測試。
+3. Apply 沒呼叫 `RtlumeLspNotificationState.reset()`（M2 的 app 設定頁有，`RtlumeSettingsConfigurable.kt:43`）。
+4. `flags` 不是字串時靜默當空字串覆寫（`RtlumePersonalDefinesWriter.kt:56`）。改成跟非 object 一樣：通知、不寫。
+5. top file 重送沒限專案範圍（`RtlumeTopFileReloadListener.kt:74-91`）：只對檔案在該專案根目錄下的專案重送。
+6. 連續 `.json` 變更沒有合併：每個專案同時只保留一個待重送（新的事件延後或取代舊的）。
+7. `toAbsolutePath` KDoc 說一定回絕對路徑，但沒有專案根目錄時原樣回傳。改 KDoc。
+8. 沒過濾非 `LocalFileSystem` 事件（平台對照 `LspFileListener.kt:34`）。
+9. 重送迴圈沒有 per-project try/catch，一個專案 dispose 例外會跳過其他專案。
+10. `plugin.xml` 註解說「排進 client 的 request executor」，與實作（pooled thread + 延遲）不符。
+11. `serverInitialized` 路徑的例外會被平台當成啟動失敗（誤報崩潰通知）。包 try/catch + log。
+12. 補測試：`.slang/server.json` 永遠不被寫（存在時內容不變、不存在時不被建立）。
+
+不修（理由）：
+- 多根目錄專案 `firstOrNull()` 不穩定：RTLume 是單根「開資料夾」模式。
+- `serverInitialized` 時 client 還沒進清單的競態：client 在程序啟動前就加入清單，時間差遠大於加入耗時。
+- mutation「`descriptor === this` 改成 `firstOrNull()`」測不到：每個專案只有一個 RTLume client，觀察不到差異。
+- 假 server 測不到延遲改 0：由真 server 的 `RtlumeRealServerTopFileBugTest` 守。
+
+mutation 清單（主對話在修復輪之後執行）：延遲改 0、拿掉 token 移除、移除所有同名 token、NONE 一律送、拿掉檔案存在檢查、改寫 `.slang/server.json`、`sourceChanged` 一律 true / 只比 enum、拿掉 pooled thread（回到同步）。
+
+**M3a 第 2 輪冷讀（2026-09-18）：第 1、2、12 項修好且有測試守。第 6 項沒過。**
+
+要修：
+1. 第 6 項合併機制完全沒測試（拿掉整個機制所有測試照樣綠），而且有競態：`RtlumeTopFileReloadListener.kt:91-95` 清空 `pendingPaths` 和 `resendScheduled.set(false)` 之間進來的事件會被遺漏。修法：清空與重設旗標放同一把鎖，加入與 CAS 也在同一把鎖。補測試：短時間兩次寫入 → 只重送一次、兩個路徑都處理到。KDoc「最多一個待執行」改成符合實際。
+2. `catch (e: Exception)` 吞掉 `ProcessCanceledException`（`AlreadyDisposedException` 是它的子類別）：`RtlumeLspClientDescriptor.kt:176-178`、`RtlumeTopFileReloadListener.kt:120-122`。先接 PCE 並重拋。
+3. Apply 的 `onApply` 迴圈（`RtlumeProjectSettingsConfigurable.kt:165-172`）補 per-client try/catch（含 PCE 重拋），跟另外兩處一致。
+4. 補測試：`flags` 不是字串 → 不寫、有通知（第 4 項）；專案範圍判斷抽成純函式並測（第 5 項）。
+
+不修（理由）：
+- 巢狀專案根目錄（`/foo` 與 `/foo/bar`）兩個都重送：罕見，多送一次無害。
+- 第 8、9、11 項沒有測試：要在正式程式碼加注入點才測得到，為了測 log 加注入點不划算。冷讀確認程式碼正確。
+- 第 3 項（Apply 重置通知）沒有測試：冷讀確認位置正確（驗證失敗不重置）。
+- `@TestOnly lastSendCommandDurationMillis` 每次都寫：一次 volatile 寫入，無害。
+
+第 2 輪修復結果（implementer，閘門綠）：4 項全修。
+- 合併：`pendingPathsLock` 一把鎖保護 `pendingPaths` 與 `resendScheduled`（改成普通 Boolean）。
+- 新測試 `testTwoRapidConfigChangesCoalesceIntoOneResend`：還原成「每個事件一個延遲任務」會紅。
+  只拿掉旗標、保留共用清單時仍是綠的（共用清單順帶合併了）——mutation 時再確認。
+- 新測試 `testNonStringFlagsIsLeftUnchangedAndNotifies`、`RtlumeTopFileReloadListenerTest`（`isUnderProjectRoot` 純函式）。
+- 第 3 輪 reviewer 已冷讀，已 staged。
+
+**M3a 第 3 輪冷讀（2026-09-18）：不通過，1 項回歸。**
+
+- 🔴 第 2 輪在 `resend()` 迴圈加的 `catch (PCE) { throw e }` 會重拋 `AlreadyDisposedException`（它是 PCE 子類別，
+  `AlreadyDisposedException.java:11`），一個專案 dispose 就中斷整個迴圈，打破第 1 輪第 9 項。
+  - 主對話修：先 `catch (_: AlreadyDisposedException) { continue }`，其他 PCE 照樣重拋。第 4 輪 reviewer 冷讀通過，沒有要改的。
+  - 另外兩處（`serverInitialized`、Apply 迴圈）只有一個 client，不受影響。平台的 `executeOnPooledThread` 會吞掉 PCE，不會噴錯（`ApplicationImpl.java:386-392`）。
+- 不修（理由）：
+  - `testTwoRapidConfigChangesCoalesceIntoOneResend` 只守住「最後只重送一次」這個外部結果，守不住 `resendScheduled` 旗標本身（拿掉旗標、保留共用清單仍綠：晚醒的 task 拿到空清單、不做事）。鎖的邏輯由冷讀確認。
+  - 拿掉鎖、在鎖內對調兩行：測試打不到或行為等價。由冷讀確認。
+  - `root == "/"`、macOS 大小寫：舊碼就有的極端情況，root 與 path 都來自同一個 VFS。
+
+
+**M3a 收尾（2026-09-18）：審查迴圈結束，已 commit。** 閘門綠（190 測試、0 失敗）。
+
+mutation（主對話執行，拋棄式 worktree，12 條：11 紅、1 條是已知缺口）：
+- 🔴 紅：延遲改 0（真 server）、拿掉 token 移除、移除所有同名 token、`NONE` 一律送、拿掉檔案存在檢查、
+  改寫 `.slang/server.json`、`sourceChanged` 只比 enum、拿掉 pooled thread（自我死結）、合併改回每事件一個任務、
+  `isUnderProjectRoot` 拿掉結尾 `/`、`flags` 非字串當空字串。
+  - 抽查確認是測試失敗不是編譯失敗（拿掉 token 移除 → `RtlumeDefineFlagsTest` 3 條失敗）。
+- 🟢 存活（已知缺口）：拿掉 `catch (_: AlreadyDisposedException)`。多專案迴圈沒有測試，只靠冷讀。
+  第 3 輪的回歸就是在這裡發生的。動到 `RtlumeTopFileReloadListener.resend()` 時要特別小心。
 
 **M3b 規格：格式化**
 

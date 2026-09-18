@@ -7,11 +7,17 @@ import org.eclipse.lsp4j.DidChangeWatchedFilesParams
 import org.eclipse.lsp4j.DidCloseTextDocumentParams
 import org.eclipse.lsp4j.DidOpenTextDocumentParams
 import org.eclipse.lsp4j.DidSaveTextDocumentParams
+import org.eclipse.lsp4j.DidChangeWatchedFilesRegistrationOptions
+import org.eclipse.lsp4j.ExecuteCommandParams
+import org.eclipse.lsp4j.FileSystemWatcher
 import org.eclipse.lsp4j.InitializeParams
 import org.eclipse.lsp4j.InitializeResult
+import org.eclipse.lsp4j.InitializedParams
 import org.eclipse.lsp4j.Location
 import org.eclipse.lsp4j.PublishDiagnosticsParams
 import org.eclipse.lsp4j.ReferenceParams
+import org.eclipse.lsp4j.Registration
+import org.eclipse.lsp4j.RegistrationParams
 import org.eclipse.lsp4j.RenameParams
 import org.eclipse.lsp4j.ServerCapabilities
 import org.eclipse.lsp4j.TextDocumentSyncKind
@@ -56,6 +62,39 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
     val referencesRequests = CopyOnWriteArrayList<ReferenceParams>()
     val renameRequests = CopyOnWriteArrayList<RenameParams>()
     val definitionRequests = CopyOnWriteArrayList<DefinitionParams>()
+    val executeCommandRequests = CopyOnWriteArrayList<ExecuteCommandParams>()
+    val didChangeWatchedFilesRequests = CopyOnWriteArrayList<DidChangeWatchedFilesParams>()
+
+    /**
+     * Ordered log of "didChangeWatchedFiles" / "executeCommand:<command>"
+     * entries, used by [dev.rtlume.project.RtlumeProjectSettingsFakeServerTest]
+     * to prove the top-file re-send (PLAN.md §4 M3a spec 4) is actually
+     * received *after* the platform's own `didChangeWatchedFiles` forwarding
+     * for the same file change, not just "eventually".
+     */
+    val eventLog = CopyOnWriteArrayList<String>()
+
+    /**
+     * `true` once [initialized] has registered the capability for this
+     * connection - tests that need the platform to actually forward
+     * `didChangeWatchedFiles` (PLAN.md §4 M3a spec 4/6) must wait on this
+     * before touching a watched file, since a client only forwards events for
+     * capabilities it has dynamically registered (see
+     * `LspFileListener.afterVfsChange`, `~/Developer/intellij-community`
+     * `platform/lsp-impl/src/impl/platformListeners/LspFileListener.kt:66,98`).
+     */
+    @Volatile
+    var didChangeWatchedFilesCapabilityRegistered: Boolean = false
+        private set
+
+    /**
+     * Whether [initialized] registers the `workspace/didChangeWatchedFiles`
+     * dynamic capability, matching what real slang-server does
+     * (`~/Developer/slang-server` `src/SlangServer.cpp:298-320`). Off by
+     * default so the many fake-server tests that don't care about file
+     * watching don't pay for an extra round trip.
+     */
+    var registersDidChangeWatchedFilesCapability: Boolean = false
 
     /** Counts `initialize` calls - a settings Apply that restarts the client shows up as a second one. */
     val initializeRequests = AtomicInteger(0)
@@ -111,6 +150,18 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
         return CompletableFuture.completedFuture(InitializeResult(capabilities))
     }
 
+    override fun initialized(params: InitializedParams) {
+        if (!registersDidChangeWatchedFilesCapability) return
+        val options = DidChangeWatchedFilesRegistrationOptions(
+            listOf(FileSystemWatcher(Either.forLeft("**/.slang/**/*.json"))),
+        )
+        launcher.remoteProxy.registerCapability(
+            RegistrationParams(
+                listOf(Registration("rtlume-fake-server-file-watcher", "workspace/didChangeWatchedFiles", options)),
+            ),
+        ).thenRun { didChangeWatchedFilesCapabilityRegistered = true }
+    }
+
     override fun shutdown(): CompletableFuture<Any> = CompletableFuture.completedFuture(null)
 
     override fun exit() {
@@ -156,5 +207,14 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
 
     override fun didChangeConfiguration(params: DidChangeConfigurationParams) = Unit
 
-    override fun didChangeWatchedFiles(params: DidChangeWatchedFilesParams) = Unit
+    override fun didChangeWatchedFiles(params: DidChangeWatchedFilesParams) {
+        didChangeWatchedFilesRequests.add(params)
+        eventLog.add("didChangeWatchedFiles")
+    }
+
+    override fun executeCommand(params: ExecuteCommandParams): CompletableFuture<Any> {
+        executeCommandRequests.add(params)
+        eventLog.add("executeCommand:${params.command}")
+        return CompletableFuture.completedFuture(null)
+    }
 }
