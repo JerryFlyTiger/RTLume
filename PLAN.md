@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M2 完成（2026-09-17）。**下一步先做「M2 未解決事項」（見下方），做完才開始 M3。**獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M2 與 M2 未解決事項都已完成（2026-09-18）。**M3 進行中**：規格見「M3 — 專案設定與格式化」，依序做 M3a → M3b → M3c。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -652,11 +652,153 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
 - 可選 lint：verible lint、verilator lint（存檔觸發、背景執行、帶 filelist）。
 - **2026-09-18 補記（M2 未解決事項 4 量測結果）**：專案設定流程要引導使用者用帶 `--single-unit` 的 `.f`。實測：光是列出檔案的 `.f`（沒有 `--single-unit`）不會讓跨檔案 `` `define ``/`$unit` 的假錯誤消失；沒被列進 `.f` 的檔案永遠是「沒有 build file」那種淺層分析，不會因為專案裡別的檔案有 `.f` 就變好。
 
+**開工前偵察（2026-09-18，3 個 surveyor）**
+
+slang-server v0.3.0（`~/Developer/slang-server`）：
+
+- `slang.setBuildFile(path)` / `slang.setTopLevel(path)`：參數都是**檔案系統路徑字串**，不是 URI（`src/SlangServer.cpp:346,380`）。
+  - **`setTopLevel` 吃的是檔案，不是 module 名稱。** 它從那個檔案出發，用 workspace 索引自動找依賴（`ServerDriver.cpp:511-570`）。
+  - 兩者**互相覆蓋**，後送的整個取代前一個（都會建新的 `ServerDriver`）。
+  - 空字串 = 清除，回到沒有 build file 的淺層模式（`SlangServer.cpp:347-349,381-383`）。
+  - 相對路徑只有 `setTopLevel` 會對 workspace 解析，`setBuildFile` 不會。**一律傳絕對路徑。**
+  - 路徑錯誤時 response 仍然成功，錯誤走 `window/showMessage`（`ServerDriver.cpp:104-106,516-533`）。
+  - **效果只在記憶體，server 重啟就消失。** VS Code / neovim client 都沒有自動重送。
+- 設定檔三層：`.slang/server.json` → `~/.slang/server.json` → `.slang/local/server.json`（`SlangServer.cpp:765-781`）。
+  - 純量欄位後蓋前。`flags` 特殊：local 的 `flags` **一律接在**前兩層勝出者後面（`Config.cpp:104-125`）。
+  - **沒有 defines 專用欄位**，define 只能寫成 `flags` 字串裡的 `-DNAME[=VALUE]`。
+- **server 自己不監看檔案。** 它在 initialized 後送 `client/registerCapability`，請 client 監看 `**/*.{sv,svh,v,vh}`、`.slang/**/*.json`、`**/*.f`（`SlangServer.cpp:303-320`）。
+  - 平台有支援動態註冊，會依 glob 轉送 `didChangeWatchedFiles`（`LspDynamicCapabilities.kt:72,117`、`LspFileListener.kt:66,98`）。
+  - 任何 `.json` 變更 → server 重新載入設定。只恢復 build file（`SlangServer.cpp:953-960`）。
+  - ⚠️ **server bug：top file 會被靜默清掉**（`loadConfig()` 沒有 `build` 時呼叫 `setExplore()`）。任何人改 `.slang/local/server.json`（包括我們寫 define）都會把 top file 模式打回淺層。
+- `slang.addDefine(name)`：已有，會把 `-DNAME` 接到 local `flags`。只能加，不能刪、不能列；重複加會疊兩個。設定頁不能只靠它。
+- `initializationOptions`、`workspace/didChangeConfiguration`：server 完全不讀。
+- 上游文件列 `--single-unit` 為不支援（`docs/features/limitations.md:16-18`），但 M2 實測帶 `--single-unit` 的 `.f` 才消掉跨檔案假錯誤。**兩者衝突，M3a 用真 server 測試定案。**
+
+平台（`~/Developer/intellij-community`，`idea/2026.2.3`）：
+
+- 送指令：`LspClientManager.getClients(provider).first().sendRequestSync(timeout) { it.workspaceService.executeCommand(...) }`。失敗一律回 null，不丟例外（`LspClient.kt:68,93-97`）。
+- initialize 後掛勾：`LspServerListener.serverInitialized`（`LspServerListener.kt:20`），在背景執行緒、送出 `initialized` 之後呼叫（`LspClientImpl.kt:249`）。
+  - **它拿不到 `LspClient`。** 要從 `getClients` 找出 `descriptor === this` 的那一個。codebase 沒有先例。
+- project 設定：`@Service(PROJECT)` + `@State(storages = [Storage(StoragePathMacros.WORKSPACE_FILE)])`（範例 `BookmarksViewState.kt:30-31`）。EP `projectConfigurable`。
+- 格式化：`AsyncDocumentFormattingService`（`AsyncDocumentFormattingService.java:29`）。要覆寫 `createFormattingTask`、`getNotificationGroupId`、`getName`、`getFeatures`、`canFormat`。
+  - 範圍：宣告 `FORMAT_FRAGMENTS`，從 `AsyncFormattingRequest.getFormattingRanges()` 讀（`AsyncFormattingRequest.java:33`）。
+  - 逾時預設 30 秒，框架處理（`getTimeout()`）。
+  - 參考實作：`python/python-black/src/com/intellij/python/black/BlackFormattingService.kt`。
+  - LSP 格式化不會搶：`RtlumeLspClientDescriptor` 已設 `LspFormattingDisabled`（`LspFormattingService.kt:58-61`）。
+  - ⚠️ 目前**沒有任何 service** 能格式化 RTLume 檔案，Reformat Code 可能觸發 `FormattingServiceUtil.java:37-38` 的斷言（未實測）。
+- lint：`ExternalAnnotator`（EP `externalAnnotator`，要填 `language`）。跟 LSP 診斷是兩條獨立管線（LSP 走 `LspHighlightingPass`），不會互相覆蓋。每次 daemon 週期都會跑，不是只在存檔時。
+- 外部程序：`CapturingProcessHandler.runProcess(timeoutMs, destroyOnTimeout = true)`，在背景執行緒呼叫。
+- `RtlumeFakeLspServer` 還沒有 `executeCommand`，要新增。
+
+verible（本機 `v0.0-4126-g2b611e4d`，實際執行驗證）：
+
+- format：
+  - ⚠️ **`--failsafe_success` 預設 true**：語法錯誤也 exit 0，stdout 印原文。每次呼叫都要加 `--failsafe_success=false`（語法錯誤 → exit 1，訊息在 stderr）。
+  - ⚠️ **`--lines` 對檔案路徑無效**（靜默 no-op），只對 stdin（`-`）有效。1-based、inclusive、`N-M` 逗號分隔。
+  - ⚠️ 範圍切在一組對齊的宣告中間時，整組靜默跳過。這是 verible 的行為，不修。
+  - 沒有自動找的設定檔，唯一的專案設定方式是 `--flagfile`。預設縮排 2、`--column_limit` 100、預設不自動換長行。
+  - CRLF 保留、tab 轉空白、補結尾換行、UTF-8 正常、不需要 include。2000 行 0.04 秒。
+- lint：
+  - 輸出 `file:line:col[-colEnd]: message [Style: cat] [rule]`，column 1-based。
+  - ⚠️ **違規在 stderr，語法錯誤在 stdout。** 兩個都要讀。
+  - 有違規或語法錯誤 exit 1。支援 stdin（`-`）。沒有 JSON 輸出。
+  - `.rules.verible_lint` 預設不自動找，要 `--rules_config=<path>`。
+  - 純單檔語法層級，不需要 filelist。2000 行 0.02 秒。
+
+**決定（2026-09-18）**
+
+- M3 拆三段，各自走完「閘門 → 冷讀 → mutation → 修到尾段 diff 為空 → commit」：
+  - **M3a 專案設定**、**M3b 格式化**、**M3c lint**。
+- 「top module」改成 **top file**（server 吃的是檔案）。編譯來源三選一：不設 / build file / top file。
+- 專案設定存 `.idea/workspace.xml`（個人設定，不進版控）。團隊共用的設定本來就該放使用者自己的 `.slang/server.json`。
+- verilator lint **移到 M5**：本機沒有 verilator，而且它要 filelist，跟 M5 的 `.f` 解析器、verilator Run Configuration 一起做比較合理。
+- lint 改成**每次 daemon 週期都跑、用 stdin 送目前的文件內容**，不限存檔。原計畫「存檔觸發」是怕慢和誤報；實測 verible lint 只看單檔語法、2000 行 0.02 秒，兩個顧慮都不成立。
+- project-scope 假錯誤過濾（M2 已知取捨）**維持不收斂**，理由：
+  - 被列進 `.f` 的檔案會完整 elaborate，本來就沒有這類假錯誤。過濾只作用在 `.f` 以外的檔案。
+  - 要收斂就得解析 `.f`，而 `.f` 解析器排在 M5。到 M5 再評估。
+
+**M3a 規格：專案設定**
+
+1. `RtlumeProjectSettings`（`dev.rtlume.project`）：`@Service(PROJECT)`，存 `StoragePathMacros.WORKSPACE_FILE`。
+   - `compilationSource`：`NONE` / `BUILD_FILE` / `TOP_FILE`，預設 `NONE`。
+   - `buildFile`、`topFile`：路徑字串。專案內的檔案存相對於專案根目錄的路徑，專案外存絕對路徑。
+     - 切換模式時保留另一個欄位的值，切回來不用重選。
+   - `defines`：字串清單，每項 `NAME` 或 `NAME=VALUE`。
+   - `writtenDefineFlags`：上次寫進 `.slang/local/server.json` 的 `-D` token 清單（見第 3 點）。
+2. 送編譯來源給 server：
+   - 送出的一律是**絕對路徑**。`NONE` 送 `slang.setBuildFile("")`。
+   - 時機：
+     - (a) 每次 server initialize 完成：`RtlumeLspClientDescriptor.lspServerListener.serverInitialized`，從 `getClients` 找 `descriptor === this` 的 client。`NONE` 時不送（剛啟動本來就是淺層模式）。
+     - (b) 專案設定頁按 Apply，而且編譯來源有變。
+     - (c) 見第 4 點。
+   - 送之前先檢查檔案存在。不存在就不送，跳通知（附「Configure…」開專案設定頁），同一路徑只跳一次，設定變更後重置。
+   - **不重啟 server。**
+3. 個人 define：只寫 `.slang/local/server.json` 的 `flags`，保留檔案裡其他欄位和使用者手寫的 flags。
+   - 做法：從 `flags` 移除 `writtenDefineFlags` 裡的 token（每個只移一次，精確比對），再把目前 `defines` 轉成 `-DNAME[=VALUE]` 接在後面，然後更新 `writtenDefineFlags`。
+   - 檔案不存在就建立（含 `.slang/local/` 目錄）。JSON 解析失敗就不寫，跳錯誤通知。
+   - 經由 VFS 寫入，平台才會把變更轉給 server（server 自己不監看）。
+   - 驗證：`NAME` 必須是合法識別字，`VALUE` 不可含空白。不合法時設定頁顯示錯誤、不能 Apply。
+   - **不動** `.slang/server.json`。
+4. 繞過 top file 被清掉的 server bug：
+   - 專案內任何 `.slang/**/*.json` 有變更（不管是我們寫的還是別人改的），而且模式是 `TOP_FILE`，就對執行中的 client 重送 `setTopLevel`。
+   - 重送必須排在平台轉給 server 的那則 `didChangeWatchedFiles` **之後**。實作者要查證平台轉送的時機（同步或佇列）來決定怎麼排，並用真 server 測試證明順序正確。
+5. 專案設定頁：Settings → Languages & Frameworks → RTLume → **Project**（`projectConfigurable`，掛在既有 RTLume 頁底下）。
+   - 編譯來源三選一（radio）。build file 用檔案選擇器（限 `.f`）。top file 用檔案選擇器（限 RTLume 副檔名）。
+   - defines：多行文字欄位，一行一個。
+   - 說明文字：建議 `.f` 帶 `--single-unit`，否則跨檔案 `` `define `` 會有假錯誤（以第 6 點真 server 測試的結果為準，不成立就改字）。
+6. 測試
+   - 假 server：`RtlumeFakeLspServer` 新增 `executeCommand` 並記錄參數。
+     - server 啟動後依設定送出正確指令和絕對路徑。`NONE` 不送。
+     - Apply 改變編譯來源會送指令、不重啟 client。
+     - 檔案不存在不送、有通知。
+     - `TOP_FILE` 模式下改 `.slang/local/server.json` 會重送 `setTopLevel`，而且在假 server 收到 `didChangeWatchedFiles` 之後。
+   - 真 server（找不到就失敗）：
+     - build file 模式：`slang.getScopes` 非空。
+     - **top file bug 重現**：`TOP_FILE` 模式寫 define 後，拿掉重送時 `getScopes` 變空；有重送時非空。沒辦法重現就記錄下來，並把第 4 點的程式碼拿掉，不留沒有證據的補丁。
+     - define 生效：`` `ifdef FOO `` 包住的錯誤在加 `FOO` 之前/之後診斷不同。
+     - `--single-unit` 定案：兩個檔案一個 `` `define `` 一個使用，列在 `.f`，有/沒有 `--single-unit` 各跑一次，記錄哪個會有假錯誤。
+   - 純函式單元測試：`flags` 改寫（保留手寫 flags、只移除自己寫的、重複 token、空字串、欄位缺失）、define 驗證、路徑相對/絕對轉換。
+
+**M3b 規格：格式化**
+
+1. application 設定 `RtlumeSettings` 新增 `veribleFormatPath`（空 = 從 PATH 找 `verible-verilog-format`），設定頁多一個路徑欄位。沿用 `RtlumeServerPathResolver` 的解析方式（抽成通用的，不複製一份）。
+2. project 設定新增 `formatFlagfile`（選填，專案相對路徑）。有設就加 `--flagfile=<絕對路徑>`。
+3. `RtlumeFormattingService : AsyncDocumentFormattingService`（`dev.rtlume.format`）。
+   - `canFormat`：RTLume 檔案（含 `.vh`/`.svh`）。`getFeatures` = `FORMAT_FRAGMENTS`。逾時 10 秒。
+   - 一律走 stdin：`verible-verilog-format --failsafe_success=false --stdin_name=<檔名> [--flagfile=...] [--lines=...] -`。
+   - 整份檔案請求不帶 `--lines`。範圍請求把每個 `TextRange` 轉成 1-based inclusive 行號範圍（`--lines=a-b,c-d`）。
+   - exit 0 → `onTextReady(stdout)`。非 0 → `onError`，訊息用 stderr。能解析出 `line:col` 就帶 offset。
+   - 找不到執行檔 → `onError`，並跳通知附「Configure…」（開 application 設定頁）。
+4. CI：新增 `dev/fetch-verible.sh`，鎖本機同版本，內建 linux-x64 與 macos-arm64 的 sha256，比對失敗就結束並回傳錯誤。`gate.yml` 在第一次 `./gradlew` 前抓下來放 PATH。`gate.sh` 開頭檢查 PATH 有 `verible-verilog-format`。
+5. 測試（真 verible，找不到就失敗，不可跳過）：
+   - 整份格式化結果正確。範圍格式化只改範圍內的行。
+   - 語法錯誤檔案：文件不變，有錯誤回報（守住 `--failsafe_success=false`）。
+   - `--flagfile` 生效（例如 `--indentation_spaces=4`）。
+   - 執行檔路徑不存在：有錯誤、文件不變。
+   - Reformat Code 選到的是 RTLume 的 service（regression：LSP 不搶）。
+
+**M3c 規格：lint**
+
+1. application 設定新增 `veribleLintPath`（同 M3b 解析方式）。project 設定新增 `veribleLintEnabled`（預設關閉）。
+2. `RtlumeVeribleLintAnnotator : ExternalAnnotator`（`dev.rtlume.lint`），`language` 填 RTLume 的語言。
+   - 關閉時或 `.vh`/`.svh` 時，`collectInformation` 回 null。標頭檔單獨解析一定會語法錯誤，跟 M2 的診斷過濾一致。
+   - `doAnnotate`：stdin 送文件內容，`--rules_config=<專案根>/.rules.verible_lint`（檔案存在才加）。逾時 5 秒，逾時就殺掉程序、不標記。
+   - 解析 stdout **和** stderr，regex：`^(.*?):(\d+):(\d+)(?:-(\d+))?: (.*?)(?: \[Style: ([^\]]+)\] \[([^\]]+)\])?$`。
+   - 只標規則違規（有 `[rule]` 的），嚴重度 `WARNING`，訊息尾端帶 rule 名稱。語法錯誤不標，slang-server 已經報了，重複會很吵。
+   - column end 是 inclusive 還是 exclusive，實作者要實測決定。沒有 end 時標一個字元。
+   - 找不到執行檔：跳一次通知（附「Configure…」），之後不再跳，直到設定變更。
+3. 測試（真 verible）：
+   - 開啟時違規出現在正確位置、帶 rule 名稱。關閉時沒有。
+   - `.svh` 不跑。語法錯誤不產生 lint 標記。
+   - `.rules.verible_lint` 關掉某條規則後，那條不再出現。
+
 ### M5 — 模擬與波形
 
 - 自己的 `.f` 解析器（只給模擬用；iverilog 與 slang 的 `.f` 方言不同，要分開處理）。
 - Run Configuration：Icarus Verilog（`iverilog` + `vvp`）、Verilator（`--binary`）。
 - Console filter：把 `file.sv:12:` 轉成可點擊連結。
+- verilator lint（`--lint-only`，帶 filelist）：2026-09-18 從 M3 移過來，見 M3「決定」。
+- 評估收斂 M2 的 project-scope 假錯誤過濾（有 `.f` 解析器之後），見 M3「決定」。
 - 波形：透過 slang-server 的 `slang.openWaveform` / `slang.addToWaveform` 開 Surfer（WCP）；沒有 Surfer 時退回外部開啟 GTKWave。
 - 測試：`.f` 解析器單元測試（巢狀 `-f`、相對路徑、環境變數）、console filter 單元測試、iverilog 端到端冒煙測試。
 
