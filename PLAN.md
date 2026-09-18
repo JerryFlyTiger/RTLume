@@ -1229,6 +1229,19 @@ mutation（主對話執行，拋棄式 worktree，8 條全紅，每條都是預�
 測試改成 try/finally，finally 強制殺掉記錄到的 vvp PID。驗證：mutation 下仍然失敗，而且不留 vvp。第 3 輪 reviewer 冷讀通過。
 - 不修：該測試的暫存目錄沒清（只佔空間）；若第二段根本沒被排程、`waitFor` 逾時，PID 還沒記錄，安全網接不到（推論情境，沒有對應 mutation）。
 
+**M5c 規格：波形（2026-09-19，本機沒有 Surfer，照預設範圍做）**
+
+1. 有效的 `wcpCommand`：依 slang-server 的三層設定（`.slang/server.json` → `~/.slang/server.json` → `.slang/local/server.json`，純量後蓋前，`SlangServer.cpp:765-781`），沒設就是預設 `surfer --wcp-initiate {}`（`SlangServer.cpp:614-626`）。純函式、可注入檔案內容與 home 目錄。
+2. viewer 可用 = `wcpCommand` 第一個 token 解析得到（絕對路徑要存在且可執行；否則從 PATH 找，沿用 `RtlumeExecutablePathResolver`）。
+3. 動作「Open Waveform」：在 `.vcd`/`.fst` 檔上（專案視圖右鍵、編輯器）。
+   - viewer 可用，而且有執行中的 RTLume LSP client → 在背景執行緒送 `slang.openWaveform`（參數：絕對路徑字串），有 timeout，不阻塞 EDT。
+   - **viewer 不可用 → 絕對不送**（送了會讓整個 slang-server 卡死，見偵察）。改走退回方案：application 設定 `externalWaveformViewerPath`（例如 gtkwave，選填）有設就用它開檔（fire-and-forget `OSProcessHandler`）；沒設就用系統預設程式開（`RevealFileAction.openFile` 或同等公開 API）；並跳一次說明通知（附「Configure…」）。
+4. `slang.addToWaveform`：不做（需要已有的 WCP session，要有 Surfer 才能驗證）。
+5. 測試：
+   - 純函式：三層設定合併、預設值、第一個 token 解析（引號、絕對路徑、PATH）、壞掉的 JSON。
+   - 假 server：用一個假的 viewer 執行檔（暫存目錄裡的小腳本，立即結束）並在 `.slang/local/server.json` 設 `wcpCommand` 指向它 → 送出 `slang.openWaveform` 且參數是絕對路徑；viewer 不存在 → 假 server **沒收到**指令、退回方案被呼叫（可注入的 opener）。
+   - 動作只在 `.vcd`/`.fst` 上啟用。
+
 ### M6 — 設計階層
 
 - 工具視窗：從 top 展開 instance 樹，點擊跳轉。
