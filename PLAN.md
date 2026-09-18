@@ -1326,6 +1326,15 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
 
 > 2026-09-19：開工前偵察已派出（2 個 surveyor：slang-server 階層指令、平台工具視窗）。session 中斷時偵察要重派。
 
+**開工前偵察（2026-09-19）— 平台工具視窗（surveyor 已回報；slang-server 指令那份待回報）**
+
+- 註冊：EP `toolWindow`（platform 模組），`ToolWindowFactory`；用 `isApplicableAsync`（`isApplicable` 已 deprecated，`ToolWindowFactory.kt:23-30`），`createToolWindowContent` 延遲建立。不要用 `conditionClass`，不要在 Kotlin 覆寫 `anchor`/`icon`（`@Experimental`）。範例：Problems View（`ProblemsView.java:33,157`）。
+- 樹：`StructureTreeModel` + `AsyncTreeModel`（範例 `platform/bookmarks/.../BookmarksView.kt:80-81`）。`StructureTreeModel` 預設 Invoker 在背景執行緒（`StructureTreeModel.java:71`），所以 `AbstractTreeNode.getChildren()` 裡可以直接同步呼叫 LSP。載入中節點內建（`AsyncTreeModel.java:404-405`）。重新整理 `invalidate()`（`:205,247`）。快速搜尋 `installTreeSpeedSearch`、Enter/雙擊導覽（`BookmarksView.kt:269-272`）、`OpenFileDescriptor(project, file, line, col)`（`OpenFileDescriptor.java:63`）。工具列 `createActionToolbar`、右鍵 `PopupHandler.installPopupMenu`。
+- LSP：repo 一律 `sendRequestSync` + pooled thread；平台也有非實驗性的 `suspend sendRequest`（`LspClient.kt:68`），repo 還沒用過 coroutine。**M6 沿用 `sendRequestSync`**（在 `getChildren()` 的背景執行緒上）。
+- 測試：`RtlumeFakeServerLspTestCase` 可用，但 **`RtlumeFakeLspServer.executeCommand` 永遠回 null**（`RtlumeFakeLspServer.kt:215-219`），要加可設定的回應。
+- ⚠️ 設定檔 reload 清掉 top file 的 server bug（M3a）可能也會清掉 active instance，M6 規格要驗證。
+- 未查：`PlatformTestUtil` 的樹狀測試工具、`Invoker` 取消舊請求的語意。
+
 - 工具視窗：從 top 展開 instance 樹，點擊跳轉。
 - 使用 slang-server 自訂指令：`slang.getScopes`、`slang.getScope`、`slang.getInstancesOfModule`、`slang.searchHierarchy`、`slang.setActiveInstance`。
 - 支援選擇「目前 instance」：它會改變 hover 與 inlay hints 顯示的參數值。
