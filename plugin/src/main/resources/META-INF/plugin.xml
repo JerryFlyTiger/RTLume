@@ -72,5 +72,7 @@
             implementationClass="dev.rtlume.lang.RtlumeFoldingBuilder"/>
 
         <indexPatternBuilder implementation="dev.rtlume.lang.RtlumeIndexPatternBuilder"/>
+
+        <fileBasedIndex implementation="dev.rtlume.lsp.RtlumeUnitScopeIndex"/>
     </extensions>
 </idea-plugin>

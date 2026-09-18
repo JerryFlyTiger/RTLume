@@ -16,12 +16,17 @@ import dev.rtlume.settings.RtlumeSettingsConfigurable
  * Both public functions here can run on a background thread after the
  * project has already been disposed (e.g. the project closes while a client
  * is still starting up - see [RtlumeLspClientDescriptor.lspServerListener]'s
- * KDoc), so both guard on [Project.isDisposed] first: `project.service()`
+ * KDoc), so both guard on [Project.isDisposed] first.
+ *
+ * The guard is load-bearing only in [notifyServerNotFound]: `project.service()`
  * (used by [RtlumeLspNotificationState.getInstance]) throws
- * `AlreadyDisposedException` on a disposed container
- * (`ComponentManagerImpl.doGetService`), uncaught, unlike the platform's own
- * `Notifications.Bus.notify`, which silently no-ops for a disposed project
- * (`Notifications.java:63-77`).
+ * `AlreadyDisposedException` on a disposed container, uncaught
+ * (`ComponentManagerImpl.doGetService`). [notifyServerShutdownUnexpectedly]
+ * touches no project service, and the platform's own `Notifications.Bus.notify`
+ * already no-ops for a disposed project (`Notifications.java:63-77`), so its
+ * guard is redundant belt-and-braces - kept so both entry points follow the
+ * same rule, and deliberately not covered by a test that cannot observe it
+ * (PLAN.md records the surviving mutation).
  */
 object RtlumeLspNotifications {
 

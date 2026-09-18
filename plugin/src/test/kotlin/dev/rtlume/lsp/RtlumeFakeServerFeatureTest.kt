@@ -11,7 +11,6 @@ import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClientManager
-import com.intellij.platform.lsp.api.LspCommunicationChannel
 import com.intellij.platform.lsp.api.LspServerState
 import com.intellij.platform.lsp.util.getLsp4jPosition
 import com.intellij.refactoring.actions.RenameElementAction
@@ -35,49 +34,11 @@ import org.eclipse.lsp4j.WorkspaceEdit
  * `myFixture.findUsages`/`renameElementAtCaret`, to prove the request
  * actually reaches the server rather than PSI search (PLAN.md §2).
  */
-class RtlumeFakeServerFeatureTest : RtlumeHeavyLspTestCase() {
+class RtlumeFakeServerFeatureTest : RtlumeFakeServerLspTestCase() {
 
-    private lateinit var fakeServer: RtlumeFakeLspServer
-
-    override fun setUp() {
-        super.setUp()
-        fakeServer = RtlumeFakeLspServer()
-    }
-
-    override fun tearDown() {
-        try {
-            // Stop any still-running client *before* killing the fake
-            // server, while it's still around to answer the graceful
-            // `shutdown` RPC instantly - otherwise every test that ends with
-            // a live client (most of them - only the crash tests don't) pays
-            // the same ~10s `shutdownExitDisconnect` stall documented on
-            // testCrashNotifiesImmediatelyWithoutOpeningAnotherFile, just in
-            // tearDown instead of in the test body. Already-crashed clients
-            // (state ShutdownUnexpectedly) are removed by this call without
-            // any RPC - see LspClientManagerImpl.ensureServerStopped, whose
-            // early return for an already-shutdown state happens after (not
-            // before) it updates the tracked client list.
-            LspClientManager.getInstance(project).stopClients(RtlumeLspIntegrationProvider::class.java)
-            PlatformTestUtil.waitWithEventsDispatching(
-                "expected the RTLume LSP client list to be empty before tearing down the fake server",
-                { LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java).isEmpty() },
-                15,
-            )
-        } finally {
-            try {
-                fakeServer.stop()
-            } finally {
-                super.tearDown()
-            }
-        }
-    }
-
-    private fun installFakeServer() {
-        fakeServer.start()
-        RtlumeLspIntegrationProvider.testDescriptorFactory = { project ->
-            RtlumeLspClientDescriptor(project, "unused-in-fake-server-tests", LspCommunicationChannel.Socket(fakeServer.port, startProcess = false))
-        }
-    }
+    // fakeServer lifecycle and installFakeServer() are inherited from
+    // RtlumeFakeServerLspTestCase - see that class's KDoc for why tearDown
+    // must stop clients before stopping the fake server.
 
     /**
      * Matches how the platform itself converts a [VirtualFile] to an LSP URI

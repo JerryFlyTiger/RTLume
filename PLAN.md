@@ -9,6 +9,59 @@
 
 M2 實作時跟計畫不一樣的地方。使用者認為很嚴重，不接受「記錄後放著」。
 
+**目前進度（2026-09-18）**
+
+- 第 1 項（立即通知）：✅ 已 commit `db053f5`，審查 3 輪 + mutation 7 條。
+- 第 3 項（CI）：✅ 已 commit `9b9b924`，Linux 綠燈，2 條 CI mutation 驗證過。
+- 第 2、4 項（inlay hints、`.sv` 假錯誤）：✅ 完成。冷讀 2 輪、mutation 12 條、閘門綠。
+  詳見下方「冷讀結果」。
+
+**四項全部解決，M2 未解決事項結案。下一步是 M3。**
+
+**冷讀結果（2026-09-18）**
+
+- 冷讀 2 輪，第一輪 8 項發現，第二輪 3 項（都是本文件的文字問題，程式碼通過）。
+
+**已修**
+
+- finding 1：`'{`（`ASSIGNMENT_PATTERN_START`）與 `'(`（`CAST_APOSTROPHE`）沒算進 `BRACKET_OPEN`，
+  但收尾的 `}`/`)` 有算進 `BRACKET_CLOSE`，深度算錯。後果是被參照的值會被登記成
+  `$unit` 已宣告，之後別的檔案真的打錯那個字，紅線會被吃掉。
+- dumb mode 分支原本沒有任何測試碰得到。已把判斷抽成 top-level 純函式
+  `shouldSuppressCrossFileFalsePositive(message, isDumb, isDeclaredInAnotherFile)`，
+  行為不變，改用 8 條普通 JUnit 測試覆蓋兩條分支。
+  - 為什麼不用整合測試：`myFixture.doHighlighting()` 每次呼叫都新建一個堅持要 smart mode 的
+    `TestDaemonCodeAnalyzerImpl`，測試碼無法覆寫，強迫進 dumb mode 會**死結**（實測卡 2h49m）。
+    `DumbServiceImpl.isDumb = true` 和 `DumbModeTestUtils.startEternalDumbModeTask` 都一樣，
+    卡點在 `doHighlighting()` 本身。錯誤訊息建議的 `DaemonCodeAnalyzerImpl.mustWaitForSmartMode`
+    在 2026.2.3 已不存在，是舊版殘留字串。
+
+**mutation 驗證（主對話執行，共 12 條：11 條紅燈，1 條是已知缺口，見下方「已知缺口」）**
+
+- 8 條針對 bracket-depth 與過濾邏輯，全部紅燈。
+- 其中 2 條原本是綠的，是補測試後才紅——implementer 寫的那兩條測試看起來在守、實際守不住：
+  - 拿掉 `CAST_APOSTROPHE`：頂層的 `int'(B)` 被 `maxOf(0, depth-1)` 的 clamp 吸收掉，
+    測不出來。改用巢狀案例 `'{a: int'(FOO), b: BAR}` 才能觀測。
+  - `matchEntire` → `find`：訊息前後都加字時，貪婪的 `'(.+)'` 會抓成垃圾 key，查不到也不會壓下，
+    照樣綠。改成**只加前綴**才會抓到乾淨的 key 而被錯誤壓下。
+
+**已知缺口（不修，連同理由）**
+
+- 呼叫端接線 `DumbService.isDumb(project)` 沒有測試覆蓋——同一個 daemon 死結擋住。
+  缺口是**不對稱**的：
+  - 改成永遠 `true`（真錯誤被永久隱藏，最危險）→ fake-server 測試會紅，**有守**。
+  - 改成永遠 `false` → 抓不到。後果**不只是**索引期間假錯誤短暫出現：`shouldSuppressCrossFileFalsePositive`
+    的 KDoc 記載，當初設計這條分支就是為了避免在 dumb mode 查半成品索引而拋
+    `IndexNotReadyException`，所以真實 dumb mode 下可能是直接拋例外。
+    ⚠️ 這條是推論，**沒有實測證實**——唯讀審查驗不了，測試環境也進不去真的 dumb mode。
+  - 接受這個缺口的理由是「最危險的方向有守」，不是「壞掉也沒關係」。動到這段程式碼時要留意。
+- project-scope 過濾（專案裡任何檔案有同名宣告就壓下，不管 `.f`/編譯單元）：已知取捨，
+  不是隱藏 bug。M3 有專案設定與 `.f` 之後再收斂範圍。
+- `` `ifdef ``/`` `undef ``/頂層 `function` 內 typedef：lexer-only 設計本來就接受的簡化，
+  已寫進 `RtlumeUnitScopeIndex` 的 KDoc Known limits。
+- 每個符合形狀的診斷各查一次 project-scope index：訊息形狀罕見，實測沒有規模證據，
+  等有證據再談。
+
 1. **server 意外結束要等下次開檔才通知**
    - 現況：`LspClientManagerListener` 是 `@ApiStatus.Internal`，改成 `fileOpened` 時檢查 `LspClient.state`。
    - 要做到：server 一結束就通知。
@@ -170,7 +223,7 @@ M0 環境+查證 ─► M1 Lexer ─► M2 LSP ─► M3 專案設定+格式化 
 - 下載 slang-server v0.3.0 macOS 版，確認能在本機跑。
 - **內建 LSP API 查證（限一天）**，每項寫結論進本檔：
   - [x] 能啟動 slang-server 並拿到診斷 → `RtlumeLspIntegrationTest.testServerStartsAndReportsDiagnosticForImplicitNet`
-  - [x] inlay hints：API 存在（`LspCustomization.inlayHintCustomizer`）。slang-server 預設沒有 hint 是正常的：`portTypes` 預設關閉，`activeParameterValues` 要先設 build file。實際顯示留到 M2 驗證。
+  - [x] inlay hints：API 存在（`LspCustomization.inlayHintCustomizer`）。slang-server 預設沒有 hint 是正常的：`portTypes` 預設關閉，`activeParameterValues` 要先設 build file。實際顯示留到 M2 驗證。**2026-09-18 更新：M2 當時「真 server 回傳空陣列」的結論是錯的，見下方「M2 未解決事項處理」——真正原因是送出的 range 過界，不是設定或 elaboration 時機。**
   - [x] 能送 `workspace/executeCommand` → `testExecuteCommandSetBuildFileRoundTrips`（用 `slang.getScopes` 驗證真的生效）
   - [x] 能個別關掉某項 LSP 功能 → `formattingCustomizer = LspFormattingDisabled`，有測試
   - **結論：D3 維持內建 LSP API。**
@@ -388,10 +441,10 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
   - 不支援 `textDocument/prepareRename`。
   - **不需要 `.f` 就能跨檔案 definition / references / rename**（server 有自己的 workspace 索引）。
   - `.svh` 單獨開啟會出現 Error 級假錯誤（例：`use of undeclared identifier 'WIDTH'`）。
-  - 沒被引用的一般 `.sv` 也可能有同類假錯誤。**M2 不處理**，之後另外追。
+  - 沒被引用的一般 `.sv` 也可能有同類假錯誤。**M2 不處理**，之後另外追。2026-09-18 已處理，見上方「M2 未解決事項處理」。
   - macro 不支援 references，也不支援 rename。
   - 未知的指令列參數會被靜默忽略。
-  - inlay hints 在 probe 裡回傳空陣列，原因未確認。
+  - inlay hints 在 probe 裡回傳空陣列，原因未確認。2026-09-18 已確認，見上方「M2 未解決事項處理」：探針送的 range 過界，跟設定或時機無關。
   - Linux 發行檔：`https://github.com/hudson-trading/slang-server/releases/download/v0.3.0/slang-server-linux-x64.tar.gz`。上游沒有 checksum。
 - 平台內建 LSP API（2026.2.3 原始碼）：
   - go-to-def、find usages、hover、補全、inlay hints、結構視圖、Go to Symbol：`LspCustomization` 預設就開。不用寫程式碼，只要補測試。
@@ -457,9 +510,36 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
   - `.slang/server.json` 設 `{"inlayHints":{"portTypes":true,"activeParameterValues":true}}`。
   - `slang.setBuildFile` 之後 `slang.setTopLevel`。
   - 下一個會碰到的是 M6（設計階層、active instance），到時候再查。
+  - **2026-09-18 更新：這兩次嘗試都不是真正原因，見下方「M2 未解決事項處理」。**
 - slang-server 發行檔的 sha256（已實際下載兩次核對）：
   - `slang-server-linux-x64.tar.gz`：`29ad91f245f100337c35ce27dba711d5f0ea50ebc70e73c78e2b27400a87ae62`
   - `slang-server-macos.tar.gz`（universal binary，上游沒有單獨的 arm64 版）：`86cf9ec974a2c6291f4c46bebdf4fc2d1774cb47e0934d0643abcacf8c4c916a`
+
+**M2 未解決事項處理（2026-09-18）**
+
+- 第 2 項（inlay hints 沒有任何顯示）
+  - 真正原因：M2 當時兩次探針都送了一個超出檔尾的 range，slang-server 的 `InlayHintCollector::collectHints`（`src/document/InlayHintCollector.cpp:444-452`）看到就記一行 `Invalid range for inlay hints` 到 stderr、回傳 `[]`。跟 `portTypes`/`activeParameterValues` 設定、跟 elaboration 時機都無關。
+  - 平台本身一律送整份文件的 range（`LspInlayHintsCache.kt:24-32` → `getLsp4jRange(document, 0, textLength)`），這個 range 是正確的（探針已驗證：同一份文件用平台會送的 range 就正常回傳 hint），所以正式程式碼不需要改。
+  - 預設設定表（真 server 探針量測，見 `dev/probes/slang_inlay_hint_probe.py`）：
+
+    | hint | 預設 | 備註 |
+    |---|---|---|
+    | ordered instance port/param 名稱 | 開 | `orderedInstanceNames`，slang-server 自己的預設值 |
+    | function call 參數名稱 | 開（呼叫時引數 ≥ 2 個才顯示） | `funcArgNames` |
+    | port 型別 | 關 | `portTypes`；要開見下方上游 bug |
+    | active parameter values | 需要先 `slang.setBuildFile` | 沒有 build file 一律不顯示；留給 M6 |
+
+  - 上游 bug（未回報，先記錄）：`portTypes` 開啟時，如果一個 instantiation 裡兩個具名 port 寫在同一行，`InlayHintCollector.cpp:204-207` 會讓整個 instance 的 hint 都不見（不是只漏那一行）。
+  - server 設定只吃 `.slang/server.json`（含 `.slang/local/server.json` 覆蓋層），**不**吃 `initializationOptions` 或 `workspace/configuration`；也沒有在設定重載或 re-index 後主動送 `workspace/inlayHint/refresh`——這點 M6 要顯示「目前 instance」的 active parameter values 時要注意，可能得自己觸發重新請求。
+  - 已知風險（未修，留待有真的出狀況再處理）：slang 內部用的欄位是 byte（UTF-8）offset，LSP 協定用 UTF-16 code unit。探針沒有在 slang-server 原始碼裡找到欄位轉換邏輯；如果一行裡在某個 hint 位置之前出現非 ASCII 字元，byte 數與 UTF-16 code unit 數不同，hint（以及診斷）位置可能因此偏移。目前 corpus 樣本都是 ASCII，還沒有實際觀察到；只記錄風險。
+- 第 4 項（沒被引用的一般 `.sv` 出現假錯誤）：見下方 §4 M3「專案設定」小節與 `RtlumeUnitScopeIndex`/`RtlumeLspClientDescriptor` 的 diagnostics customizer。已測量的兩種假錯誤：
+  - 用了另一個檔案 `` `define ``、但沒有 `` `include `` → `unknown macro or compiler directive '`NAME'`
+  - 用了另一個檔案在 `$unit`（編譯單元）scope 宣告的裸識別字（`typedef`/`localparam`/`parameter`）→ `use of undeclared identifier 'NAME'`
+  - 乾淨（不會誤報）：`` `include `` 進來的 macro、`import pkg::*`、跨檔案 module instantiation——slang-server 的 `getDependentTrees`（`src/ServerDriver.cpp:426`）只為這幾種情況去抓其他檔案。
+  - 選定處理方式：只在「該符號真的在專案裡另一個 RTLume 檔案被宣告」時，才丟掉這兩種訊息；真的打錯字（哪裡都沒宣告）照樣顯示。
+  - 考慮過但沒採用：整份丟掉沒有 `.f` 專案的全部診斷——後果是完全沒 `.f` 的專案就完全沒有診斷可用，太粗暴；只憑訊息字串丟掉不查是否真的存在——會連真正的打字錯誤都藏起來，達不到「typo 要照樣顯示」的要求。
+  - 用一個新的 `FileBasedIndex`（`RtlumeUnitScopeIndex`，lexer-only、不用 PSI，符合第 2 節 PSI 規則）記錄每個檔案的 `` `define `` 巨集名稱與 `$unit` scope 的 `typedef`/`parameter`/`localparam` 名稱；診斷過濾時查這個 index，命中且不是同一個檔案才丟。dumb mode（index 還沒建好）時，這兩種訊息一律先丟，daemon 之後會重跑。
+  - 這一項新增的假 server 測試類別 `RtlumeFalsePositiveDiagnosticsFakeServerTest` 自己另寫了一份 `tearDown`，只顧著停掉假 server，沒有先停掉還在跑的 LSP client 再停假 server；client 還活著時假 server 一消失，平台的 `shutdown` RPC 會送進空氣裡，卡住一條 pooled thread 直到內建 10 秒逾時，被平台的 thread-leak 檢查抓到，導致 `dev/gate.sh` 掛掉。原因是 `RtlumeFakeServerFeatureTest` 早就在自己的 `tearDown` 解決過同一個問題（先停 client、等 client 清單清空、才停假 server），但這個做法沒有被共用，新測試類別就漏寫了一次。處理方式：把這段 teardown 邏輯抽到新的共用基底類別 `RtlumeFakeServerLspTestCase`（繼承 `RtlumeHeavyLspTestCase`），兩個假 server 測試類別都改成繼承它，之後任何新的假 server 測試都不可能再漏寫。
 
 **審查紀錄**
 
@@ -547,6 +627,19 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
     - 崩潰測試的 KDoc 提到「假 server 可以先回應 `shutdown` 再離開」——在崩潰情境下
       假 server 其實已經先關掉了。措辭本來就寫明「沒有實作驗證」，不再調整。
 
+#### 第 1 項的後續待辦（2026-09-18，第 2 輪 reviewer 的完整報告晚到才收到）
+
+已 commit（`db053f5`），以下是不影響正確性、但下次碰這塊時該處理的事：
+
+- 假 server 測試的共用 `tearDown` 只等「client 清單清空」，而清單移除是同步的、
+  真正的 `shutdown`/`exit` RPC 是背景非同步的，所以這個等待不保證 graceful shutdown
+  已經跑完。實測上 leak 消失、測試類別耗時從約 98 秒降到約 48 秒，但保證比註解宣稱的弱。
+  要更嚴謹就改等 `fakeServer.exitRequests` 增加（崩潰測試不會有 exit，要另外處理）。
+- `notifyServerNotFound` 的 `isDisposed` 檢查到 `project.service()` 之間有極窄的 TOCTOU 窗口。
+  兩個呼叫點都在 read action 內，write action（dispose）插不進來，所以現況打不到。
+- `RtlumeFakeLspServer` 的 `socket`/`launcher` 是單一 `lateinit var`，重複 `start()` 會覆蓋前一條連線的參照。
+  目前沒有測試會踩到。
+
 ### M3 — 專案設定與格式化
 
 - 專案設定（`PersistentStateComponent`）：build file（`.f`）、top module、個人 define。
@@ -557,6 +650,7 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
   - server 自己會監看 `.f` 與設定檔並重新載入。
 - 格式化：verible-verilog-format，走 `AsyncDocumentFormattingService`。
 - 可選 lint：verible lint、verilator lint（存檔觸發、背景執行、帶 filelist）。
+- **2026-09-18 補記（M2 未解決事項 4 量測結果）**：專案設定流程要引導使用者用帶 `--single-unit` 的 `.f`。實測：光是列出檔案的 `.f`（沒有 `--single-unit`）不會讓跨檔案 `` `define ``/`$unit` 的假錯誤消失；沒被列進 `.f` 的檔案永遠是「沒有 build file」那種淺層分析，不會因為專案裡別的檔案有 `.f` 就變好。
 
 ### M5 — 模擬與波形
 

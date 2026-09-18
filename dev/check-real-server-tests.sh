@@ -14,6 +14,7 @@ RESULTS_DIR="$REPO_ROOT/plugin/build/test-results/test"
 CLASSES=(
     dev.rtlume.lsp.RtlumeLspIntegrationTest
     dev.rtlume.lsp.RtlumeRealServerFeatureTest
+    dev.rtlume.lsp.RtlumeRealServerInlayHintTest
 )
 
 status=0

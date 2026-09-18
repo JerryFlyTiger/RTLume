@@ -4,6 +4,7 @@ import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.codeInsight.intention.IntentionAction
 import com.intellij.lang.annotation.AnnotationHolder
 import com.intellij.openapi.editor.Document
+import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
@@ -17,12 +18,55 @@ import com.intellij.platform.lsp.api.customization.LspRenameSupport
 import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
+import com.intellij.psi.search.GlobalSearchScope
+import com.intellij.util.indexing.FileBasedIndex
 import dev.rtlume.lang.RtlumeTokenTypes
 import dev.rtlume.lang.isRtlumeFile
 import dev.rtlume.lang.isRtlumeFileType
 import java.util.concurrent.atomic.AtomicBoolean
 import org.eclipse.lsp4j.Diagnostic
 import org.jetbrains.annotations.TestOnly
+
+/**
+ * The two false-positive diagnostic shapes from PLAN.md §4 M2 未解決事項 4
+ * (confirmed message strings against real slang-server v0.3.0 with no build
+ * file). `matchEntire`, not `find`, is used against these - anchored to the
+ * whole message so an unrelated diagnostic that merely contains similar text
+ * is never suppressed.
+ */
+private val UNKNOWN_MACRO_MESSAGE = Regex("""unknown macro or compiler directive '`(.+)'""")
+private val UNDECLARED_IDENTIFIER_MESSAGE = Regex("""use of undeclared identifier '(.+)'""")
+
+/**
+ * The pure decision behind [RtlumeLspClientDescriptor]'s diagnostics filter,
+ * split out from the platform call site so both branches - including the
+ * dumb-mode one - can be covered by a plain unit test. Driving it through
+ * `myFixture.doHighlighting()` cannot reach the dumb branch: that call
+ * instantiates a fresh `TestDaemonCodeAnalyzerImpl` per invocation which
+ * waits for smart mode, and nothing in test code can override that, so
+ * forcing dumb mode around it deadlocks.
+ *
+ * PLAN.md §4 M2 未解決事項 4: drop exactly these two message shapes when the
+ * named symbol is genuinely declared in *another* RTLume file of the project
+ * ([RtlumeUnitScopeIndex]) - a real typo has no entry anywhere and still
+ * shows. [isDeclaredInAnotherFile] is only consulted in smart mode; while the
+ * index isn't ready yet (dumb mode), a matching message is dropped
+ * unconditionally instead of querying a half-built index or risking
+ * [com.intellij.openapi.project.IndexNotReadyException]; the daemon re-runs
+ * once indexing finishes, so this is only a brief false negative, not a
+ * permanently missed suppression.
+ */
+internal fun shouldSuppressCrossFileFalsePositive(
+    message: String,
+    isDumb: Boolean,
+    isDeclaredInAnotherFile: (key: String) -> Boolean,
+): Boolean {
+    val key = UNKNOWN_MACRO_MESSAGE.matchEntire(message)?.let { RtlumeUnitScopeIndex.macroKey(it.groupValues[1]) }
+        ?: UNDECLARED_IDENTIFIER_MESSAGE.matchEntire(message)?.let { RtlumeUnitScopeIndex.unitKey(it.groupValues[1]) }
+        ?: return false
+    if (isDumb) return true
+    return isDeclaredInAnotherFile(key)
+}
 
 /**
  * Starts slang-server over stdio for the whole project.
@@ -148,13 +192,24 @@ class RtlumeLspClientDescriptor(
                 textRange: TextRange,
                 quickFixes: List<IntentionAction>,
             ) {
-                if (isHeaderFile(holder.currentAnnotationSession.file.virtualFile)) return
+                val file = holder.currentAnnotationSession.file.virtualFile
+                if (isHeaderFile(file)) return
+                if (isSuppressedCrossFileFalsePositive(diagnostic, file)) return
                 super.createAnnotation(holder, diagnostic, textRange, quickFixes)
             }
 
             private fun isHeaderFile(file: VirtualFile?): Boolean =
                 file != null &&
                     (file.extension.equals("vh", ignoreCase = true) || file.extension.equals("svh", ignoreCase = true))
+
+            private fun isSuppressedCrossFileFalsePositive(diagnostic: Diagnostic, file: VirtualFile?): Boolean {
+                if (file == null) return false
+                return shouldSuppressCrossFileFalsePositive(diagnostic.message, DumbService.isDumb(project)) { key ->
+                    FileBasedIndex.getInstance()
+                        .getContainingFiles(RtlumeUnitScopeIndex.NAME, key, GlobalSearchScope.projectScope(project))
+                        .any { it != file }
+                }
+            }
         }
     }
 }
