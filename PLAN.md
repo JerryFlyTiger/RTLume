@@ -922,6 +922,8 @@ mutation（主對話執行，拋棄式 worktree，9 條全紅）：拿掉 `--fai
 
 **M3c 規格：lint**
 
+> 2026-09-18：M3c implementer 已派出（背景）。session 中斷時：先看 `git status`／`git diff --cached`，implementer 完成時會 `git add -A`；接著跑 `./dev/gate.sh`，再交 reviewer 冷讀。
+
 1. application 設定新增 `veribleLintPath`（同 M3b 解析方式）。project 設定新增 `veribleLintEnabled`（預設關閉）。
 2. `RtlumeVeribleLintAnnotator : ExternalAnnotator`（`dev.rtlume.lint`），`language` 填 RTLume 的語言。
    - 關閉時或 `.vh`/`.svh` 時，`collectInformation` 回 null。標頭檔單獨解析一定會語法錯誤，跟 M2 的診斷過濾一致。
