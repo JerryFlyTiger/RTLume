@@ -1324,6 +1324,8 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
 
 ### M6 — 設計階層
 
+> 2026-09-19：開工前偵察已派出（2 個 surveyor：slang-server 階層指令、平台工具視窗）。session 中斷時偵察要重派。
+
 - 工具視窗：從 top 展開 instance 樹，點擊跳轉。
 - 使用 slang-server 自訂指令：`slang.getScopes`、`slang.getScope`、`slang.getInstancesOfModule`、`slang.searchHierarchy`、`slang.setActiveInstance`。
 - 支援選擇「目前 instance」：它會改變 hover 與 inlay hints 顯示的參數值。
