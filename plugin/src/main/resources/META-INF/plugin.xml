@@ -115,4 +115,15 @@
         <configurationType implementation="dev.rtlume.run.iverilog.RtlumeIverilogConfigurationType"/>
         <runConfigurationProducer implementation="dev.rtlume.run.iverilog.RtlumeIverilogRunConfigurationProducer"/>
     </extensions>
+
+    <!-- PLAN.md §4 M5c spec 3: "Open Waveform" on .vcd/.fst files, project view and editor popups. -->
+    <actions>
+        <action id="dev.rtlume.run.waveform.OpenWaveform"
+                class="dev.rtlume.run.waveform.RtlumeOpenWaveformAction"
+                text="Open Waveform"
+                description="Open this waveform file in a WCP viewer (e.g. Surfer) or an external viewer">
+            <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+    </actions>
 </idea-plugin>

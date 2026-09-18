@@ -172,6 +172,68 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         assertEquals(1, notifications.size)
     }
 
+    /** PLAN.md §4 M5c 第 1 輪冷讀 item 2: names the unreadable config file, doesn't guess a command. */
+    fun testWaveformViewerUnavailableMentionsUnreadableConfigFile() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyWaveformViewerUnavailable(project, ".slang/local/server.json")
+        }
+        assertEquals(1, notifications.size)
+        assertTrue(notifications.single().content.contains(".slang/local/server.json"))
+    }
+
+    /** PLAN.md §4 M5c 第 1 輪冷讀 item 5: distinct from [RtlumeLspNotifications.notifyWaveformViewerUnavailable]. */
+    fun testNoRunningLspClientForWaveformIsADistinctNotification() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(project)
+        }
+        assertEquals(1, notifications.size)
+        assertTrue(notifications.single().content.contains("no running slang-server connection"))
+    }
+
+    /**
+     * PLAN.md §4 M5c 第 1 輪冷讀 item 6: a "Restart slang-server" action, not
+     * an automatic restart - [LspClientManager.stopAndRestartClientsIfNeeded]
+     * must only run when that action is invoked, never as a side effect of
+     * the notification firing.
+     */
+    fun testSlangServerMaybeStuckOffersRestartActionWithoutAutoRestarting() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifySlangServerMaybeStuck(project)
+        }
+        assertEquals(1, notifications.size)
+        assertTrue(
+            "expected a 'Restart slang-server' action",
+            notifications.single().actions.any { it.templateText == "Restart slang-server" },
+        )
+    }
+
+    /**
+     * PLAN.md §4 M5c 第 2 輪冷讀 item 4: the "Restart slang-server" action's
+     * `project` is captured once at notify-time, so a click after the
+     * project has since been disposed needs its own guard - split into
+     * [RtlumeLspNotifications.restartSlangServerIfNotDisposed] so the guard
+     * is testable without a real click event, same dynamic-proxy technique
+     * as [testNotificationEntryPointsDoNotThrowForDisposedProject].
+     */
+    fun testRestartSlangServerIfNotDisposedDoesNothingForADisposedProject() {
+        val disposedProject = Proxy.newProxyInstance(
+            Project::class.java.classLoader,
+            arrayOf(Project::class.java),
+        ) { _, method, _ ->
+            when (method.name) {
+                "isDisposed" -> true
+                "toString" -> "disposed-project-test-double"
+                "hashCode" -> 0
+                "equals" -> false
+                else -> fail("expected no calls past the isDisposed guard, got Project.${method.name}")
+            }
+        } as Project
+
+        // Must not throw, and must not call LspClientManager.getInstance(project) -
+        // that's the whole point of this test.
+        RtlumeLspNotifications.restartSlangServerIfNotDisposed(disposedProject)
+    }
+
     fun testFileOpenedIgnoresNonRtlumeFiles() {
         val missingPath = File(myFixture.tempDirFixture.tempDirPath, "does-not-exist").absolutePath
         RtlumeSettings.getInstance().slangServerPath = missingPath

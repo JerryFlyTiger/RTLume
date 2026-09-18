@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5a、M5b 完成（2026-09-19）。**下一步 M5c 波形**：先寫規格（偵察結果在「M5 — 模擬與波形」，送 `slang.openWaveform` 前必須確認 viewer 存在）。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M3、M5 完成（2026-09-19）。**下一步 M6 設計階層**（開工前先偵察）。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -994,7 +994,7 @@ mutation（主對話執行，拋棄式 worktree，9 條全紅）：只解析 std
    - `.svh` 不跑。語法錯誤不產生 lint 標記。
    - `.rules.verible_lint` 關掉某條規則後，那條不再出現。
 
-### M5 — 模擬與波形
+### M5 — 模擬與波形（2026-09-19 完成，verilator 部分待定）
 
 > 本機工具：iverilog 13.0（Homebrew）有；**verilator、Surfer、GTKWave 都沒有**。
 
@@ -1241,6 +1241,86 @@ mutation（主對話執行，拋棄式 worktree，8 條全紅，每條都是預�
    - 純函式：三層設定合併、預設值、第一個 token 解析（引號、絕對路徑、PATH）、壞掉的 JSON。
    - 假 server：用一個假的 viewer 執行檔（暫存目錄裡的小腳本，立即結束）並在 `.slang/local/server.json` 設 `wcpCommand` 指向它 → 送出 `slang.openWaveform` 且參數是絕對路徑；viewer 不存在 → 假 server **沒收到**指令、退回方案被呼叫（可注入的 opener）。
    - 動作只在 `.vcd`/`.fst` 上啟用。
+
+**M5c 實作結果（2026-09-19，已 `git add`，未 commit）**
+
+- 閘門綠（330 測試、0 失敗），`pgrep` 乾淨。新增 `dev/rtlume/run/waveform/`：`RtlumeWcpCommandResolver`（三層合併）、`RtlumeWaveformViewer`（第一個 token、可用性）、`RtlumeWaveformOpener`（決策）、`RtlumeOpenWaveformAction`（只在 `.vcd`/`.fst` 啟用，掛在專案視圖與編輯器右鍵）。
+- 硬規則測試：`RtlumeWaveformOpenerFakeServerTest` 在 viewer 不存在時斷言假 server **沒收到** `slang.openWaveform`。
+- 跟規格不同：
+  - `RevealFileAction.openFile` 其實是「在 Finder/Explorer 裡選取檔案」，不是用預設程式開（`RevealFileAction.java:181-230`）。規格的意思是用預設程式開，要評估 `BrowserUtil.browse(Path)` 或 `Desktop.open`。
+  - viewer 可用但沒有執行中的 LSP client：也走退回方案，並跳同一則（講 viewer 的）通知。
+- 第 1 輪 reviewer 已冷讀 staged 的首版。**第 1 輪修復是 unstaged 的 `git diff`，還沒冷讀。**
+
+**M5c 第 1 輪冷讀（2026-09-19）：不通過，2 項 CRITICAL（都會讓我們送出指令、server 卡死）。**
+
+要修：
+1. 🔴 tokenizer 方向錯：slang-server 用 `fmt::format(wcpCommand, port)` 後 `std::stringstream >> token` 純空白切、**不認引號**、不經 shell（`src/ast/WcpClient.cpp:82-90`）。我們的 `firstToken`（`RtlumeWaveformViewer.kt:27-46`）處理引號 → `"/Applications/My Surfer" …` 我們判可用、server `execvp("\"/Applications/My")` 失敗後卡死。改成跟 server 一樣純空白切；引號當一般字元。拿掉鞏固錯誤行為的引號測試，補「引號是字面字元」的測試。
+2. 🔴 JSON 解析比 server 嚴格：server 用 yyjson + `ALLOW_COMMENTS | ALLOW_TRAILING_COMMAS`（`src/Config.cpp:16`），Gson 對物件結尾逗號丟例外（reviewer 實測），我們把那層當成「沒設」而退回上一層。改成 **fail-safe**：任何一層存在但解析失敗 → viewer 狀態「不明」→ 不送指令、走退回方案，通知寫明是哪個設定檔讀不懂。補測試（結尾逗號）。
+3. `actionPerformed` 在 EDT 上同步讀三個設定檔、查 PATH（可能啟動 login shell）。整個決策移到背景執行緒。
+4. 退回方案：`RevealFileAction.openFile` 是在 Finder 裡選取。改用 `BrowserUtil.open(路徑字串)`（非 URL 會走 `Desktop.Action.OPEN`，`BrowserLauncherAppless`）。
+5. 「沒有執行中的 LSP client」與「viewer 不可用」共用同一則通知，文案失真。分成兩則。
+6. `slang.openWaveform` 逾時只寫 log。改成通知：slang-server 可能卡住了，附「重啟 slang-server」動作（`stopAndRestartClientsIfNeeded`）。
+7. 第一個 token 含 `/` 但不是絕對路徑時，`execvp` 不查 PATH、直接相對 server cwd（= 專案根目錄）。比照處理。
+
+通過：三層合併順序、workspace root、`~` 不展開、dedup/reset、action 啟用條件、NOT-received 斷言不靠時序。
+第 1 輪 reviewer 又跑了 `find ~ -maxdepth 8`（`bfs`，它以為已砍掉），主對話用 PID 清掉。
+
+第 1 輪修復結果（implementer，閘門綠，338 測試、0 失敗，`pgrep` 乾淨；工具呼叫 49 次；又一次用 `&` 背景跑閘門，有如實回報）：
+- 第 1 項：`firstToken` 改成純 `\s+` 切；引號是字面字元（新測試），拿掉兩條鞏固錯誤行為的測試。
+- 第 2 項：`resolve()` 回 `Resolution(wcpCommand, unreadableConfigFile)`；任何一層存在但解析失敗 → 停止合併、回報是哪個檔案。新測試含結尾逗號。
+- 第 3 項：整個決策（讀設定、查 PATH、通知、退回）移到 `executeOnPooledThread`。第 4 項：`BrowserUtil.open(path)`。
+- 第 5 項：新增 `notifyNoRunningLspClientForWaveform`。第 6 項：`notifySlangServerMaybeStuck` 附「Restart slang-server」（點了才重啟）；`sendRequestSync` 逾時與回 null 無法分辨，用經過時間判斷（`timedOut` 純函式）。
+- 第 7 項：含 `/` 的相對 token 對專案根目錄解析、不查 PATH。
+- ⚠️ 第 1、2 項的「修正前會失敗」只做到**編譯失敗**（新測試用到新 API），沒有證明行為。**mutation 步驟要補**：把引號處理加回去、把解析失敗改回靜默退回上一層，看新測試會不會紅。
+- 第 2 輪 reviewer 已冷讀，已 staged。
+
+**M5c 第 2 輪冷讀（2026-09-19）：不通過。** 第 1 輪 7 項中 6 項確認正確（第 2 項：server 端壞掉的一層是「跳過、繼續合併」，我們「停止合併、不送」更保守，不會誤判為可用）。**第 2 輪修復是 unstaged 的 `git diff`，還沒冷讀。**
+
+要修：
+1. 🔴 `fmt::format` 大括號：server 先 `fmt::format(fmt::runtime(wcpCommand), port)` 再切 token（`WcpClient.cpp:35,82-90`），在 fork 出的子程序裡、沒有 try/catch。大括號不成對或 `{1}` 這類超出範圍 → 丟 `format_error` → 子程序在 execvp 前死掉 → 父程序 `accept()` 永遠等。另外**完全沒有 `{}`** 時 viewer 拿不到 port，也永遠連不回來。
+   - 修法（保守）：`wcpCommand` 裡的大括號只能以單純 `{}` 出現，而且至少一個；其他任何 `{`/`}`（`{{`、`{0}`、`{:x}`、不成對）→ 判定不可用、不送、通知說明原因。補測試。
+2. 「沒有執行中的 LSP client」的通知分流（`RtlumeWaveformOpener.kt:105-108`）沒有測試碰到。補一條從 `decideAndOpen` 進去、沒有 client 的測試。
+3. 含非法路徑字元的 token（例如 JSON `\u0000`）讓 `Path.resolve` 丟 `InvalidPathException`，被外層只寫 log 的 catch 吃掉，退回方案和通知都沒跑。改成判定不可用。
+4. 「Restart slang-server」動作按下時沒檢查 `project.isDisposed`。補上。
+5. `firstToken` 的 `trim()` 會去掉 Unicode 空白，server 的 `stringstream >>` 只跳過 ASCII 空白。改成只去 ASCII 空白。
+
+不修（理由）：
+- 決策在背景執行緒、退回方案用 `BrowserUtil.open`：現有測試環境觀察不到（測試一律等非同步結果、退回方案可注入）。冷讀確認正確。
+
+第 2 輪修復結果（implementer，閘門綠，`pgrep` 乾淨，工具呼叫 30 次）：
+- 第 1 項：純函式 `bracesAreConservativelyValid`（拿掉所有 `{}` 後不可再有 `{`/`}`，且至少一個 `{}`），接進 `isAvailable`。單元測試涵蓋規格列的所有形狀；假 server 測試 `{0}` + 真的 viewer 執行檔 → 不送、走退回。既有測試的 `wcpCommand` 沒有 `{}`，補上。
+- 第 2 項：新測試 `testNoRunningClientNotifiesTheNoRunningClientReasonNotViewerUnavailable`。第 3 項：`resolveAgainstProjectRoot` 接住 `InvalidPathException`。第 4 項：`restartSlangServerIfNotDisposed`。第 5 項：只去 ASCII 空白。
+- ⚠️ 修正前會失敗仍只到編譯失敗（新函式不存在）。行為驗證留給 mutation 步驟。
+- 第 3 輪 reviewer 已冷讀，已 staged（含下面第 3 項的 NUL 位元組，第 3 輪修復要改掉）。
+
+**M5c 第 3 輪冷讀（2026-09-19）：不通過。** **第 3 輪修復是 unstaged 的 `git diff`，還沒冷讀。**
+
+要修：
+1. 🔴 兩個以上的裸 `{}` 被放行：server `fmt::format(fmt::runtime(cmd), m_port)` 只傳一個參數（`WcpClient.cpp:35,85`），第二個 `{}` 要 arg 1 → `format_error` → 子程序死在 execvp 前 → 卡死。規則改成**恰好一個** `{}`；`testBracesAreConservativelyValidTwoBareBraces` 改成斷言不可用。
+2. 🟠 `testNoRunningClientNotifiesTheNoRunningClientReasonNotViewerUnavailable` 沒有 `installFakeServer()`，會走真的 PATH 找到 `~/.local/bin/slang-server`（CI 也有）而啟動真 server，「沒有 client」的前提靠時序。把 `RtlumeSettings.slangServerPath` 設成保證不存在的路徑（比照 `RtlumeLspNotificationTest`），並在 tearDown 還原。
+3. 🟠 `RtlumeWaveformViewer.kt:103` 與 `RtlumeWaveformViewerTest.kt`（KDoc 與測試字串）被寫進真正的 NUL 位元組，git 判成 binary、`grep` 看不到。改用 `\u0000` 跳脫。
+4. 🟡 `asciiWhitespace`（`RtlumeWaveformViewer.kt:53`）的 VT/FF 是原始位元組，改成 `'\u000B'`、`'\u000C'`。
+- 修完要用 `git diff --stat` 確認這兩個檔案不再顯示 `Bin`，並用 `grep -c $'\x00'` 確認沒有 NUL。
+
+不修（理由）：`resolveAgainstProjectRoot` 只接 `InvalidPathException`，現有測試分辨不出它和 catch-all（唯一觸發路徑就是這個例外）。冷讀確認選型正確。
+
+第 3 輪 reviewer 又跑了 `find / -maxdepth 6`（第四次有 agent 留下全磁碟掃描），它說已結束，實際仍在跑；主對話用 PID 清掉。
+
+第 3 輪修復結果（implementer，閘門綠，`pgrep` 乾淨；工具呼叫約 55 次，超過 30 上限）：
+- 第 1 項：`{}` 出現次數必須恰好 1；兩個 `{}` 的測試翻成不可用。
+- 第 2 項：測試把 `slangServerPath` 設成不存在的路徑、tearDown 還原。**連帶**：這樣會多一則「slang-server not found」通知跟目標通知互搶，等待條件改成等到目標通知本身出現、計數只算目標通知（超出規格字面，是第 2 項的必要後果）。
+- 第 3、4 項：用 python 位元組替換成 `\u0000`、`\u000B`、`\u000C`；三個檔案 NUL/VT/FF 都是 0。
+  - `git diff` 仍顯示這兩個檔案為 binary：index 裡是上一輪含 NUL 的版本。冷讀用 `git diff -a`。
+- 第 4 輪 reviewer：**通過，沒有發現。** 證明「恰好一個 `{}`、沒有其他大括號」的輸入，`fmt::format` 一定接受且一定帶入 port。
+
+**M5c 收尾（2026-09-19）：已 commit。M5（a、b、c）全部完成。** 閘門綠（354 測試、0 失敗）。
+
+mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前幾輪只證明到編譯失敗的行為驗證——
+加回引號處理（H1）、讀不懂的一層當成沒設（H2）都紅。另外：拿掉 `isAvailable` 的大括號檢查、放行兩個 `{}`、
+不管可用與否都送、「沒有 client」用錯通知、設定層順序顛倒、修剪 Unicode 空白，全部紅。
+- **存活 1 條（真缺口，已補）**：H3「opener 忽略 `unreadableConfigFile`」——resolver 測試只證明會回報，沒有測試證明 opener 會因此不送。
+  主對話補 `testUnreadableLocalLayerNeverSendsEvenWhenAnEarlierLayerResolves`（workspace 層可用、local 層結尾逗號 → 不送、走退回）。
+  驗證：正確程式碼上通過，H3 下紅。第 4 輪 reviewer 冷讀通過（`homeDir = null` 已隔離真實的 `~/.slang/server.json`）。
 
 ### M6 — 設計階層
 

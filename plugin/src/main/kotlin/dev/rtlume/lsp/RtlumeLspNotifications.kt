@@ -7,6 +7,7 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
+import com.intellij.platform.lsp.api.LspClientManager
 import dev.rtlume.settings.RtlumeSettingsConfigurable
 
 /**
@@ -38,6 +39,8 @@ object RtlumeLspNotifications {
     private const val REASON_PERSONAL_DEFINES_WRITE_FAILED = "personal-defines-write-failed"
     private const val REASON_FORMAT_EXECUTABLE_NOT_FOUND = "format-executable-not-found"
     private const val REASON_LINT_EXECUTABLE_NOT_FOUND = "lint-executable-not-found"
+    private const val REASON_WAVEFORM_VIEWER_UNAVAILABLE = "waveform-viewer-unavailable"
+    private const val REASON_NO_RUNNING_CLIENT_FOR_WAVEFORM = "no-running-client-for-waveform"
 
     fun notifyServerNotFound(project: Project, configuredPath: String) {
         if (project.isDisposed) return
@@ -137,6 +140,98 @@ object RtlumeLspNotifications {
                 "Lint warnings won't be available until it's fixed."
         }
         notify(project, content)
+    }
+
+    /**
+     * PLAN.md §4 M5c spec 3: sending `slang.openWaveform` when the viewer
+     * from the effective `wcpCommand` can't be resolved hangs slang-server
+     * (M5 開工前偵察), so [dev.rtlume.run.waveform.RtlumeWaveformOpener] falls
+     * back to an external/default program instead and, once, explains why.
+     * Dedup mirrors [notifyFormatExecutableNotFound]: reset by
+     * [dev.rtlume.settings.RtlumeSettingsConfigurable.apply], which already
+     * resets every reason for the project on every application-settings
+     * Apply (covers the case where the fix is setting
+     * `externalWaveformViewerPath`).
+     *
+     * @param unreadableConfigFile PLAN.md §4 M5c 第 1 輪冷讀 item 2: when the
+     *   viewer is unavailable because a config layer exists but didn't parse
+     *   (see [dev.rtlume.run.waveform.RtlumeWcpCommandResolver.Resolution]),
+     *   which layer that was - `null` for the ordinary "resolved viewer just
+     *   isn't runnable" case.
+     */
+    fun notifyWaveformViewerUnavailable(project: Project, unreadableConfigFile: String? = null) {
+        if (project.isDisposed) return
+        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_WAVEFORM_VIEWER_UNAVAILABLE)) return
+
+        val content = if (unreadableConfigFile != null) {
+            "RTLume couldn't read \"$unreadableConfigFile\", so it doesn't know the effective wcpCommand and won't " +
+                "guess. Opening the waveform file with an external viewer or the system default program instead."
+        } else {
+            "RTLume couldn't start a WCP waveform viewer (e.g. Surfer). Opening the waveform file with " +
+                "an external viewer or the system default program instead."
+        }
+        notify(project, content)
+    }
+
+    /**
+     * PLAN.md §4 M5c 第 1 輪冷讀 item 5: separate from
+     * [notifyWaveformViewerUnavailable] - "no running LSP client to ask" and
+     * "the viewer itself can't start" are different problems with different
+     * fixes, and sharing one message misrepresented the first as the second.
+     * Dedup mirrors [notifyWaveformViewerUnavailable].
+     */
+    fun notifyNoRunningLspClientForWaveform(project: Project) {
+        if (project.isDisposed) return
+        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_NO_RUNNING_CLIENT_FOR_WAVEFORM)) return
+
+        notify(
+            project,
+            "RTLume has no running slang-server connection for this project, so it can't ask it to open the " +
+                "waveform viewer. Opening the waveform file with an external viewer or the system default program " +
+                "instead.",
+        )
+    }
+
+    /**
+     * PLAN.md §4 M5c 第 1 輪冷讀 item 6: `slang.openWaveform` timing out used
+     * to only write to the IDE log
+     * ([com.intellij.platform.lsp.api.LspClient.sendRequestSync]'s own
+     * internal `logInfo`, never surfaced to the user). A stuck slang-server
+     * also stops answering every *other* request (M5 開工前偵察: single
+     * worker thread), so this offers a restart - not an automatic one, since
+     * restarting is disruptive and the user may be mid-edit.
+     */
+    fun notifySlangServerMaybeStuck(project: Project) {
+        if (project.isDisposed) return
+
+        NotificationGroupManager.getInstance()
+            .getNotificationGroup(GROUP_ID)
+            .createNotification(
+                "slang-server didn't respond to a waveform-viewer request in time; it may be stuck.",
+                NotificationType.WARNING,
+            )
+            .addAction(
+                object : NotificationAction("Restart slang-server") {
+                    override fun actionPerformed(e: AnActionEvent, notification: Notification) {
+                        restartSlangServerIfNotDisposed(project)
+                    }
+                },
+            )
+            .notify(project)
+    }
+
+    /**
+     * PLAN.md §4 M5c 第 2 輪冷讀 item 4: the notification created by
+     * [notifySlangServerMaybeStuck] can linger in the IDE long after the
+     * project that created it closes, and this action's `project` is
+     * captured once at notify-time (there's no per-click event to read a
+     * fresh one from) - so the click itself, not just the notify call, needs
+     * its own [Project.isDisposed] guard. Split out (like [timedOut]) so the
+     * guard is testable without a real click event.
+     */
+    internal fun restartSlangServerIfNotDisposed(project: Project) {
+        if (project.isDisposed) return
+        LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(RtlumeLspIntegrationProvider::class.java)
     }
 
     private fun notify(project: Project, content: String) {

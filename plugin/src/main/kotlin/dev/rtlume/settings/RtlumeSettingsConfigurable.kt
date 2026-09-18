@@ -57,6 +57,17 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoS
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
+        row("External waveform viewer path:") {
+            textFieldWithBrowseButton("Select External Waveform Viewer Executable")
+                .bindText(settings::externalWaveformViewerPath)
+                .comment(
+                    "Used to open <code>.vcd</code>/<code>.fst</code> files when slang-server's " +
+                        "waveform viewer (Surfer, via WCP) isn't available. Leave empty to open with " +
+                        "the system's default program instead.",
+                )
+                .align(AlignX.FILL)
+                .resizableColumn()
+        }
     }
 
     /**

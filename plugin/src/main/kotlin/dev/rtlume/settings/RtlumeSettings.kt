@@ -30,6 +30,16 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
 
         /** Empty means "resolve from PATH" (PLAN.md §4 M5b spec 1; see [dev.rtlume.run.iverilog.RtlumeVvpPathResolver]). */
         var vvpPath: String = ""
+
+        /**
+         * Empty means "no external waveform viewer configured" (PLAN.md §4
+         * M5c spec 3): the fallback path opens the waveform file with the
+         * system's default program instead. Unlike the other paths above,
+         * this one is never resolved from PATH - it's the fallback used
+         * precisely when a viewer can't be found any other way (see
+         * [dev.rtlume.run.waveform.RtlumeWaveformOpener]).
+         */
+        var externalWaveformViewerPath: String = ""
     }
 
     private var state = State()
@@ -68,6 +78,12 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         get() = state.vvpPath
         set(value) {
             state.vvpPath = value
+        }
+
+    var externalWaveformViewerPath: String
+        get() = state.externalWaveformViewerPath
+        set(value) {
+            state.externalWaveformViewerPath = value
         }
 
     companion object {
