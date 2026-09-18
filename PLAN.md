@@ -996,6 +996,22 @@ mutation（主對話執行，拋棄式 worktree，9 條全紅）：只解析 std
 > 2026-09-19：M5 開工前偵察已派出（2 個 surveyor：平台 Run Configuration／console filter、slang-server 波形指令／`.f` 方言／iverilog 行為）。
 > 本機工具：iverilog 13.0（Homebrew）有；**verilator、Surfer、GTKWave 都沒有**。session 中斷時偵察要重派。
 
+**開工前偵察（2026-09-19）— 平台 Run Configuration（surveyor 1 已回報）**
+
+- ⚠️ **相依規則要改**：`configurationType`、`programRunner`、`consoleFilterProvider`、`runConfigurationProducer` 四個 EP 都在
+  `LangExtensionPoints.xml:254,257,271,277`，屬於 `com.intellij.modules.lang`（`PlatformLangPlugin.xml:7`）。平台自己的 `plugins/sh` 也是 `<depends>com.intellij.modules.lang</depends>`（`plugins/sh/plugin/resources/META-INF/plugin.xml:17`）。
+  - **決定（2026-09-19）**：允許相依 `com.intellij.modules.lang`。§2 要防的是 Java 外掛 API；`lang` 是平台語言層，PyCharm 與從 intellij-community 建置的獨立 IDE（M7）都有。
+  - M5 第一步：先加這條相依，跑 `verifyPlugin`（IDEA 2026.2.3 + PyCharm 2026.2.2）確認通過，才寫功能。
+- 基底類別（`platform/execution`）：`LocatableConfigurationBase<T>` + 自訂 `RunConfigurationOptions`（`BaseState` 委任屬性，`RunConfigurationBase.java:55-60,229,238,261`；`ConfigurationFactory.getOptionsClass()` `:142`）；`SimpleConfigurationType`；`CommandLineState`（`filters()` `:57`、console builder `:71-97`）。
+  - 參考：`plugins/sh` 的 `ShConfigurationType`／`ShRunConfiguration`／`ShRunConfigurationProfileState`（單一 `KillableProcessHandler`，`:88-95`；但持久化是舊式手寫 `readExternal`）。
+- **兩段式（iverilog → vvp）平台沒有範例**：要自己寫一個 `RunProfileState`，依序啟動兩個程序、接同一個 `ConsoleView`，stop 要殺目前那一個。不建議用 Before Run Task（輸出不在同一個 console）。這是 M5 最不確定的工作量。
+- 右鍵建立：`LazyRunConfigurationProducer`，參考 `plugins/sh/backend/.../ShRunConfigurationProducer.java`。
+- console filter：**用 state 自己的 `filters(...)`，不要註冊全域 `ConsoleFilterProvider`**（`ConsoleFilterProvider.java:28-31` 會套到所有 console）。
+  - `RegexpFilter` 的 `$FILE_PATH$` 只認絕對路徑（`RegexpFilter.java:31`），iverilog 輸出是相對路徑 → 自己寫 `Filter`，相對路徑先接 working directory 再建 `LazyFileHyperlinkInfo`（它不解析相對路徑，`LazyFileHyperlinkInfo.kt:22-29`）。
+- 開 GTKWave：`GeneralCommandLine` + `OSProcessHandler`，不要等它結束（`ExecUtil` 是阻塞式）。對 `.vcd`/`.fst` 的右鍵動作不需要 `FileType`；雙擊直接開才需要（未查）。
+- 可重用：`RtlumeExecutablePathResolver`、`RtlumeSettings` 路徑欄位樣板、`RtlumeLspNotifications` 的 not-found 通知。`RtlumeStdinProcessRunner` **不能**用（一次拿完整輸出，run config 要串流）。
+- 測試：端到端參考 `ExecutionManagerRerunSingletonTest.java:49-97`（`ExecutionEnvironmentBuilder`），真程序照 `RtlumeHeavyLspTestCase` 的 `waitWithEventsDispatching` 與子程序洩漏檢查（`:113-117`）。
+
 - 自己的 `.f` 解析器（只給模擬用；iverilog 與 slang 的 `.f` 方言不同，要分開處理）。
 - Run Configuration：Icarus Verilog（`iverilog` + `vvp`）、Verilator（`--binary`）。
 - Console filter：把 `file.sv:12:` 轉成可點擊連結。
