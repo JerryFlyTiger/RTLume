@@ -1,13 +1,14 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5、M6 完成（2026-09-19），但 **M6 的 CI 是紅的**（見下方第一節，最高優先）。**下一步 M7 獨立 RTLume IDE**：範圍很大（從 intellij-community 原始碼建置），開工前要先拆解並跟使用者確認。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 要先過第三方建置閘門（使用者確認）。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
 
-## 🔴 M6 CI 紅燈（2026-09-20，最高優先）
+## ✅ M6 CI 紅燈（2026-09-20 已解決）
 
-M6 的 push（`443e912`）本機全綠、GitHub Actions 失敗。**main 目前是紅的。**
+M6 的 push（`443e912`）本機全綠、GitHub Actions 失敗。修復（`49ece24`）於 2026-09-20 推上去，
+CI run `35513666655` **綠燈**，main 恢復綠。以下是當時的完整紀錄，保留備查。
 
 - CI run `35475251022`，Gate job：378 條測試、**4 條失敗**，全部在
   `plugin/src/test/kotlin/dev/rtlume/hierarchy/RtlumeHierarchyFakeServerTest.kt`。
@@ -1610,10 +1611,89 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
 
 ### M7 — 獨立 RTLume IDE
 
-- 依 M0 探路結果決定是否可行。
-- `product/`：`ProductProperties`、品牌資源（圖示、啟動畫面、關於頁）、內建外掛清單（RTLume、Git、Terminal；移除 Java/Kotlin/Maven/Gradle 等）。
-- 隨安裝包附上各平台 slang-server 與 verible。
-- 產出 macOS `.dmg`，之後 Linux、Windows。
+**2026-09-20 開工。兩份偵察地圖（intellij-community 建置路徑、外掛側現況）已完成，以下是拆解。**
+
+#### 偵察結論（每項都有錨點，`~/Developer/intellij-community` 為 clone 根）
+
+- **範本是 PyCharm Community，不是 IDEA Community。** PyCharm 那一組就是現成的「單語言最小 IDE」：
+  `python/build/src/org/jetbrains/intellij/build/pycharm/PyCharmCommunityProperties.kt:25-141`、
+  `python/build/src/PyCharmCommunityInstallersBuildTarget.kt:1-33`、`python/build/BUILD.bazel:8-16`
+  （`java_binary(name = "i_build_target", main_class = "PyCharmCommunityInstallersBuildTarget")`，已親自核對）、
+  `python/ide-common/resources/idea/PyCharmCoreApplicationInfo.xml`、`python/build/plugin-list.txt`。
+  抄這五個檔案的骨架換內容，比拿 `IdeaCommunityProperties.kt` 砍成最小省很多。
+- **內建外掛清單是白名單，不是黑名單。** `ProductModulesLayout.kt:23` 的 `DEFAULT_BUNDLED_PLUGINS`（15 個核心，
+  **不含** Git/Terminal）是基底；Java/Kotlin/Maven/Gradle 是 `BaseIdeaProperties.kt:14-60` 的
+  `IDEA_BUNDLED_PLUGINS` 才加進去的。我們寫 `DEFAULT_BUNDLED_PLUGINS + listOf("intellij.vcs.git", "intellij.terminal", …)`，
+  那些東西**從來沒被加進來，不需要移除**。原 M7 條目寫「移除 Java/Kotlin/Maven/Gradle」是誤解，已更正。
+- **官方 `installers.cmd` 寫死單一產品**（`build/src/OpenSourceCommunityInstallersBuildTarget.kt:43` 直接 new `IdeaCommunityProperties`），
+  不能靠參數換品牌。每個產品都有自己的 build target 檔 + 自己的 Bazel package。
+- **簽章/公證不是必填**，本機建置出得了未簽章、可執行的 `.dmg`：
+  `ProprietaryBuildTools.kt:20,44-58`（`DUMMY_SIGN_TOOL`，未簽只記 log 不失敗）、
+  `BuildOptions.kt:562-566`（development mode 自動跳過 `MAC_SIGN_STEP`/`MAC_NOTARIZE_STEP`）、
+  `OpenSourceCommunityInstallersBuildTarget.kt:31-32`（官方 target 自己也跳過）。
+  **「能跑」已確認，「能分發」沒有**——要給別人用遲早要 Apple 開發者簽章。
+- **外掛怎麼進去是整個 M7 最大的未知。** `PluginLayout.kt:42` 的 `mainModule` 要求是 monorepo 裡真的 JPS 模組，
+  意思是正規路徑得把外掛原始碼搬進去用 Bazel/JPS 重編（RTLume 會失去獨立版本管理與 Gradle 開發迴圈）。
+  唯一的逃生口是 `PluginLayout.kt:328,339` 的 `withCustomAsset(lazySourceSupplier)`（已親自核對存在），
+  理論上能把 Gradle 建好的 plugin zip 內容塞進輸出，**但倉庫裡找不到任何產品這樣用整個外掛的先例**。
+  這條通不通直接決定 M7c 的形狀，所以 M7c 是 spike 不是實作。
+- **外掛側只有一個收斂點要改。** slang-server、verible-format、verible-lint、iverilog、vvp、Surfer 六個執行檔
+  全部走 `plugin/src/main/kotlin/dev/rtlume/exec/RtlumeExecutablePathResolver.kt:27-35`，
+  優先序目前是「設定頁手填路徑 → PATH」，沒有第三層。加 bundled 查找只要改這一個函式。
+  ⚠️ **但正因為共用，要明確排除 iverilog/vvp**：它們是 GPL-2.0，第 7 節寫明「只呼叫外部程式，不隨附」，
+  整層改下去會把授權立場悄悄改掉。
+- **品牌資產幾乎是零**：只有 `plugin/src/main/resources/icons/rtlume.svg`（16×16）和色票 `#3F8CFF`。
+  產品需要的 `mac/product.icns`、`mac/dmg_background.tiff`、`win/product.ico`、`linux/product_128.png`
+  （命名規則在 `ProductProperties.kt:83-101`）、splash、About 圖全都沒有。
+- **clone 不必重抓**：tag `idea/2026.2.3` 與 `gradle.properties:11` 的 `platformVersion = 2026.2.3` 相符。
+  （M0 那句「到 M7 時已過期」在這次核對下不成立。）
+- **在 clone 裡動手要守它自己的 AGENTS.md**（`AGENTS.md:44`）：改過 `*.iml` / `BUILD.bazel` 之後要跑
+  `./build/jpsModelToBazel.cmd` 同步，不能只改 `.iml` 就收工。
+
+#### 已選預設（要改就說）
+
+- **D7：產品原始碼放在 `RTLume/product/`，不 fork intellij-community。** 建置時由 `dev/build-ide.sh`
+  把 `product/` 複製（或 symlink）進 clone 的 `rtlume-ide/` package 再 `bazel run //rtlume-ide/build:i_build_target`。
+  理由：clone 保持可拋棄、可重抓；平台升版時我們沒有 rebase 負擔；產品設定跟著 RTLume 的 git 歷史走。
+  symlink 是否被 Bazel 接受在 M7b 驗證，不行就退回複製。
+- **D8：M7c 先試 `withCustomAsset`（保住 Gradle 開發迴圈），失敗才把外掛原始碼搬進 monorepo 當模組。**
+  spike 上限 60 次工具呼叫，不通就記錄證據換路線，不要在這裡耗。
+- **D9：只出未簽章的 `.dmg`。** 簽章/公證另開議題，不在 M7 範圍。
+
+#### 子里程碑
+
+- **M7a — 建置工具鏈驗證（要先過第三方建置閘門）**
+  - 不改任何東西，先讓現成的 `bazel run //python/build:i_build_target` 在本機跑完一次。
+  - 出口：產出未簽章安裝包；把「首次下載量、磁碟峰值、wall-clock」寫進本檔（目前**沒有任何文件化數字**，
+    README 只有「至少 8 GB RAM」`README.md:97-99`）。
+  - 已知會下載：bazelisk（`.bazeliskversion` 鎖 `9.1.0-jb_*`）、6 份 JBR 25 tarball（`build/jbr-toolchains.bzl:3-74`）、
+    Bazel 依賴圖裡的 Maven/npm。
+  - ⚠️ 這一步會以使用者的完整權限執行第三方建置腳本並下載 toolchain，**要使用者確認才能跑**。
+- **M7b — 最小自有品牌產品（先不含 RTLume 外掛）**
+  - `product/` 放 `RTLumeApplicationInfo.xml`、`RTLumeProperties.kt`、`RTLumeInstallersBuildTarget.kt`、`BUILD.bazel`。
+  - `bundledPluginModules = DEFAULT_BUNDLED_PLUGINS + [git, terminal, json, yaml, properties, toml, textmate, editorconfig]`。
+  - 出口：開得起來、能開資料夾、有 Terminal 與 Git、About 頁顯示 RTLume、**沒有任何 Java/Kotlin/Maven/Gradle 外掛**。
+- **M7c — 把 RTLume 外掛裝進去（spike，見 D8）**
+  - 出口：沙箱外的正式產物裡，開 `.sv` 檔會上色、LSP 起得來、階層工具視窗在。
+- **M7d — 隨附 slang-server 與 verible**
+  - `RtlumeExecutablePathResolver` 加第三層「IDE 安裝目錄下的 bundled」，**排除 iverilog/vvp**（授權）。
+  - 打包步驟重用 `dev/fetch-slang-server.sh` / `dev/fetch-verible.sh` 的下載+sha256+解壓邏輯。
+  - 出口：全新機器上裝好 `.dmg`、PATH 上沒有 slang-server，診斷照樣出得來（要有測試守住優先序三態）。
+- **M7e — 品牌資產**：從 `#3F8CFF` 那個圖形延伸出 icns/ico/png/splash/dmg 背景/About 圖。
+- **M7f — 出貨與閘門**：未簽章 `.dmg` + 冒煙測試（開 IDE、開資料夾、`.sv` 上色、LSP 診斷、格式化）。
+  CI 是否要建 IDE 另外決定——現有 `gate.yml` 完全沒有 Bazel 這塊，只有「fetch 二進位檔」和「先清磁碟」兩段經驗可重用。
+- **M7g — Linux，Windows 再議**：兩支 fetch 腳本目前只認 `linux-x64`/`macos-arm64`，
+  上游有沒有 Windows 資產**還沒查**。`PtyCommandLine`（`RtlumeIverilogRunProfileState.kt:87,95`）在 Windows 上沒實測過。
+
+#### 待查與風險
+
+- 🔴 `withCustomAsset` 能不能塞整個外部外掛——M7c spike 的全部重點。
+- 🟡 Bazel 產出的最終 JBR 含不含 JCEF。README 要求開發用 JBR 25 **不含** JCEF（`README.md:89-94`），
+  但 `DEFAULT_BUNDLED_PLUGINS` 裡有 `intellij.jcef.plugin`，兩者可能是不同東西。
+  **這會決定「之後的候選」裡的「內嵌 Surfer（JCEF 載入 wasm 版）」可不可行**——這兩句話從來沒被對照過。
+- 🟡 首次建置的下載量與磁碟需求完全沒有數字（M7a 量）。本機目前可用 79 GB。
+- 🟡 `.bazeliskversion` 與 `.bazelversion` 鎖定的版本要一致，改動有踩雷風險。
+- 🟡 建置產物的確切輸出目錄（`context.paths.artifactDir`）沒展開，M7a 跑完就知道。
 
 ### M8 — 淺層 PSI（有證據才做）
 
