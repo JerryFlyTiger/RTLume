@@ -95,4 +95,5 @@ jobs:
           path: |
             plugin/build/reports/
             plugin/build/test-results/
+            .intellijPlatform/sandbox/plugin/*/log-test/idea.log
           if-no-files-found: ignore

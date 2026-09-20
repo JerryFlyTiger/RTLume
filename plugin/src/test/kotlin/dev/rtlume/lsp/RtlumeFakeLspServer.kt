@@ -126,6 +126,20 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
      */
     var executeCommandResponses: Map<String, Any?> = emptyMap()
 
+    /**
+     * Per-command artificial delay (milliseconds), applied on lsp4j's own
+     * dispatch thread just before [executeCommand] completes its response
+     * future - a deterministic lever for races between "the response has
+     * been observed" and other work triggered off the back of it (e.g.
+     * [dev.rtlume.hierarchy.RtlumeHierarchyRefreshListener.TOPIC], published
+     * only after [dev.rtlume.project.RtlumeCompilationSourceSync.sendCommand]'s
+     * `sendRequestSync` returns). Not applied on the EDT - this runs on the
+     * fake server's own single-threaded launcher - so a plain [Thread.sleep]
+     * here is safe, unlike in test/EDT code. A command with no entry
+     * (default) completes immediately, as before.
+     */
+    var executeCommandDelaysMillis: Map<String, Long> = emptyMap()
+
     /** uri -> diagnostics to push right after didOpen for that uri. */
     var diagnosticsByUri: Map<String, List<org.eclipse.lsp4j.Diagnostic>> = emptyMap()
 
@@ -227,6 +241,7 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
     override fun executeCommand(params: ExecuteCommandParams): CompletableFuture<Any> {
         executeCommandRequests.add(params)
         eventLog.add("executeCommand:${params.command}")
+        executeCommandDelaysMillis[params.command]?.takeIf { it > 0 }?.let { Thread.sleep(it) }
         return CompletableFuture.completedFuture(executeCommandResponses[params.command])
     }
 }

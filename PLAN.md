@@ -70,6 +70,71 @@ selectionPath == null → :144 / :184-185 / :191-192 的無聲 `?: return`。
 - `.github/workflows/gate.yml` 的 artifact 要加
   `.intellijPlatform/sandbox/plugin/*/log-test/idea.log`——那裡才有被 `runCatching` 吞掉的 warn。
 
+### Mutation 驗證（主對話執行，2026-09-20，拋棄式 worktree）
+
+| Mutation | 結果 | 意義 |
+|---|---|---|
+| 只拿掉 `openTopFileAndWaitForClient` 裡等 topic publish 的那段 | **存活**（9 條全過） | 這一半沒有任何測試守著 |
+| 兩半都還原、保留 `testSetActiveInstanceSendsHierPath` 的 150ms 延遲 | 抓到，訊息與 CI 一字不差 | 那條永久迴歸測試有牙齒 |
+
+- 修法的兩半擋不同視窗：等待 + drain 讓重建在 panel 存在之前就發生完；重讀
+  `panel.currentTree()` + `assertSame` 擋「選取之前才重建」並讓「選取之後重建」大聲失敗。
+- **等待那一半目前無測試覆蓋，且是刻意保留的冗餘。** 我試著補一條針對它的測試
+  （建構後 dispatch，斷言 tree identity 不變），但它在 mutation 下**不會紅**——是假綠，
+  已移除。原因推測是 publish 若落在 panel 建構之前，panel 根本收不到（message bus 不回溯），
+  測試於是無事可測。要補這條覆蓋，得先能穩定控制「publish 落在建構之後」，不是加個斷言就好。
+
+### 冷讀與 commit 狀態（2026-09-20 接手點）
+
+- race 修復（fake server 延遲旋鈕、等 topic publish、重讀 `currentTree()`、
+  `assertSame` 四處、gate.yml 的 idea.log artifact）**已冷讀通過，判定可 commit**。
+- reviewer 補上的解釋：重讀 `currentTree()` 是**時序無關**的——`buildTree` 同步換欄位，
+  而選取到斷言之間 EDT 沒有讓出點。所以「等 publish」那一半是刻意的冗餘，而我那條
+  想守它的測試是真的無事可測，不是寫壞。
+- 我後來加的 `testExecuteCommandDelayKnobActuallyDelays`（釘住延遲旋鈕本身）也已冷讀，
+  兩個發現我都採納：上界改成用同一次量到的 `delayed` 自我校準，KDoc 原本寫「只有下界」
+  是錯的（程式碼有兩個界），已改。
+- **這最後一次修改（自我校準 + KDoc）已冷讀（第 10 輪，2026-09-20），判定通過。**
+  reviewer 驗算了自我校準的耐受性：把 `delayed` 拆成 `sleep(150) + overhead`，`undelayed`
+  約等於同一份 `overhead`（兩次呼叫路徑幾乎相同，只差有沒有 sleep），代入
+  `undelayed < delayed / 2` 化簡成 `overhead < 150`——機器普遍變慢不改變結論，確實比寫死
+  wall-clock 常數耐操。整數除法與 `nanoTime` 截斷都不會讓 `delayed >= 150` 在邊界偽紅：
+  `Thread.sleep` 幾乎不提前醒，截斷只會把量到的毫秒往下修。
+
+#### 第 10 輪決定不修的發現（連同理由，2026-09-20）
+
+1. **「`measureCommandMillis` 讓 `Thread.sleep` 跑在 EDT 上、違反專案規範」——機制屬實，
+   定性過頭。** 機制我自己查證過：測試樹裡沒有任何一層覆寫 `runInDispatchThread()`
+   （`rg` 全樹零命中），platform 預設回傳 true，所以整個測試方法確實在 EDT 上跑。
+   但規範原文（本文件第 349 行）是「等待時用 `PlatformTestUtil.waitWithEventsDispatching`，
+   不可在 EDT 上 sleep」——針對的是**拿 sleep 代替等待非同步工作**。這條新測試的 sleep 是
+   **受測對象本身**，那 150ms 內沒有任何事件要派發、也沒有東西在等，阻塞 EDT 無害。
+   反證：同一個基底類別（`RtlumeFakeServerLspTestCase`）的
+   `RtlumeProjectSettingsFakeServerTest`（500/700/500ms）與
+   `RtlumeWaveformOpenerFakeServerTest`（500ms 三處）早就在 EDT 上 sleep。
+   這不是新測試的偏離，是這個 repo 既有的普遍作法。
+   **這個發現真正站得住的那一半另計，見「M6 後續」第 3 項。**
+2. **KDoc「neither assertion depends on how fast the machine is」略微過頭。** 對「整台機器
+   等比例變慢」成立；對「單次量測撞上 GC 停頓」不成立——`undelayed` 是這個測試對
+   `executeCommand` 的第一次呼叫、沒有 warm-up，而 `delayed` 的地板是真實時間 sleep，
+   兩者不對稱，停頓只會算在 `undelayed` 頭上。信心中、嚴重度低。不修：偽紅機率低，
+   重跑會過，且措辭之爭可以無限打磨。
+3. **覆蓋率缺口：delay map 只設一筆 entry。** 所以「忽略 `params.command`、永遠取
+   `.values.first()`」這類索引 bug 會退化成「對所有指令一律延遲」，剛好被斷言 2 攔下；
+   但「多筆 entry、各自不同延遲」的索引錯誤這條測試測不出來。信心低、嚴重度低。
+   不修：不是這批 diff 引入的。
+4. **上面「Mutation 驗證」表裡那條「一律延遲 150ms → 上界紅（took 153ms）」，看不出是對
+   舊版（寫死常數）或現在這版（自我校準）跑的。** 不重跑：兩版結果一致
+   （`delayed≈153`、`delayed/2≈76`、`undelayed≈153` → `153 < 76` 為假 → 一樣紅）。
+
+第 10 輪另設計了四條 mutation（M1 拿掉 `Thread.sleep` 整段、M2 改成不看 `params.command`
+一律延遲、M3 改成 `Thread.sleep(it / 2)`、M4 負控制組 `Thread.sleep(it * 2)` 兩個斷言都該綠），
+**未執行**。M1/M2 等價於上表已跑過的兩條；M3 的價值在於證明斷言 1 不可被斷言 2 取代
+（`undelayed≈0 < 75/2≈37` 仍為真，只留斷言 2 會放過這條）。
+- Mutation 證據（拋棄式 worktree）：
+  - 拿掉 `Thread.sleep` → 只有新測試紅（`took 0ms`）。
+  - 改成不分指令一律延遲 150ms → 上界紅（`took 153ms`）。兩個斷言各守各的。
+
 ### M6 後續（已知的真問題，這次不修）
 
 1. **`buildTree` 每次 refresh 都漏**（`RtlumeHierarchyPanel.kt:108-132`）：舊的 ScrollPane
@@ -80,6 +145,14 @@ selectionPath == null → :144 / :184-185 / :191-192 的無聲 `?: return`。
 2. **無聲的 `?: return`**（:144-145、:184-185、:191-192）與 `RtlumeHierarchyLspCommands`
    的三個 `runCatching{}.onFailure{warn}`：加 `thisLogger().debug(...)`，配合上面的 idea.log
    artifact，下次再犯不必改程式碼就查得到。
+3. **旋鈕 KDoc 的 EDT 宣稱已經不成立**（`RtlumeFakeLspServer.kt:136-138`）：那段寫
+   「Not applied on the EDT - this runs on the fake server's own single-threaded launcher -
+   so a plain `Thread.sleep` here is safe」。這對「透過 LSP client 打」成立，但
+   `testExecuteCommandDelayKnobActuallyDelays` 的 `measureCommandMillis` 直接呼叫
+   `fakeServer.executeCommand(...)`，繞過 launcher thread，在 EDT 上 sleep。
+   sleep 本身無害（見上一節第 1 項），但**這句註解現在是假的**，會誤導下一個人以為
+   這個旋鈕永遠不碰 EDT。第 10 輪發現，這輪不修：改它會產生新的未冷讀批次。
+   修法是在那段 KDoc 補一句「直接呼叫 `executeCommand` 時不適用」。
 
 ---
 
