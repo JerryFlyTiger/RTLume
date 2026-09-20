@@ -1,7 +1,85 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5、M6 完成（2026-09-19）。**下一步 M7 獨立 RTLume IDE**：範圍很大（從 intellij-community 原始碼建置），開工前要先拆解並跟使用者確認。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。獨立 IDE 實際建置排在 M6 之後。
+> 狀態：M3、M5、M6 完成（2026-09-19），但 **M6 的 CI 是紅的**（見下方第一節，最高優先）。**下一步 M7 獨立 RTLume IDE**：範圍很大（從 intellij-community 原始碼建置），開工前要先拆解並跟使用者確認。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。獨立 IDE 實際建置排在 M6 之後。
 > 基礎：IntelliJ Platform SDK，Kotlin。
+
+---
+
+## 🔴 M6 CI 紅燈（2026-09-20，最高優先）
+
+M6 的 push（`443e912`）本機全綠、GitHub Actions 失敗。**main 目前是紅的。**
+
+- CI run `35475251022`，Gate job：378 條測試、**4 條失敗**，全部在
+  `plugin/src/test/kotlin/dev/rtlume/hierarchy/RtlumeHierarchyFakeServerTest.kt`。
+- 失敗訊息（從 artifact `test-reports` 的 test-results XML 取出，log 本身不含訊息）：
+  - `testEnterNavigatesToShowHierLocationWithCorrectParams`（:171）「fake server never received slang.showHierLocation」
+  - `testSetActiveInstanceSendsHierPath`（:236）「fake server never received slang.setActiveInstance」
+  - `testArrayElementHierPathHasNoDotBeforeBracket`（:302）「fake server never received slang.showHierLocation」
+  - `testGoToDeclarationOpensFileWithSpaceInPath`（:269）「goToDeclaration should have found and opened the file」
+- 本機（macOS）查證：單跑該類 9 條 0 失敗；**完整套件 378 條 0 失敗**。
+  跟 CI 同一個測試集、同一個順序，所以「跨測試污染」在 macOS 上重現不了，範圍是 Linux／headless。
+- 已排除：等待太短（三條都是 15 秒）、樹沒建起來（那會是
+  `waitForNodeNamed` 的另一個訊息，而且同一條測試裡 `slang.getScope` 明明往返成功過）。
+- 嫌疑：`RtlumeHierarchyPanel.navigateToSelected` / `doSetActiveInstance` 的兩個無聲
+  `?: return`（`selectedItemNode()`、`runningClient()` 只認 `LspServerState.Running`），
+  加上送出動作跑在 `executeOnPooledThread`、`RtlumeHierarchyLspCommands` 用
+  `runCatching{}.onFailure{warn}` 吞掉例外——**四條失敗都沒有任何證據說明是哪一條路徑**。
+- CI 機器約比本機慢 3–4 倍（本機套件 1m22s、CI Gradle 4m50s）。
+- 取 CI 證據的方式（這東西本機重現不了）：下載 artifact
+  `gh run download <id> -n test-reports`，XML 在 `test-results/`。
+### 根因（architect 2026-09-20 查明，證據是「4/5 完美切分」）
+
+該類 9 條測試裡，**產品端會回讀 `tree.selectionPath` 的剛好 4 條，全部失敗；不回讀的 5 條全過**。
+一個機制解釋四條失敗：
+
+```
+serverInitialized（RtlumeLspClientDescriptor.kt:169-183）
+   └─ executeOnPooledThread 送 slang.setTopLevel      ← 非同步，測試沒等它
+        └─ 回應到達後 publish 重新整理 topic
+           （RtlumeCompilationSourceSync.kt:79-87）
+             └─ invokeLater { refresh() } → buildTree()
+                （RtlumeHierarchyPanel.kt:108-132）
+                  └─ 造出全新的 Tree，:129 換掉欄位
+
+測試拿到的是舊的 tree#1（waitForTree 在 dispatch 之前就回傳了），
+選取設在 tree#1；產品端 selectedItemNode() 讀的是 this.tree == tree#2，
+selectionPath == null → :144 / :184-185 / :191-192 的無聲 `?: return`。
+```
+
+- 舊的 Tree 不會死：它的 `StructureTreeModel`／`AsyncTreeModel`／`Invoker` 掛在 panel 的
+  Disposable 上（:116-117），所以 `waitForNodeNamed(tree#1)` 照樣找得到節點，選取也設得上去。
+- `testGoToDeclarationOpensFileWithSpaceInPath` **不是特例**：它是四條裡唯一立刻失敗的，
+  因為只有它那條路徑回傳 boolean，其餘三條要等滿 15 秒。`%20` 無辜——那條
+  `contains("%20")` 的前置斷言在 CI 上是過的。
+- 為什麼只有 CI：race 視窗是等待迴圈的 `Thread.sleep(10)` 加上 panel 建構時間。本機
+  loopback 往返 0.5–2ms 永遠贏；CI 4 vCPU 還要跟 Gradle／Kotlin daemon 搶，贏不了。
+- 反證：`testApplyRefreshesPanelViaRefreshTopic` 在 CI 上**通過**，它走的正是
+  publish → refresh → buildTree → 新的 `slang.getScope("")` 這條鏈，所以這套機制在
+  Linux 上確實會動——同時排除了「client 不是 Running」和「pooled/LSP 在 Linux 壞掉」。
+
+### 修法（進行中）
+
+- **不用 instrumentation 先推一次 CI**：這個 race 本機可以用「讓假伺服器延遲回應
+  `slang.setTopLevel`」直接製造出來，不拿 CI 當除錯器。fail-first 重現 → 修 → 同樣的
+  重現要變綠。
+- 測試端修兩處：`openTopFileAndWaitForClient()` 要等**publish**（不是等 request 出現在
+  `executeCommandRequests`——topic 是在回應被觀察到之後才 publish，等 request 會留殘餘視窗），
+  然後 dispatch 一次才建 panel；`waitForNodeNamed`／`selectNodeNamed` 改成每次輪詢重讀
+  `panel.currentTree()`，並在四個動作前加 `assertSame`，讓再犯時 0ms 就以誠實訊息失敗。
+- 延遲注入留成**永久的迴歸測試**（`testSetActiveInstanceSendsHierPath` 帶 100–300ms）。
+- `.github/workflows/gate.yml` 的 artifact 要加
+  `.intellijPlatform/sandbox/plugin/*/log-test/idea.log`——那裡才有被 `runCatching` 吞掉的 warn。
+
+### M6 後續（已知的真問題，這次不修）
+
+1. **`buildTree` 每次 refresh 都漏**（`RtlumeHierarchyPanel.kt:108-132`）：舊的 ScrollPane
+   永遠留在 `cardPanel`（CardLayout 同名會換掉可見元件，所以畫面是對的，但舊元件不移除），
+   而且每次 refresh 都多一個活的 `Invoker` 背景執行緒和 `AsyncTreeModel`，直到工具視窗被
+   dispose。**使用者會遇到的是**：每次設定 Apply、每次 `.slang/**/*.json` 重載，選取和展開
+   狀態全部消失。修法用 `TreeState.createOn`／`applyTo`，或用 `hierPath` 重新選回來。
+2. **無聲的 `?: return`**（:144-145、:184-185、:191-192）與 `RtlumeHierarchyLspCommands`
+   的三個 `runCatching{}.onFailure{warn}`：加 `thisLogger().debug(...)`，配合上面的 idea.log
+   artifact，下次再犯不必改程式碼就查得到。
 
 ---
 
