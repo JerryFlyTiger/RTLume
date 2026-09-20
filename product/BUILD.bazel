@@ -1,0 +1,32 @@
+# Skeleton copied from python/build/BUILD.bazel:1-17 (M7b).
+#
+# TODO(M7b): this file cannot be used as-is. It is meant to live at rtlume-ide/BUILD.bazel inside
+# an intellij-community clone -- product/ is copied to <clone>/rtlume-ide, flat, which is what makes
+# the target //rtlume-ide:i_build_target and the rtlume-ide/resources paths in RTLumeProperties.kt
+# line up (see decision D7 in PLAN.md and product/README.md), where the
+# `@community//` and `@jps_dynamic_deps_community//` repository names below actually resolve. The
+# `### auto-generated section` that a real BUILD.bazel would have below this hand-written part (Kotlin
+# library targets, etc.) is produced by running `./build/jpsModelToBazel.cmd` from inside the clone --
+# per this task's instructions, that section is intentionally NOT copied here; it does not exist until
+# that script is run (M7b follow-up).
+load("@community//build:tests-options.bzl", "jps_test")
+load("@jps_dynamic_deps_community//:targets.bzl", "ALL_COMMUNITY_TARGETS", "BAZEL_TARGETS_JSON_COMMUNITY")
+load("@rules_java//java:defs.bzl", "java_binary")
+load("@rules_jvm//:jvm.bzl", "jvm_library")
+load("//build:intellij_dev.bzl", "INTELLIJ_ADD_OPENS")
+
+# Can't name the target 'installers' since it triggers elevation in Windows
+java_binary(
+    name = "i_build_target",
+    add_opens = INTELLIJ_ADD_OPENS,
+    data = ALL_COMMUNITY_TARGETS + [BAZEL_TARGETS_JSON_COMMUNITY],
+    jvm_flags = [
+        "-Dintellij.build.bazel.targets.json.file=$(rlocationpath %s)" % BAZEL_TARGETS_JSON_COMMUNITY,
+    ],
+    main_class = "RTLumeInstallersBuildTarget",
+    runtime_deps = [":build"],
+)
+
+# TODO(M7b): `runtime_deps = [":build"]` above assumes a `build` target defined by the auto-generated
+# section, same as python/build/BUILD.bazel does. Since that section doesn't exist yet, this target
+# will not build until jpsModelToBazel.cmd is run against this package inside the clone.

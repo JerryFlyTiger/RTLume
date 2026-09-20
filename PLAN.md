@@ -1653,7 +1653,7 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
 #### 已選預設（要改就說）
 
 - **D7：產品原始碼放在 `RTLume/product/`，不 fork intellij-community。** 建置時由 `dev/build-ide.sh`
-  把 `product/` 複製（或 symlink）進 clone 的 `rtlume-ide/` package 再 `bazel run //rtlume-ide/build:i_build_target`。
+  把 `product/` 複製（或 symlink）成 clone 裡的 `rtlume-ide/` package 再 `bazel run //rtlume-ide:i_build_target`。
   理由：clone 保持可拋棄、可重抓；平台升版時我們沒有 rebase 負擔；產品設定跟著 RTLume 的 git 歷史走。
   symlink 是否被 Bazel 接受在 M7b 驗證，不行就退回複製。
 - **D8：M7c 先試 `withCustomAsset`（保住 Gradle 開發迴圈），失敗才把外掛原始碼搬進 monorepo 當模組。**
@@ -1669,6 +1669,51 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
   - 已知會下載：bazelisk（`.bazeliskversion` 鎖 `9.1.0-jb_*`）、6 份 JBR 25 tarball（`build/jbr-toolchains.bzl:3-74`）、
     Bazel 依賴圖裡的 Maven/npm。
   - ⚠️ 這一步會以使用者的完整權限執行第三方建置腳本並下載 toolchain，**要使用者確認才能跑**。
+#### M7b 進度與審查紀錄（2026-09-20）
+
+骨架已寫在 `product/`（5 個檔案）：`resources/idea/RTLumeApplicationInfo.xml`、`src/RTLumeProperties.kt`、
+`src/RTLumeInstallersBuildTarget.kt`、`BUILD.bazel`、`README.md`。**尚未 commit，也尚未建置過。**
+
+**第 1 輪冷讀（6 項發現，5 項採納）**
+
+1. 🔴 `getProductContentDescriptor()` 漏了 `deprecatedInclude("intellij.platform.resources", "META-INF/PlatformLangPlugin.xml")`。
+   倉庫裡四個產品全部最終都有這行（`MPSProperties.kt:190` 證明不必透過 fragment）。
+   `FolderProjectOpenProcessor` 全倉庫只註冊在 `PlatformLangPlugin.xml:64`，而「開資料夾」是 M7b 的出口條件。
+   **而且不會有建置錯誤**：`generator.kt:28-37` 偵測不到這個 include 時會自己補 `<id>com.intellij</id>`，
+   所以建置全綠、壞的是跑起來之後。已補。
+2. `getSystemSelector` 寫死 `"RTLume2026.2"`，跟同批宣告的 `version major="0" minor="1"` 矛盾。
+   這個值決定設定與快取目錄名，寫死等於所有版本共用一個目錄。改成從 `appInfo` 算（會得到 `RTLume0.1`，
+   與三個既有產品的寫法逐字一致）。
+3. `README.md` 與 D7 對「package 叫什麼、巢狀幾層」講法不一致。三邊統一成 flat：`product/` 複製成
+   `<clone>/rtlume-ide/`，目標 `//rtlume-ide:i_build_target`，程式碼裡路徑 `rtlume-ide/resources`、`rtlume-ide/images`。
+4. 著作權標頭三個檔案不一致，統一成 2000-2026。
+5. `bundledPluginModules` 改用 `+=`（見第 2 輪發現 1）。Windows 的 `getRootDirectoryName` 覆寫移除。
+6. 另外自己抓到：`<company url>` 原本填 `https://rtlume.dev`，是實作者憑空編的網域。改成 `example.invalid`
+   的 placeholder——PLAN 只記載 `rtlume.com` 未註冊、商標未查，不該在程式碼裡先斬後奏。
+
+**第 2 輪冷讀（只看第 1 輪之後產生的七處，4 項採納）**
+
+1. 🔴 `+=` **缺 `import kotlinx.collections.immutable.plus` 會編不過**。`PersistentList` 沒有 member `plus`，
+   只有同 package 的頂層 extension，而 Kotlin 的 extension 解析是 lexical 的。
+   `BaseIdeaProperties.kt:6` 對同樣的操作明確 import 了它。已補。
+   （舊的 `= DEFAULT_BUNDLED_PLUGINS + listOf(...)` 寫法有同樣的缺陷，不是這輪引入的。）
+2. `BUILD.bazel` 檔頭註解還留著舊的巢狀假設 `rtlume-ide/product/BUILD.bazel`，跟第 1 輪統一後的 flat 佈局矛盾。已改。
+3. `README.md` 的 `cp -r` / `ln -s` **不是冪等的**：目的地已存在時會變成放進去而不是取代，
+   第二次執行就成了 `rtlume-ide/product/`，而程式碼裡的路徑是 `rtlume-ide/`。已加 `rm -rf` 前置步驟。
+4. Windows customizer 的新註解宣稱「PyCharm 和 IDEA 也都沒設」——**不實**。兩者都設了
+   `fileAssociations`、`installDirNameHandler`、`uninstallFeedbackUrl`（`PyCharmCommunityProperties.kt:101-111`、
+   `IdeaCommunityProperties.kt:229-242`）。只有 `getRootDirectoryName` 是兩者都沒覆寫。註解已更正。
+
+**兩輪都確認沒問題的**：拿掉 deprecated 的 `icnsPath`/`dmgImagePath` 改靠 `imagesDirectoryPath` 慣例
+（`ProductImageFiles.kt` 的常數逐字相符，且圖檔不存在時建置會直接失敗而非靜默略過）；
+8 個 bundled 模組名全部存在且不夾帶 Java/Kotlin/Maven/Gradle；`rdCommon()` 不是抄多的；
+`deprecatedInclude` 放在兩個 `moduleSet()` 之後不影響結果（builder 只累積，不看順序）。
+
+**這批的驗證處境要寫明**：`product/` 底下的東西在這台機器上**編不動也跑不動**，
+要接進 intellij-community 的模組圖才編得起來。所以兩輪冷讀都是靜態交叉比對，
+沒有任何自動化測試守著這批。兩輪各自設計的 mutation 清單**全部要等 M7a 工具鏈到位才能執行**，
+真正的驗收點是 M7f 規劃中的冒煙測試，而那個還不存在。
+
 - **M7b — 最小自有品牌產品（先不含 RTLume 外掛）**
   - `product/` 放 `RTLumeApplicationInfo.xml`、`RTLumeProperties.kt`、`RTLumeInstallersBuildTarget.kt`、`BUILD.bazel`。
   - `bundledPluginModules = DEFAULT_BUNDLED_PLUGINS + [git, terminal, json, yaml, properties, toml, textmate, editorconfig]`。
