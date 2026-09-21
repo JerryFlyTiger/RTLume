@@ -13,9 +13,13 @@ import dev.rtlume.lsp.RtlumeLspIntegrationProvider
 import dev.rtlume.lsp.RtlumeLspNotificationState
 
 /**
- * Settings -> Languages & Frameworks -> RTLume (PLAN.md §4 M2 spec 1). Only
- * field for now is the slang-server executable path; empty means "resolve
- * from PATH" (see [dev.rtlume.lsp.RtlumeServerPathResolver]).
+ * Settings -> Languages & Frameworks -> RTLume (PLAN.md §4 M2 spec 1). For
+ * slang-server, verible-verilog-format, and verible-verilog-lint, empty
+ * means "use the copy bundled with this plugin, otherwise PATH" (PLAN.md §4
+ * D10; see [dev.rtlume.lsp.RtlumeServerPathResolver]). iverilog/vvp are
+ * never bundled, so empty means "resolve from PATH" for those. The external
+ * waveform viewer field is different again: empty means "open with the
+ * system's default program" (see its own comment below).
  */
 class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoScroll {
 
@@ -25,21 +29,21 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoS
         row("slang-server path:") {
             textFieldWithBrowseButton("Select slang-server Executable")
                 .bindText(settings::slangServerPath)
-                .comment("Leave empty to resolve <code>slang-server</code> from PATH.")
+                .comment("Leave empty to use the copy bundled with this plugin, otherwise PATH.")
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
         row("verible-verilog-format path:") {
             textFieldWithBrowseButton("Select verible-verilog-format Executable")
                 .bindText(settings::veribleFormatPath)
-                .comment("Leave empty to resolve <code>verible-verilog-format</code> from PATH.")
+                .comment("Leave empty to use the copy bundled with this plugin, otherwise PATH.")
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
         row("verible-verilog-lint path:") {
             textFieldWithBrowseButton("Select verible-verilog-lint Executable")
                 .bindText(settings::veribleLintPath)
-                .comment("Leave empty to resolve <code>verible-verilog-lint</code> from PATH.")
+                .comment("Leave empty to use the copy bundled with this plugin, otherwise PATH.")
                 .align(AlignX.FILL)
                 .resizableColumn()
         }

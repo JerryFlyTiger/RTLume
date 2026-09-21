@@ -16,13 +16,13 @@ import com.intellij.openapi.components.service
 class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
 
     class State {
-        /** Empty means "resolve from PATH" (see [dev.rtlume.lsp.RtlumeServerPathResolver]). */
+        /** Empty means "use the copy bundled with this plugin, otherwise PATH" (PLAN.md §4 D10; see [dev.rtlume.lsp.RtlumeServerPathResolver]). */
         var slangServerPath: String = ""
 
-        /** Empty means "resolve from PATH" (PLAN.md §4 M3b spec 1; see [dev.rtlume.format.RtlumeVeribleFormatPathResolver]). */
+        /** Empty means "use the copy bundled with this plugin, otherwise PATH" (PLAN.md §4 M3b spec 1, D10; see [dev.rtlume.format.RtlumeVeribleFormatPathResolver]). */
         var veribleFormatPath: String = ""
 
-        /** Empty means "resolve from PATH" (PLAN.md §4 M3c spec 1; see [dev.rtlume.lint.RtlumeVeribleLintPathResolver]). */
+        /** Empty means "use the copy bundled with this plugin, otherwise PATH" (PLAN.md §4 M3c spec 1, D10; see [dev.rtlume.lint.RtlumeVeribleLintPathResolver]). */
         var veribleLintPath: String = ""
 
         /** Empty means "resolve from PATH" (PLAN.md §4 M5b spec 1; see [dev.rtlume.run.iverilog.RtlumeIverilogPathResolver]). */

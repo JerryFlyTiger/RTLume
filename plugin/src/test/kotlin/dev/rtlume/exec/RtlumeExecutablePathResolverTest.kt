@@ -1,0 +1,178 @@
+package dev.rtlume.exec
+
+import dev.rtlume.RtlumePlatformTestCase
+import dev.rtlume.lsp.RtlumeServerPathResolver
+import dev.rtlume.format.RtlumeVeribleFormatPathResolver
+import dev.rtlume.lint.RtlumeVeribleLintPathResolver
+import dev.rtlume.run.iverilog.RtlumeIverilogPathResolver
+import dev.rtlume.run.iverilog.RtlumeVvpPathResolver
+import dev.rtlume.run.waveform.RtlumeWaveformViewer
+import dev.rtlume.settings.RtlumeSettings
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * PLAN.md §4 D10, M7d: bundled resolution order is "configured → bundled →
+ * PATH", opt-in per call. Uses a real filesystem temp directory (not
+ * [myFixture]'s in-memory one - [RtlumeExecutablePathResolver] calls
+ * `java.io.File`, which can't see the light fixture's virtual filesystem),
+ * matching [dev.rtlume.lsp.RtlumeServerPathResolverTest].
+ */
+class RtlumeExecutablePathResolverTest : RtlumePlatformTestCase() {
+
+    private lateinit var realTempDir: File
+    private lateinit var bundledDir: File
+    private lateinit var savedProvider: () -> File?
+
+    override fun setUp() {
+        super.setUp()
+        savedProvider = RtlumeExecutablePathResolver.bundledDirProvider
+        realTempDir = Files.createTempDirectory("rtlume-executable-path-test").toFile()
+        bundledDir = File(realTempDir, "bin").apply { mkdirs() }
+    }
+
+    override fun tearDown() {
+        try {
+            // Restore the global provider first, so nothing below can leave the fake one installed.
+            RtlumeExecutablePathResolver.bundledDirProvider = savedProvider
+            RtlumeSettings.getInstance().iverilogPath = ""
+            RtlumeSettings.getInstance().vvpPath = ""
+            RtlumeSettings.getInstance().slangServerPath = ""
+            RtlumeSettings.getInstance().veribleFormatPath = ""
+            RtlumeSettings.getInstance().veribleLintPath = ""
+            realTempDir.deleteRecursively()
+        } finally {
+            super.tearDown()
+        }
+    }
+
+    private fun writeExecutable(dir: File, name: String): File =
+        File(dir, name).apply {
+            writeText("#!/bin/sh\nexit 0\n")
+            setExecutable(true)
+        }
+
+    fun testConfiguredWinsOverBundled() {
+        writeExecutable(bundledDir, "slang-server")
+        val configured = writeExecutable(realTempDir, "configured-slang-server")
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+
+        val resolution = RtlumeExecutablePathResolver.resolve("slang-server", configured.absolutePath, useBundled = true)
+        assertEquals(RtlumeExecutablePathResolver.Resolution.Found(configured.absolutePath), resolution)
+    }
+
+    fun testBundledWinsOverPathWhenConfiguredIsBlank() {
+        val bundledSh = writeExecutable(bundledDir, "sh")
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+
+        val resolution = RtlumeExecutablePathResolver.resolve("sh", "", useBundled = true)
+        assertTrue(resolution is RtlumeExecutablePathResolver.Resolution.Found)
+        val foundPath = (resolution as RtlumeExecutablePathResolver.Resolution.Found).path
+        assertEquals(bundledSh.absolutePath, foundPath)
+        assertTrue(File(foundPath).parentFile.canonicalFile == bundledDir.canonicalFile)
+    }
+
+    fun testBundledFileNotExecutableFallsThroughToPath() {
+        val notExecutable = File(bundledDir, "sh")
+        notExecutable.writeText("not a real binary")
+        notExecutable.setExecutable(false)
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+
+        val resolution = RtlumeExecutablePathResolver.resolve("sh", "", useBundled = true)
+        assertTrue(resolution is RtlumeExecutablePathResolver.Resolution.Found)
+        val foundPath = (resolution as RtlumeExecutablePathResolver.Resolution.Found).path
+        assertTrue(File(foundPath).parentFile.canonicalFile != bundledDir.canonicalFile)
+    }
+
+    fun testOptOutCallerIgnoresBundled() {
+        writeExecutable(bundledDir, "iverilog")
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+
+        // dev/gate.sh requires a real iverilog on this machine's PATH, so
+        // resolution must succeed - but an opt-out caller must never pick up
+        // the bundled fake, so whatever it finds must not live in bundledDir.
+        val resolution = RtlumeIverilogPathResolver.resolve()
+        assertTrue(resolution is RtlumeExecutablePathResolver.Resolution.Found)
+        val foundPath = (resolution as RtlumeExecutablePathResolver.Resolution.Found).path
+        assertTrue(File(foundPath).parentFile.canonicalFile != bundledDir.canonicalFile)
+    }
+
+    fun testConfiguredNotExecutableWithBundledPresentIsNotFoundNoFallThrough() {
+        writeExecutable(bundledDir, "slang-server")
+        val notExecutable = File(realTempDir, "not-executable")
+        notExecutable.writeText("not a real binary")
+        notExecutable.setExecutable(false)
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+
+        val resolution = RtlumeExecutablePathResolver.resolve("slang-server", notExecutable.absolutePath, useBundled = true)
+        assertEquals(RtlumeExecutablePathResolver.Resolution.NotFound(notExecutable.absolutePath), resolution)
+    }
+
+    fun testBundledDirAbsentLeavesPathBehaviourUnchanged() {
+        val missingBundledDir = File(realTempDir, "does-not-exist-bin")
+        RtlumeExecutablePathResolver.bundledDirProvider = { missingBundledDir }
+
+        val resolution = RtlumeExecutablePathResolver.resolve("sh", "", useBundled = true)
+        assertTrue(resolution is RtlumeExecutablePathResolver.Resolution.Found)
+        val foundPath = (resolution as RtlumeExecutablePathResolver.Resolution.Found).path
+        assertTrue(File(foundPath).parentFile.canonicalFile != bundledDir.canonicalFile)
+    }
+
+    fun testServerPathResolverOptsIntoBundled() {
+        val bundledSlangServer = writeExecutable(bundledDir, "slang-server")
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+        RtlumeSettings.getInstance().slangServerPath = ""
+
+        val resolution = RtlumeServerPathResolver.resolve()
+        assertEquals(RtlumeServerPathResolver.Resolution.Found(bundledSlangServer.absolutePath), resolution)
+    }
+
+    fun testVeribleFormatPathResolverOptsIntoBundled() {
+        val bundledFormat = writeExecutable(bundledDir, RtlumeVeribleFormatPathResolver.COMMAND)
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+        RtlumeSettings.getInstance().veribleFormatPath = ""
+
+        val resolution = RtlumeVeribleFormatPathResolver.resolve()
+        assertEquals(RtlumeExecutablePathResolver.Resolution.Found(bundledFormat.absolutePath), resolution)
+    }
+
+    fun testVeribleLintPathResolverOptsIntoBundled() {
+        val bundledLint = writeExecutable(bundledDir, RtlumeVeribleLintPathResolver.COMMAND)
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+        RtlumeSettings.getInstance().veribleLintPath = ""
+
+        val resolution = RtlumeVeribleLintPathResolver.resolve()
+        assertEquals(RtlumeExecutablePathResolver.Resolution.Found(bundledLint.absolutePath), resolution)
+    }
+
+    fun testVvpResolverOptsOutOfBundled() {
+        writeExecutable(bundledDir, "vvp")
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+
+        // dev/gate.sh requires a real iverilog install on this machine's
+        // PATH, and vvp ships alongside iverilog - so resolution must
+        // succeed, but an opt-out caller must never pick up the bundled
+        // fake, so whatever it finds must not live in bundledDir.
+        val resolution = RtlumeVvpPathResolver.resolve()
+        assertTrue(resolution is RtlumeExecutablePathResolver.Resolution.Found)
+        val foundPath = (resolution as RtlumeExecutablePathResolver.Resolution.Found).path
+        assertTrue(File(foundPath).parentFile.canonicalFile != bundledDir.canonicalFile)
+    }
+
+    fun testWaveformViewerOptsOutOfBundled() {
+        // "surfer" isn't a real binary on this machine's PATH, so if the
+        // bundled fake were ever consulted, isAvailable would return true;
+        // it must stay false, proving the bundled tier is never reached.
+        writeExecutable(bundledDir, "surfer")
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+
+        assertFalse(RtlumeWaveformViewer.isAvailable("surfer {}", projectRoot = null))
+    }
+
+    fun testProviderReturningNullFallsThroughToPath() {
+        RtlumeExecutablePathResolver.bundledDirProvider = { null }
+
+        val resolution = RtlumeExecutablePathResolver.resolve("sh", "", useBundled = true)
+        assertTrue(resolution is RtlumeExecutablePathResolver.Resolution.Found)
+    }
+}

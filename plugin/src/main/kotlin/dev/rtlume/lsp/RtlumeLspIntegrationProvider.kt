@@ -43,7 +43,7 @@ class RtlumeLspIntegrationProvider : LspIntegrationProvider {
         LspClientWidgetItem(lspClient, currentFile, RtlumeIcons.FILE, RtlumeSettingsConfigurable::class.java)
 
     companion object {
-        /** Resolved from PATH by default; see [RtlumeServerPathResolver]. */
+        /** Resolved from the configured path, then the copy bundled with this plugin, then PATH (PLAN.md §4 D10); see [RtlumeServerPathResolver]. */
         const val SLANG_SERVER_COMMAND = "slang-server"
 
         /**

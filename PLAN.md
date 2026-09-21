@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 的量測腳本 `dev/m7a-validate-toolchain.sh` 已寫好並過四輪冷讀，**等使用者用 `! bash dev/m7a-validate-toolchain.sh` 親自跑**（auto mode 擋 bazel），四個出口數字還是空的。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 的量測腳本 `dev/m7a-validate-toolchain.sh` 已寫好並過四輪冷讀，**等使用者用 `! bash dev/m7a-validate-toolchain.sh` 親自跑**（auto mode 擋 bazel），四個出口數字還是空的。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -1661,6 +1661,15 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
   原本的首選 `withCustomAsset` 經靜態讀碼後不再適合當首選，理由見下方「M7c 靜態偵察」。
   spike 上限 60 次工具呼叫，不通就記錄證據換路線，不要在這裡耗。
 - **D9：只出未簽章的 `.dmg`。** 簽章/公證另開議題，不在 M7 範圍。
+- **D10（2026-09-21）：隨附的執行檔放在外掛自己的目錄 `<pluginPath>/bin/`，查找順序是「設定頁手填 → 隨附 → PATH」。**
+  - 位置：跟著外掛走（M7c 之後就是 `third-party-plugins/rtlume/bin/`），不另設 IDE home 下的目錄。外掛單獨發佈時也能沿用。
+  - 隨附排在 PATH 前面：slang-server 的自訂指令（`slang.showHierLocation` 等）跟版本綁定，隨附的是測過的版本。
+    使用者要用自己的版本就在設定頁手填，那一層永遠最優先。
+  - 只有 slang-server、verible-verilog-format、verible-verilog-lint 走隨附層。iverilog/vvp（GPL-2.0）與 Surfer 不走。
+  - 外掛目錄用 `PathManager.getJarPathForClass(...)` 的 jar 往上兩層（安裝佈局是 `<pluginPath>/lib/*.jar`）。
+    `PluginManagerCore.getPlugin`、`PluginManager.findEnabledPlugin`、`PluginManagerCore.plugins`、`PluginManager.getPluginByClass`
+    在 2026.2 全是 internal API，`verifyPlugin` 會以 `INTERNAL_API_USAGES` 擋下（implementer 2026-09-21 實測）。
+    M7c 真建置時要確認 `third-party-plugins/rtlume/lib/` 下的 jar 往上兩層確實是 `rtlume/`。
 
 #### 子里程碑
 
@@ -1824,6 +1833,43 @@ spike 要用真建置確認的事：
   - `RtlumeExecutablePathResolver` 加第三層「IDE 安裝目錄下的 bundled」，**排除 iverilog/vvp**（授權）。
   - 打包步驟重用 `dev/fetch-slang-server.sh` / `dev/fetch-verible.sh` 的下載+sha256+解壓邏輯。
   - 出口：全新機器上裝好 `.dmg`、PATH 上沒有 slang-server，診斷照樣出得來（要有測試守住優先序三態）。
+#### M7d 外掛端進度與審查紀錄（2026-09-21）
+
+外掛端的查找順序已實作（D10）。**打包端（把 slang-server/verible 放進 `bin/`）還沒做**，要等 M7c 的產品建置接起來。
+
+- `RtlumeExecutablePathResolver.resolve(command, configuredPath, useBundled = false)`：預設不走隨附層，
+  只有 slang-server、verible-verilog-format、verible-verilog-lint 三個 wrapper 傳 `useBundled = true`。
+- 測試 `plugin/src/test/kotlin/dev/rtlume/exec/RtlumeExecutablePathResolverTest.kt` 12 條，
+  守住三層優先序、三個 opt-in、vvp/iverilog/waveform viewer 的 opt-out、provider 回傳 null。
+- mutation 6 條全部由主對話執行，**6/6 各自只讓目標測試變紅**：三個 wrapper 拿掉 `useBundled`、
+  vvp 與 waveform viewer 加上 `useBundled`、`?: return null` 改成 `!!`。
+
+**冷讀四輪**
+
+| 輪次 | 發現 | 採納 | 重點 |
+|---|---|---|---|
+| 1 | 6 | 6 | 測試 tearDown 用另一個 internal API 的 lambda「還原」provider，汙染同 JVM 後續測試；vvp opt-out 與三個 opt-in 沒有測試；設定頁文字還寫 PATH |
+| 2 | 3 | 1 | 設定頁 class KDoc 把 waveform viewer 欄位說成 PATH（它留空是用系統預設程式）；`RtlumeSettings.kt` 的 KDoc 同樣過時（範圍外順手修）；tearDown 先還原 provider |
+| 3 | 1 | 1 | `RtlumeLspIntegrationProvider.kt:46` 的 KDoc 還寫「Resolved from PATH」 |
+| 4 | 1 | 0 | **通過**。「from A, then B, then C」的鏈式措辭沒有明講設定路徑不可執行時不會往下退，跟其他 resolver 的「wins if set」句型不一致。不改：沒有講錯，且緊接著連到 `RtlumeServerPathResolver` 的精確版本。迴圈收斂 |
+
+**記錄但不修**
+
+- Windows：`findBundled` 用 `File(dir, command)` 不補 `.exe`，Windows 上隨附層會靜默落到 PATH。只加註解指向 M7g。
+- 「tearDown 還原的是原本那個 provider」沒有測試守住：是測試碼自身的正確性，為它寫測試不划算。
+- **正式的 provider 預設值（jar 往上兩層）沒有任何測試在不 override 的狀態下跑過**，只能靠 M7c 真建置驗證。
+
+**真 verible 測試的偶發逾時是既有問題，不是這批造成的**
+
+- 這一輪的完整閘門出過兩次紅：`RtlumeRealVeribleLintTest` 3 條「got: []」、
+  `RtlumeRealVeribleFormatTest.testFlagfileTakesEffect`（耗時 10.165 秒，正好是格式化的 10 秒平台期限）。
+  症狀都是 verible 子程序偶爾跑很久，撞上 lint 5 秒／format 10 秒的逾時後回傳空結果。
+- A/B 各 5 次完整 `:plugin:test`（新版 vs HEAD，交錯依序跑）：**10 次全綠**，
+  但兩邊都出現慢到 30–84 秒的 `testEmojiBeforeViolationUsesUtf16Offset`（HEAD 也有 43 秒那次）。
+  慢的現象在改動前就存在，分布相同。
+- 🟡 **待處理**：這是閘門可靠度問題，會在 CI 或本機隨機變紅。可能原因還沒查（macOS 對未簽章執行檔的掃描、機器負載）。
+  另開一項處理，不綁在 M7d。
+
 - **M7e — 品牌資產**：從 `#3F8CFF` 那個圖形延伸出 icns/ico/png/splash/dmg 背景/About 圖。
 - **M7f — 出貨與閘門**：未簽章 `.dmg` + 冒煙測試（開 IDE、開資料夾、`.sv` 上色、LSP 診斷、格式化）。
   CI 是否要建 IDE 另外決定——現有 `gate.yml` 完全沒有 Bazel 這塊，只有「fetch 二進位檔」和「先清磁碟」兩段經驗可重用。

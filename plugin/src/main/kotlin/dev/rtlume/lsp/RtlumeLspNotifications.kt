@@ -47,7 +47,7 @@ object RtlumeLspNotifications {
         if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_SERVER_NOT_FOUND)) return
 
         val content = if (configuredPath.isBlank()) {
-            "RTLume couldn't find slang-server on PATH. Verilog/SystemVerilog language features (diagnostics, " +
+            "RTLume couldn't find slang-server bundled with the plugin or on PATH. Verilog/SystemVerilog language features (diagnostics, " +
                 "go to definition, rename, ...) won't be available until it's configured."
         } else {
             "RTLume's configured slang-server path (\"$configuredPath\") doesn't exist or isn't executable. " +
@@ -114,7 +114,7 @@ object RtlumeLspNotifications {
         if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_FORMAT_EXECUTABLE_NOT_FOUND)) return
 
         val content = if (configuredPath.isBlank()) {
-            "RTLume couldn't find verible-verilog-format on PATH. Reformat Code won't work until it's configured."
+            "RTLume couldn't find verible-verilog-format bundled with the plugin or on PATH. Reformat Code won't work until it's configured."
         } else {
             "RTLume's configured verible-verilog-format path (\"$configuredPath\") doesn't exist or isn't executable. " +
                 "Reformat Code won't work until it's fixed."
@@ -134,7 +134,7 @@ object RtlumeLspNotifications {
         if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_LINT_EXECUTABLE_NOT_FOUND)) return
 
         val content = if (configuredPath.isBlank()) {
-            "RTLume couldn't find verible-verilog-lint on PATH. Lint warnings won't be available until it's configured."
+            "RTLume couldn't find verible-verilog-lint bundled with the plugin or on PATH. Lint warnings won't be available until it's configured."
         } else {
             "RTLume's configured verible-verilog-lint path (\"$configuredPath\") doesn't exist or isn't executable. " +
                 "Lint warnings won't be available until it's fixed."
