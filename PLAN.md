@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 的量測腳本 `dev/m7a-validate-toolchain.sh` 已寫好並過四輪冷讀，**等使用者用 `! bash dev/m7a-validate-toolchain.sh` 親自跑**（auto mode 擋 bazel），四個出口數字還是空的。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 的量測腳本 `dev/m7a-validate-toolchain.sh` 已寫好並過四輪冷讀，**等使用者用 `! bash dev/m7a-validate-toolchain.sh` 親自跑**（auto mode 擋 bazel），四個出口數字還是空的。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -1637,6 +1637,7 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
   唯一的逃生口是 `PluginLayout.kt:328,339` 的 `withCustomAsset(lazySourceSupplier)`（已親自核對存在），
   理論上能把 Gradle 建好的 plugin zip 內容塞進輸出，**但倉庫裡找不到任何產品這樣用整個外掛的先例**。
   這條通不通直接決定 M7c 的形狀，所以 M7c 是 spike 不是實作。
+  （2026-09-21 補：「唯一的逃生口」不成立，另有 `third-party-plugins/` 目錄，見「M7c 靜態偵察」。）
 - **外掛側只有一個收斂點要改。** slang-server、verible-format、verible-lint、iverilog、vvp、Surfer 六個執行檔
   全部走 `plugin/src/main/kotlin/dev/rtlume/exec/RtlumeExecutablePathResolver.kt:27-35`，
   優先序目前是「設定頁手填路徑 → PATH」，沒有第三層。加 bundled 查找只要改這一個函式。
@@ -1656,7 +1657,8 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
   把 `product/` 複製（或 symlink）成 clone 裡的 `rtlume-ide/` package 再 `bazel run //rtlume-ide:i_build_target`。
   理由：clone 保持可拋棄、可重抓；平台升版時我們沒有 rebase 負擔；產品設定跟著 RTLume 的 git 歷史走。
   symlink 是否被 Bazel 接受在 M7b 驗證，不行就退回複製。
-- **D8：M7c 先試 `withCustomAsset`（保住 Gradle 開發迴圈），失敗才把外掛原始碼搬進 monorepo 當模組。**
+- **D8（2026-09-21 改）：M7c 先試 `third-party-plugins/` 目錄，`withCustomAsset` 降為備案，最後才把外掛原始碼搬進 monorepo。**
+  原本的首選 `withCustomAsset` 經靜態讀碼後不再適合當首選，理由見下方「M7c 靜態偵察」。
   spike 上限 60 次工具呼叫，不通就記錄證據換路線，不要在這裡耗。
 - **D9：只出未簽章的 `.dmg`。** 簽章/公證另開議題，不在 M7 範圍。
 
@@ -1666,7 +1668,7 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
   - 不改任何東西，先讓現成的 `bazel run //python/build:i_build_target` 在本機跑完一次。
   - 出口：產出未簽章安裝包；把「首次下載量、磁碟峰值、wall-clock」寫進本檔（目前**沒有任何文件化數字**，
     README 只有「至少 8 GB RAM」`README.md:97-99`）。
-  - 已知會下載：bazelisk（`.bazeliskversion` 鎖 `9.1.0-jb_*`）、6 份 JBR 25 tarball（`build/jbr-toolchains.bzl:3-74`）、
+  - 已知會下載：bazelisk（`.bazeliskversion` 鎖 `1.29.0`，它再下載 `.bazelversion` 鎖的 Bazel `9.1.0-jb_*`）、6 份 JBR 25 tarball（`build/jbr-toolchains.bzl:3-74`）、
     Bazel 依賴圖裡的 Maven/npm。
   - ⚠️ 這一步會以使用者的完整權限執行第三方建置腳本並下載 toolchain，**要使用者確認才能跑**。
 #### M7a 進度與審查紀錄（2026-09-21）
@@ -1741,7 +1743,7 @@ Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑�
 #### M7b 進度與審查紀錄（2026-09-20）
 
 骨架已寫在 `product/`（5 個檔案）：`resources/idea/RTLumeApplicationInfo.xml`、`src/RTLumeProperties.kt`、
-`src/RTLumeInstallersBuildTarget.kt`、`BUILD.bazel`、`README.md`。**尚未 commit，也尚未建置過。**
+`src/RTLumeInstallersBuildTarget.kt`、`BUILD.bazel`、`README.md`。**已 commit（`ca0bceb`），但尚未建置過。**
 
 **第 1 輪冷讀（6 項發現，5 項採納）**
 
@@ -1788,7 +1790,36 @@ Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑�
   - `bundledPluginModules = DEFAULT_BUNDLED_PLUGINS + [git, terminal, json, yaml, properties, toml, textmate, editorconfig]`。
   - 出口：開得起來、能開資料夾、有 Terminal 與 Git、About 頁顯示 RTLume、**沒有任何 Java/Kotlin/Maven/Gradle 外掛**。
 - **M7c — 把 RTLume 外掛裝進去（spike，見 D8）**
+  - 作法：`RTLumeProperties` 覆寫 `copyAdditionalFiles(targetDir, context)`（`ProductProperties.kt:386-387`），
+    把 Gradle `buildPlugin` 產出的 zip 解壓到 `<targetDir>/third-party-plugins/rtlume/`。
   - 出口：沙箱外的正式產物裡，開 `.sv` 檔會上色、LSP 起得來、階層工具視窗在。
+
+#### M7c 靜態偵察（2026-09-21，唯讀讀碼，還沒建置驗證）
+
+`withCustomAsset` 不適合當首選：
+- **它綁死在一個真實的 JPS 模組上。** 每種建立 `PluginLayout` 的方式都會 `withModule(mainModuleName)`，
+  打包時 `findRequiredModule` 找不到就 `requireNotNull` 丟例外（`ModuleOutputProviderIndex.kt:18-22`）。
+  custom asset 只在處理到 mainModule 時才被取用（`JarPackager.kt:352-354`）。
+  所以就算只放一個空殼模組，也得在 monorepo 裡新增 `.iml` 並跑 `jpsModelToBazel`。D7 要保持 clone 可拋棄，這條路直接違背。
+- **它產出的獨立檔案，平台的索引可能看不到。** 正式產品啟動時走 `plugin-classpath.txt` 索引，不掃 `lib/`
+  （`PluginDescriptorLoader.kt:622-641`，`useModularLoader` 預設開，`BuildOptions.kt:473`）。
+  `classpath.kt:239` 排除「不是 `.jar` 的 custom asset」，`.jar` 會被收進去；
+  但 `PluginHeaderGenerator.kt:154` **無條件**排除 `CustomAssetEntry`。兩者疊起來的實際效果要建置才知道。
+- **倉庫裡零呼叫端**（`rg '\.withCustomAsset\('` 無結果）。沒有先例可以抄。
+
+`third-party-plugins/` 是較直接的路（已親自核對）：
+- `PluginDescriptorLoader.kt:432-449`：啟動時對 `<IDE home>/third-party-plugins/` 底下每個子目錄呼叫
+  `loadDescriptorFromFileOrDir(..., isBundled = true)`，直接掃目錄，不看 `plugin-classpath.txt`。
+- 系統屬性 `intellij.platform.allow.third.party.bundled.plugins` 預設 `"true"`（`:433`）。
+- 呼叫點在 `:588`，跟一般外掛探索並列，結果合併進同一個清單。
+- 第三方外掛同意書（`ProductPluginInitContext.kt:143-165`）只檢查 `installPlugins` 寫的 aliens 檔，
+  不涵蓋這個目錄。
+- 平台完全不用改，外掛照舊用 Gradle 建，版本管理和開發迴圈都保得住。
+
+spike 要用真建置確認的事：
+- `copyAdditionalFiles` 的 `targetDir` 是不是就是 IDE home（macOS 上 home 是 `RTLume.app/Contents`）。
+- 外掛的 `since-build`/`until-build` 跟我們產品的 build number 合不合。產品 build number 從哪裡來還沒查。
+- 風險：建置腳本端沒有任何地方用到這個目錄，它是一個執行期慣例。上游哪天拿掉不會有編譯錯誤，要靠 M7f 的冒煙測試守住。
 - **M7d — 隨附 slang-server 與 verible**
   - `RtlumeExecutablePathResolver` 加第三層「IDE 安裝目錄下的 bundled」，**排除 iverilog/vvp**（授權）。
   - 打包步驟重用 `dev/fetch-slang-server.sh` / `dev/fetch-verible.sh` 的下載+sha256+解壓邏輯。
@@ -1801,12 +1832,20 @@ Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑�
 
 #### 待查與風險
 
-- 🔴 `withCustomAsset` 能不能塞整個外部外掛——M7c spike 的全部重點。
-- 🟡 Bazel 產出的最終 JBR 含不含 JCEF。README 要求開發用 JBR 25 **不含** JCEF（`README.md:89-94`），
-  但 `DEFAULT_BUNDLED_PLUGINS` 裡有 `intellij.jcef.plugin`，兩者可能是不同東西。
-  **這會決定「之後的候選」裡的「內嵌 Surfer（JCEF 載入 wasm 版）」可不可行**——這兩句話從來沒被對照過。
+- 🔴 外部外掛怎麼進產品——M7c spike 的全部重點。靜態讀碼已把首選換成 `third-party-plugins/`（見 M7c 靜態偵察），還差真建置驗證。
+- ✅ **（2026-09-21 查清）最終產品的 JBR 預設不含 JCEF。** 打包哪份 runtime 由 `ProductProperties.runtimeDistribution` 決定，
+  預設是 `VANILLA`（`ProductProperties.kt:375`），enum 自己的註解寫明「without JCEF」
+  （`JetBrainsRuntimeDistribution.java:13-20`，前綴 `jbr-`；`JCEF` 前綴 `jbr_jcef-`，`:32-39`）。
+  倉庫裡沒有任何產品覆寫它，PyCharm 也沒有；我們的 `product/` 也沒有。
+  `build/jbr-toolchains.bzl:12-72` 那 6 份 `jbrsdk-*` 是 Bazel 編譯用的 toolchain，跟打包進產品的不是同一份。
+  `intellij.jcef.plugin` 在 `DEFAULT_BUNDLED_PLUGINS` 裡只是外掛本身，沒有 runtime 支援就用不了。
+  **影響「之後的候選」裡的內嵌 Surfer**：要做就得在 `RTLumeProperties` 設 `runtimeDistribution = JCEF`。
+  社群版建置抓不抓得到 `jbr_jcef-` 那份 runtime **沒查證**，要做那項時再用真建置確認。
 - 🟡 首次建置的下載量與磁碟需求完全沒有數字（M7a 量）。本機目前可用 79 GB。
-- 🟡 `.bazeliskversion` 與 `.bazelversion` 鎖定的版本要一致，改動有踩雷風險。
+  上游文件唯一的硬體需求是 `README.md:98-101` 的「至少 8GB RAM」，clone 裡沒有任何磁碟空間數字（2026-09-21 查證）。
+- ✅ **（2026-09-21 查清）`.bazeliskversion` 與 `.bazelversion` 不衝突**：前者鎖啟動器 bazelisk `1.29.0`，
+  後者鎖它要下載的 Bazel `JetBrains/9.1.0-jb_20260505_126`，是兩層不同的東西。
+  另外 `common.bazelrc:79-80,119-121` 把 Java 鎖在 25（`remotejbr_25`），與 toolchain 的 JBR 25.0.2 一致。我們不改這些檔。
 - 🟡 建置產物的確切輸出目錄（`context.paths.artifactDir`）沒展開，M7a 跑完就知道。
 
 ### M8 — 淺層 PSI（有證據才做）
