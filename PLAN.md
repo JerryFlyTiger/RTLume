@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 的量測腳本 `dev/m7a-validate-toolchain.sh` 已寫好並過四輪冷讀，**等使用者用 `! bash dev/m7a-validate-toolchain.sh` 親自跑**（auto mode 擋 bazel），四個出口數字還是空的。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 第一次真建置（2026-09-21）因缺 `android/` 模組失敗，並抓到收尾 shutdown 的 bug，詳見「M7a 第一次真建置」。腳本已修好並過三輪冷讀，android/ 已 clone（`idea/2026.2.3`）。**要使用者再跑一次 `! bash dev/m7a-validate-toolchain.sh`**，四個出口數字還是空的。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -1748,6 +1748,38 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
 **沒有任何人驗證得了、只能等真建置的一項**：cleanup 裡的 `bazel.cmd shutdown` 到底有沒有收掉 Bazel server。
 Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑完後第一件事是 `pgrep -fl bazel`**，
 確認沒有殘留，再把結果寫回這一節。
+
+#### M7a 第一次真建置（2026-09-21 21:44，使用者用 `!` 跑）
+
+- **失敗，253 秒。** `jps_model.bzl:61` 讀不到 `android/android-adb/intellij.android.adb.iml`。
+  專案模型列了 Android 模組，而那些模組在另一個 repo（`JetBrains/android`），要 clone 進 `<clone>/android/`
+  （上游 `README.md:51-60`、`getPlugins.sh`），**而且要跟 clone 同一個 tag**。先前的偵察漏了這一步。
+  - 處置：主對話 `git clone --depth 1 --branch idea/2026.2.3 https://github.com/JetBrains/android.git android`
+    （tag 已用 `git ls-remote` 確認存在）。`getPlugins.sh` 用的 `git://git.jetbrains.org` 沒用，改走 GitHub 鏡像。
+  - 腳本加 preflight：`$ROOT/android/.git` 不存在就立刻 ABORT，不必等 4 分鐘。
+- **收尾的 `bazel.cmd shutdown` 是壞的（第 5 輪記錄的「只能等真建置」那一項，實測不成立）。**
+  它在 RTLume 目錄下跑，bazelisk 找不到 workspace，另外下載了原版 Bazel 9.2.0 到 `~/Library/Caches/bazelisk`，
+  用 batch mode 跑 shutdown，**回傳 rc=0**，而真正的 server `bazel(intellij-community)` 還活著（主對話事後 `kill -TERM` 收掉）。
+  - 處置：改成 `(cd "$ROOT" && … ./bazel.cmd shutdown)`，之後用 `pgrep` 記錄還剩什麼。
+  - `~/Library/Caches/bazelisk` 那 58 MB 是這個 bug 造成的，不是建置本身需要的。
+- 這次量到的只有前段：bazelisk + JetBrains Bazel 下載約 65 MB，`MonorepoBazel` 長到 262 MB。四個出口數字仍然是空的。
+- **腳本修正的冷讀三輪**（只審第一次真建置之後的改動）：
+
+  | 輪次 | 發現 | 採納 | 重點 |
+  |---|---|---|---|
+  | 1 | 7 | 6 | preflight 失敗會清空上一次真跑的 metrics（已實際發生）；android/ 只查存在不查 tag；`.git` 用 `-d` 擋掉 worktree；pgrep 寫死 `intellij-community` |
+  | 2 | 5 | 4 | 殘留 marker 讓後一次的 preflight 失敗把 INTERRUPTED 寫進舊報告；兩邊各自 `describe` 在一個 commit 有多個 tag 時可能挑不同名字；basename 的 regex 特殊字元讓 pgrep 連自己的 server 都找不到 |
+  | 3 | 3 | 0 | **通過**。只剩提示文字挑錯 tag、訊息尾端多一個空格、兩行之間理論上的訊號競態，都不改。迴圈收斂 |
+
+  - 不採納：同 basename 的另一個 checkout 會被 pgrep 誤認（只是 log，且已用 `^` 錨定）；
+    clone 在寫檔階段中斷仍會過 tag 檢查（建置會很快因缺檔失敗，不會量出錯的數字）。
+  - 主對話手動執行的驗證：假 clone 加 stub `bazel.cmd` 證明 shutdown 在 clone 內執行、改回舊寫法就跑在 RTLume 目錄；
+    假行程 `bazel(ic.2+x)` 加 decoy 證明只記到真的那個；preflight 失敗後舊 metrics 逐位元組不變；
+    tag 不符、android/ 沒有 commit、clone 不在 tag 上都 exit 9；真 clone dry run 通過並記下 `idea/2026.2.3`。
+    第 3 輪的三條 mutation（拿掉 `OWNS_MARKER`、改回兩邊 `describe`、拿掉跳脫）各自都讓對應的檢查失敗。
+- `pgrep` 那行還沒對過真的 Bazel server，下一次真跑的 metrics 裡 `bazel server after shutdown:` 應該是 `none`。
+- 原始紀錄：`build/m7a/run1-2026-09-21-metrics.txt`、`build/m7a/run1-2026-09-21-build.log`（gitignore）。
+  主對話測 preflight 時蓋掉了 `m7a-metrics.txt`，這兩份是從背景任務輸出救回來的。
 
 #### M7b 進度與審查紀錄（2026-09-20）
 

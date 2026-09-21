@@ -138,6 +138,9 @@ stop_bg() { # stop a background job and its children; never leave a stray sleep 
 SAMPLER_PID=""
 BUILD_PID=""
 NEEDS_BAZEL_SHUTDOWN=0
+# Set once this run has written its own marker. A marker left by an earlier interrupted run
+# must not make a later preflight abort stamp "INTERRUPTED" onto that run's report.
+OWNS_MARKER=0
 
 cleanup() {
   local rc=$?
@@ -147,10 +150,21 @@ cleanup() {
   if [ "$NEEDS_BAZEL_SHUTDOWN" = 1 ]; then
     # The Bazel server is a separate daemon; the client exiting (or being killed by timeout)
     # does not touch it. Bounded, because shutdown itself can block on a running build.
-    "$TIMEOUT_BIN" 300 /bin/bash "$ROOT/bazel.cmd" shutdown >> "$BUILD_LOG" 2>&1
+    # Must run from inside the clone: bazel finds the server through the workspace, and from
+    # anywhere else bazelisk falls back to a different Bazel in batch mode, reports success,
+    # and leaves this build's server running (the first real run did exactly that).
+    (cd "$ROOT" && "$TIMEOUT_BIN" 300 /bin/bash ./bazel.cmd shutdown) >> "$BUILD_LOG" 2>&1
     echo "[$(date +%H:%M:%S)] bazel shutdown rc=$?" >> "$METRICS"
+    # rc=0 does not prove the server is gone (see above), so check for it by name.
+    local left
+    # Bazel titles its server "bazel(<workspace dir basename>)", so derive it from $ROOT
+    # rather than hard-coding the default clone name. Only a log line; nothing branches on it.
+    local name_re
+    name_re="$(basename "$ROOT" | sed 's/[][\\.*^$+?(){}|]/\\&/g')"
+    left="$(pgrep -f "^bazel\\(${name_re}\\)" | paste -sd' ' -)"
+    echo "[$(date +%H:%M:%S)] bazel server after shutdown: ${left:-none}" >> "$METRICS"
   fi
-  if [ -e "$MARKER" ]; then
+  if [ "$OWNS_MARKER" = 1 ] && [ -e "$MARKER" ]; then
     echo "[$(date +%H:%M:%S)] INTERRUPTED: measurement block did not complete; numbers above are partial" >> "$METRICS"
   fi
   rmdir "$LOCK" 2>/dev/null
@@ -166,21 +180,57 @@ if ! mkdir "$LOCK" 2>/dev/null; then
 fi
 trap cleanup EXIT INT TERM
 
+# Preflight aborts go to stderr only. The metrics file is truncated after they pass, so a
+# wrong M7A_IC_ROOT or a missing android/ cannot wipe the previous real run's report
+# (the first preflight test on 2026-09-21 did exactly that).
+if [ ! -d "$ROOT" ]; then
+  echo "m7a: ABORT: clone not found at $ROOT (override with M7A_IC_ROOT)" >&2
+  exit 9
+fi
+
+# The project model lists the Android modules, which live in a separate repo cloned into
+# android/ (README.md "Get Android Modules"). Without it bazel fails a few minutes in, on the
+# first missing .iml. README also requires both repos at the same tag; a mismatch could build
+# "successfully" with the wrong module set and skew the numbers this script exists to take.
+# -e, not -d: a worktree checkout has a .git file. Comparing tags also rejects an interrupted
+# clone, whose HEAD does not resolve yet.
+IC_TAGS="$(git -C "$ROOT" tag --points-at HEAD 2>/dev/null)"
+IC_TAG="$(printf '%s\n' "$IC_TAGS" | head -n 1)"
+if [ ! -e "$ROOT/android/.git" ]; then
+  echo "m7a: ABORT: $ROOT/android is missing. Clone it at the same tag as the clone:" >&2
+  echo "  git -C \"$ROOT\" clone --depth 1 --branch ${IC_TAG:-<tag>} https://github.com/JetBrains/android.git android" >&2
+  exit 9
+fi
+# Resolve each of the clone's tags inside android/ rather than comparing two describe outputs:
+# a commit carrying several tags lets describe pick a different name in each repo.
+ANDROID_HEAD="$(git -C "$ROOT/android" rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)"
+MATCHED_TAG=""
+if [ -n "$ANDROID_HEAD" ]; then
+  while IFS= read -r t; do
+    [ -n "$t" ] || continue
+    if [ "$(git -C "$ROOT/android" rev-parse -q --verify "refs/tags/$t^{commit}" 2>/dev/null)" = "$ANDROID_HEAD" ]; then
+      MATCHED_TAG="$t"
+      break
+    fi
+  done <<< "$IC_TAGS"
+fi
+if [ -z "$MATCHED_TAG" ]; then
+  echo "m7a: ABORT: clone and android/ must be at the same tag (clone tags: ${IC_TAGS:-none}; android/ HEAD is at none of them)" | tr '\n' ' ' >&2
+  echo >&2
+  exit 9
+fi
+
 if ! : > "$METRICS"; then
   echo "m7a: cannot write $METRICS" >&2
   exit 9
 fi
 
-if [ ! -d "$ROOT" ]; then
-  log "ABORT: clone not found at $ROOT (override with M7A_IC_ROOT)"
-  exit 9
-fi
-
 : > "$MARKER"
+OWNS_MARKER=1
 : > "$SAMPLES"
 
 log "START  $(date '+%Y-%m-%d %H:%M:%S')"
-log "clone: $ROOT"
+log "clone: $ROOT  tag: $MATCHED_TAG (android/ at the same tag)"
 log "bazelisk pinned: $(cat "$ROOT/.bazeliskversion" 2>/dev/null || echo '?')  bazel pinned: $(cat "$ROOT/.bazelversion" 2>/dev/null || echo '?')"
 log "ceiling: ${TIMEOUT_S}s (SIGKILL ${KILL_GRACE_S}s later)"
 log "disk free on /: $(human "$(df_free_kib)")"
