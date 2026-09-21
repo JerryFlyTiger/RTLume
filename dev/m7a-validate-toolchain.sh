@@ -1,0 +1,318 @@
+#!/bin/bash
+# M7a: measure what it costs to build an unmodified upstream product (PyCharm Community)
+# with the intellij-community Bazel toolchain, so M7 can be planned with real numbers
+# instead of guesses. Nothing in the clone is modified.
+#
+# What it answers (PLAN.md M7a exit criteria):
+#   - wall clock of a cold first build
+#   - disk footprint, per cache, plus the peak free-space dip over the whole run
+#   - the exact artifact directory
+#
+# Execution discipline (see CLAUDE.md):
+#   - the build runs under `timeout -k`, so the ceiling holds even if bazel swallows SIGTERM
+#   - the disk sampler is a counted loop, not an unbounded poll
+#   - an EXIT/INT/TERM trap stops the sampler and shuts the Bazel server down; the server is
+#     a daemon that deliberately outlives its client, so without this it survives the script.
+#     The trap fires at once, but teardown then waits on the build: against a child that
+#     swallows SIGTERM it completes only once `timeout -k` escalates, so worst case is
+#     KILL_GRACE_S seconds, not instant
+#   - an INTERRUPTED marker is left behind until the measurement block completes, so a run
+#     that was killed halfway is recognisable afterwards
+set -u -o pipefail
+
+ROOT="${M7A_IC_ROOT:-$HOME/Developer/intellij-community}"
+OUT="${M7A_OUT_DIR:-$(cd "$(dirname "$0")/.." && pwd)/build/m7a}"
+TIMEOUT_S="${M7A_TIMEOUT_S:-10800}"
+KILL_GRACE_S="${M7A_KILL_GRACE_S:-120}"
+SAMPLE_EVERY_S="${M7A_SAMPLE_EVERY_S:-30}"
+# Dry-run hook: set M7A_BUILD_CMD to exercise the bookkeeping without a three-hour build.
+BUILD_CMD="${M7A_BUILD_CMD:-}"
+
+TIMEOUT_BIN="$(command -v timeout || command -v gtimeout || true)"
+if [ -z "$TIMEOUT_BIN" ]; then
+  echo "m7a: GNU timeout not found (brew install coreutils)" >&2
+  exit 9
+fi
+# Checked before anything uses them. "Looks like digits" is not enough: `08` is a parse
+# error inside $(( )) because that is octal, `0700` is silently read as 448 there while
+# timeout reads it as 700, and a 28-digit value wraps to whatever it happens to be modulo
+# 2^64. Each of those leaves MAX_SAMPLES unset or nonsensical, which kills only the sampler
+# subshell — the build still runs for hours and the report simply has no disk samples and
+# no complaint.
+require_int() { # name min: digits only, no leading zero, small enough for $(( ))
+  local name="$1" min="$2" val="${!1}"
+  case "$val" in
+    ''|*[!0-9]*) echo "m7a: $name must be an integer, got '$val'" >&2; exit 9 ;;
+  esac
+  if [ "${#val}" -gt 7 ]; then
+    echo "m7a: $name is implausibly large, got '$val'" >&2; exit 9
+  fi
+  # [ -lt ] compares in decimal, so this is safe even for a value like 08.
+  if [ "$val" -lt "$min" ]; then
+    echo "m7a: $name must be at least $min, got '$val'" >&2; exit 9
+  fi
+  case "$val" in
+    0[0-9]*) echo "m7a: $name must not have a leading zero (that is octal to bash), got '$val'" >&2; exit 9 ;;
+  esac
+}
+require_int TIMEOUT_S 1
+require_int SAMPLE_EVERY_S 1
+require_int KILL_GRACE_S 0
+if ! mkdir -p "$OUT"; then
+  echo "m7a: cannot create output dir $OUT" >&2
+  exit 9
+fi
+
+METRICS="$OUT/m7a-metrics.txt"
+BUILD_LOG="$OUT/m7a-build.log"
+SAMPLES="$OUT/m7a-disk-samples.tsv"
+MARKER="$OUT/m7a-INTERRUPTED"
+LOCK="$OUT/m7a.lock"
+
+log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$METRICS"; }
+
+# Every directory the build writes to. The first one is the biggest and lives inside the
+# clone: BuildContextImpl.kt:580-585 puts the build output root at <clone>/out/<product>,
+# and PyCharmCommunityProperties.kt:140 names that "pycharm-ce".
+DIRS=(
+  "$ROOT/out"                                            # build output root; artifacts land here
+  "$HOME/Library/Caches/JetBrains/MonorepoBazel"         # common.bazelrc:24 output_user_root (macOS)
+  "$HOME/Library/Caches/JetBrains/monorepo-bazel-cache"  # common.bazelrc:55 disk_cache (macOS)
+  "$HOME/Library/Caches/JetBrains/monorepo-bazelisk"     # bazel.cmd: the bazelisk launcher itself
+  "$HOME/Library/Caches/bazelisk"                        # bazelisk's own default home (bazel distributions)
+)
+
+du_kib() { # prints KiB, or MISSING when the path does not exist yet
+  if [ -e "$1" ]; then
+    "$TIMEOUT_BIN" 300 du -sk "$1" 2>/dev/null | awk '{print $1}'
+  else
+    echo MISSING
+  fi
+}
+
+human() { # KiB (or MISSING) -> human readable
+  case "$1" in
+    MISSING|"") echo "MISSING" ;;
+    *) awk -v k="$1" 'BEGIN { printf (k >= 1048576) ? "%.2f GiB" : "%.1f MiB", (k >= 1048576) ? k/1048576 : k/1024 }' ;;
+  esac
+}
+
+delta() { # before after -> signed human delta, treating MISSING or unreadable as 0
+  local b="$1" a="$2"
+  case "$b" in ''|*[!0-9]*) b=0 ;; esac
+  case "$a" in ''|*[!0-9]*) a=0 ;; esac
+  human $(( a - b ))
+}
+
+df_free_kib() { # KiB free on /, or MISSING if df gave back anything but digits
+  local v
+  v="$(df -k / | tail -1 | awk '{print $4}')"
+  case "$v" in
+    ''|*[!0-9]*) echo MISSING ;;
+    *) echo "$v" ;;
+  esac
+}
+
+stop_bg() { # stop a background job and its children; never leave a stray sleep behind
+  local p="${1:-}" i=0
+  [ -n "$p" ] || return 0
+  # The job is asked first and killed second. Going straight for `pkill -P` signals the
+  # job's own foreground child — typically a sleep — and the shell then announces
+  # "Terminated: 15" in the middle of the report. A job with a TERM trap exits cleanly
+  # here instead; the bounded wait below is what makes that reliable rather than a race.
+  # The build job has no trap of its own, so on the interrupt path the shell does report it
+  # — that line is accurate, and the metrics file itself never sees it.
+  kill "$p" 2>/dev/null
+  while [ "$i" -lt 30 ] && kill -0 "$p" 2>/dev/null; do
+    sleep 0.1
+    i=$(( i + 1 ))
+  done
+  if kill -0 "$p" 2>/dev/null; then
+    pkill -P "$p" 2>/dev/null
+    kill "$p" 2>/dev/null
+  fi
+  wait "$p" 2>/dev/null
+  return 0
+}
+
+SAMPLER_PID=""
+BUILD_PID=""
+NEEDS_BAZEL_SHUTDOWN=0
+
+cleanup() {
+  local rc=$?
+  trap - EXIT INT TERM
+  stop_bg "$BUILD_PID"
+  stop_bg "$SAMPLER_PID"
+  if [ "$NEEDS_BAZEL_SHUTDOWN" = 1 ]; then
+    # The Bazel server is a separate daemon; the client exiting (or being killed by timeout)
+    # does not touch it. Bounded, because shutdown itself can block on a running build.
+    "$TIMEOUT_BIN" 300 /bin/bash "$ROOT/bazel.cmd" shutdown >> "$BUILD_LOG" 2>&1
+    echo "[$(date +%H:%M:%S)] bazel shutdown rc=$?" >> "$METRICS"
+  fi
+  if [ -e "$MARKER" ]; then
+    echo "[$(date +%H:%M:%S)] INTERRUPTED: measurement block did not complete; numbers above are partial" >> "$METRICS"
+  fi
+  rmdir "$LOCK" 2>/dev/null
+  exit "$rc"
+}
+# Taken here rather than earlier so that the trap that releases it is already armed: the
+# lock has to outlive nothing. It is also taken before the metrics file is truncated, so a
+# second run pointed at the same output dir cannot wipe the live run's report on its way
+# to being refused. mkdir is atomic, which is what makes it usable as a lock at all.
+if ! mkdir "$LOCK" 2>/dev/null; then
+  echo "m7a: $LOCK exists — another run is active, or a previous one died. Remove it to proceed." >&2
+  exit 10
+fi
+trap cleanup EXIT INT TERM
+
+if ! : > "$METRICS"; then
+  echo "m7a: cannot write $METRICS" >&2
+  exit 9
+fi
+
+if [ ! -d "$ROOT" ]; then
+  log "ABORT: clone not found at $ROOT (override with M7A_IC_ROOT)"
+  exit 9
+fi
+
+: > "$MARKER"
+: > "$SAMPLES"
+
+log "START  $(date '+%Y-%m-%d %H:%M:%S')"
+log "clone: $ROOT"
+log "bazelisk pinned: $(cat "$ROOT/.bazeliskversion" 2>/dev/null || echo '?')  bazel pinned: $(cat "$ROOT/.bazelversion" 2>/dev/null || echo '?')"
+log "ceiling: ${TIMEOUT_S}s (SIGKILL ${KILL_GRACE_S}s later)"
+log "disk free on /: $(human "$(df_free_kib)")"
+
+BEFORE=()
+for d in "${DIRS[@]}"; do
+  k="$(du_kib "$d")"
+  BEFORE+=("$k")
+  log "before  $(human "$k")  $d"
+done
+
+# Peak disk: a counted loop, so it terminates on its own even if the trap never runs.
+# Only df is sampled — it is instant, whereas du over the Bazel tree would itself
+# contend for I/O with the build and distort the wall clock we are trying to measure.
+# The cost is precision: this is whole-disk free space, so anything else running on the
+# machine during the build shows up in it too. The per-directory du deltas below are the
+# attributable numbers; the dip is an upper bound.
+MAX_SAMPLES=$(( TIMEOUT_S / SAMPLE_EVERY_S + 20 ))
+# Unreachable while require_int holds (the floor is 20), and kept anyway as a tripwire:
+# if the arithmetic above ever fails, set -u makes this line fail loudly in the main shell
+# instead of letting the sampler die alone and unnoticed.
+if [ "$MAX_SAMPLES" -lt 1 ]; then
+  log "ABORT: computed MAX_SAMPLES=$MAX_SAMPLES, which would collect nothing"
+  exit 9
+fi
+(
+  # Exit cleanly on TERM: a job that dies by signal makes the parent shell print
+  # "Terminated: 15" into the middle of the report.
+  trap 'exit 0' TERM
+  i=0
+  while [ "$i" -lt "$MAX_SAMPLES" ]; do
+    # A half row is worse than a missing one: stop_bg kills this subshell's children, so a
+    # df caught mid-flight returns nothing, and an empty second column wins every numeric
+    # comparison in the summary below.
+    free="$(df_free_kib)"
+    case "$free" in
+      ''|*[!0-9]*) ;;
+      *) printf '%s\t%s\n' "$(date +%s)" "$free" >> "$SAMPLES" ;;
+    esac
+    # Slept one second at a time: bash runs a trap only after the current foreground
+    # command returns, so a single long sleep would leave the TERM trap above waiting a
+    # full interval and push teardown back into the kill-the-children path.
+    j=0
+    while [ "$j" -lt "$SAMPLE_EVERY_S" ]; do
+      sleep 1
+      j=$(( j + 1 ))
+    done
+    i=$(( i + 1 ))
+  done
+) &
+SAMPLER_PID=$!
+
+# Keep the machine awake for an unattended multi-hour build. -w means it exits when this
+# script does, so it ends itself and is never killed here: killing it made the shell print
+# "Terminated: 15" into the middle of the report. disown takes a jobspec on bash 3.2, not a
+# pid, so %% is what actually removes it from the job table.
+if command -v caffeinate >/dev/null 2>&1; then
+  caffeinate -i -w $$ &
+  disown %% 2>/dev/null || true
+fi
+
+START=$SECONDS
+if [ -n "$BUILD_CMD" ]; then
+  log "DRY RUN: $BUILD_CMD"
+  "$TIMEOUT_BIN" -k "$KILL_GRACE_S" "$TIMEOUT_S" /bin/bash -c "$BUILD_CMD" > "$BUILD_LOG" 2>&1 &
+else
+  log "building //python/build:i_build_target for the current os+arch"
+  NEEDS_BAZEL_SHUTDOWN=1
+  # target.arch matters: BuildOptions.kt:378 documents null as "all", and BuildOptions.kt:550
+  # leaves it null when the property is unset, which would build every architecture.
+  "$TIMEOUT_BIN" -k "$KILL_GRACE_S" "$TIMEOUT_S" \
+    /bin/bash "$ROOT/build/run_build_target.sh" "$ROOT" //python/build:i_build_target \
+    -Dintellij.build.target.os=current \
+    -Dintellij.build.target.arch=current > "$BUILD_LOG" 2>&1 &
+fi
+# The build runs in the background and is waited on, rather than run in the foreground.
+# A foreground child makes bash defer signal handlers until the child returns, so a TERM
+# aimed at this script would not reach the trap for hours while bazel kept going.
+BUILD_PID=$!
+wait "$BUILD_PID"
+RC=$?
+BUILD_PID=""
+ELAPSED=$(( SECONDS - START ))
+stop_bg "$SAMPLER_PID"; SAMPLER_PID=""
+
+case "$RC" in
+  0)   VERDICT="OK" ;;
+  124) VERDICT="TIMED OUT at ${TIMEOUT_S}s (SIGTERM)" ;;
+  137) VERDICT="TIMED OUT at ${TIMEOUT_S}s (SIGKILL after grace) or killed by something else" ;;
+  143) VERDICT="this script was signalled while waiting on the build" ;;
+  *)   VERDICT="BUILD FAILED" ;;
+esac
+
+log "EXIT_CODE=$RC  ($VERDICT)"
+log "wall clock: ${ELAPSED}s ($(awk -v s="$ELAPSED" 'BEGIN{printf "%.2f", s/3600}')h)"
+
+i=0
+for d in "${DIRS[@]}"; do
+  k="$(du_kib "$d")"
+  log "after   $(human "$k")  (delta $(delta "${BEFORE[$i]}" "$k"))  $d"
+  i=$(( i + 1 ))
+done
+
+log "disk free on /: $(human "$(df_free_kib)")"
+if [ -s "$SAMPLES" ] && [ "$(awk -F'\t' '$2 ~ /^[0-9]+$/' "$SAMPLES" | wc -l | tr -d ' ')" -gt 0 ]; then
+  # Numeric guard as well as the writer-side one: two defences, because a bad row here is
+  # silent — it does not fail, it just reports the wrong number.
+  LOW="$(awk -F'\t' '$2 ~ /^[0-9]+$/ { if (n++ == 0 || $2 < m) m = $2 } END { print m }' "$SAMPLES")"
+  HIGH="$(awk -F'\t' '$2 ~ /^[0-9]+$/ { if (n++ == 0 || $2 > m) m = $2 } END { print m }' "$SAMPLES")"
+  log "free-space samples: $(awk -F'\t' '$2 ~ /^[0-9]+$/' "$SAMPLES" | wc -l | tr -d ' ') usable, taken every ${SAMPLE_EVERY_S}s"
+  log "lowest free: $(human "$LOW")  highest free: $(human "$HIGH")  deepest dip: $(delta "$LOW" "$HIGH")"
+else
+  log "free-space samples: none usable — the peak-disk figure is missing from this run"
+fi
+
+# The exact artifact directory is one of PLAN.md's open questions. Derived first, then
+# cross-checked against whatever the log says, because the derivation depends on the
+# product's getOutputDirectoryName and would silently go stale for our own product.
+FOUND=0
+for d in "$ROOT"/out/*/artifacts; do
+  [ -d "$d" ] || continue
+  FOUND=1
+  log "artifacts: $d  ($(human "$(du_kib "$d")"))"
+  find "$d" -maxdepth 2 -type f -size +1M -exec ls -lh {} + 2>/dev/null \
+    | awk '{print "    " $5 "  " $NF}' >> "$METRICS"
+done
+[ "$FOUND" = 1 ] || log "artifacts: none found under $ROOT/out/*/artifacts"
+log "artifact-ish paths mentioned in the build log:"
+grep -oE '/[^ "]*/(artifacts|dist\.[a-z0-9.]*)[^ "]*' "$BUILD_LOG" 2>/dev/null \
+  | sort -u | head -20 | sed 's/^/    /' | tee -a "$METRICS"
+
+log "build log: $BUILD_LOG ($(wc -l < "$BUILD_LOG" | tr -d ' ') lines)"
+log "END"
+rm -f "$MARKER"
+exit "$RC"

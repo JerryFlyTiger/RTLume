@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 要先過第三方建置閘門（使用者確認）。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 的量測腳本 `dev/m7a-validate-toolchain.sh` 已寫好並過四輪冷讀，**等使用者用 `! bash dev/m7a-validate-toolchain.sh` 親自跑**（auto mode 擋 bazel），四個出口數字還是空的。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -1669,6 +1669,75 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
   - 已知會下載：bazelisk（`.bazeliskversion` 鎖 `9.1.0-jb_*`）、6 份 JBR 25 tarball（`build/jbr-toolchains.bzl:3-74`）、
     Bazel 依賴圖裡的 Maven/npm。
   - ⚠️ 這一步會以使用者的完整權限執行第三方建置腳本並下載 toolchain，**要使用者確認才能跑**。
+#### M7a 進度與審查紀錄（2026-09-21）
+
+量測腳本 `dev/m7a-validate-toolchain.sh` 已寫好並經**四輪冷讀**，但**真建置還沒跑過**，
+所以下面四個出口數字目前仍然全部是空的：wall clock、首次下載量、磁碟峰值、確切 artifact 目錄。
+
+**跑法**：`! bash dev/m7a-validate-toolchain.sh`（結果寫進 gitignore 的 `build/m7a/`）。
+必須由使用者用 `!` 前綴親自跑：auto mode 的分類器會用 `[Code from External]` 擋掉 bazel，
+那是 harness 權限，跟第 7 節的第三方建置閘門是**兩道不同的門**，口頭授權只解得開後者。
+
+**查證到的事實（都有錨點，`~/Developer/intellij-community` 為 clone 根）**
+
+- `targetArch` 不設就是**建所有架構**（`BuildOptions.kt:378` 的註解「`null` means all」＋ `:550-551`），
+  所以腳本傳 `-Dintellij.build.target.arch=current`，property 名在 `:302`。只傳 `target.os` 是錯的。
+- **macOS 的 bazel 快取不在預設位置**：`common.bazelrc:24` 把 `output_user_root` 指到
+  `~/Library/Caches/JetBrains/MonorepoBazel`，`:55` 把 `disk_cache` 指到 `monorepo-bazel-cache`。
+  `~/.cache/bazel` 在這台機器上這個 repo 永遠是空的。bazelisk 啟動器自己的快取在
+  `~/Library/Caches/JetBrains/monorepo-bazelisk`（`bazel.cmd` 的 Darwin 分支）。
+- **磁碟最大宗其實在 clone 自己底下**：建置輸出根是 `<clone>/out/<產品名>`
+  （`BuildContextImpl.kt:580-585`），PyCharm CE 是 `pycharm-ce`（`PyCharmCommunityProperties.kt:140`），
+  而 `artifactDir` 預設是 `buildOut/artifacts`（`CompilationContextImpl.kt:91`）。
+  所以 **`artifactDir` = `<clone>/out/pycharm-ce/artifacts`**，M7 的那個待查項在跑之前就已經答出來了，
+  腳本只是去確認並量大小。（我們自己的產品名不同，路徑會跟著變，所以腳本用 glob 掃 `out/*/artifacts`
+  並拿 build log 交叉核對，不寫死。）
+- `run_build_target.sh:11-25` 會把每個非 `--debug` 的參數轉成 `--jvm_flag=`，然後 `exec` 進 `bazel.cmd`，
+  後者再 `exec` 進 bazelisk。整條鏈到 bazelisk 為止都是同一個 PID。
+
+**四輪冷讀的軌跡**（第 1 輪審 37 行的初版，之後每輪只審前一輪之後新產生的那批）
+
+| 輪次 | 發現 | 採納 | 最嚴重的是什麼 |
+|---|---|---|---|
+| 1 | 16 | 15 | 沒設 target.arch；`timeout` 沒有 `-k`；沒有 trap 收 Bazel server；cache 路徑錯 |
+| 2 | 6 | 6 | sampler 被殺時 `df` 寫下半截列，空欄位在 awk 比較裡會贏 → 最低可用空間靜悄悄變 `MISSING` |
+| 3 | 5 | 5 | 新加的參數驗證只認「像數字」，`08`／`0700`／28 位數都能過關，然後在 `$(( ))` 炸掉 |
+| 4 | 3 | 3 | `Terminated: 15` 其實有**兩個**來源，前一輪只堵了 caffeinate；`stop_bg` 的 `pkill -P` 是另一個 |
+| 5 | 2 | 0 | **通過**。兩項低嚴重度只記錄不修（見下），這一輪沒有改動，迴圈收斂 |
+
+**第 5 輪記錄但不修的兩項**
+
+- `stop_bg` 的有界輪詢實測是約 3.4 秒不是註解說的 3 秒（`kill -0` 每次約 14ms 的 fork 開銷累積）。
+  不改：`KILL_GRACE_S` 預設 120 秒，這 0.4 秒差距不構成威脅；只有把 grace 調進 3–3.4 秒那個窄區間才會有落差。
+- `pkill -P` 只打得到一層子行程，抓不到 bazel 呼叫鏈的孫行程。不改：這不是這幾輪引入的，
+  而且實測 GNU timeout 對外來的 SIGTERM 有自己的 process-group SIGKILL 升級，加上 `bazel.cmd shutdown` 兜底。
+
+**第 5 輪順手驗證掉的三個前提**（都是實測不是推理）：macOS 的 `kill -0` 對殭屍行程回傳失敗，
+所以輪詢能提早跳出而不是每次吃滿上限；GNU timeout 會把外來訊號轉發給子行程，頑固子行程也會被升級到 SIGKILL；
+取樣的累積漂移方向是**正的**（三小時約 17 秒，而安全邊界有 600 秒），所以不會造成建置後段沒有樣本。
+
+**主對話自己抓到、四輪 reviewer 都沒抓到的兩項**
+
+1. 前景執行建置時，bash 會把 signal handler **延到前景子程序返回才跑**。TERM 打到腳本上，
+   trap 要等幾小時才動，期間 bazel 照跑。已改成背景執行 + `wait "$BUILD_PID"`，實測中斷反應 0 秒。
+2. `Terminated: 15` 噪音有**兩個獨立來源**，而且我連續兩次把結論下早了。
+   第一個是 caffeinate：`disown` 在 bash 3.2 只吃 jobspec，給它 PID 會失敗，失敗又被 `2>/dev/null` 吃掉。
+   改成 `disown %%` 並且完全不 kill 它，靠 `-w $$` 自行結束。
+   第二個是 `stop_bg` 用 `pkill -P` 直接殺 sampler 的 `sleep`——被殺的是 sampler 的前景子行程，
+   sampler 自己的 TERM trap 接不到。改成先 `kill` 它本人讓 trap 走、有界等待、真的不退才動它的孩子；
+   同時把 sampler 的睡眠切成 1 秒一段，否則 trap 要等整段 sleep 結束才跑。
+   **教訓：這種機率性症狀不能用少數幾次乾淨就宣告解決。** 我第一次跑 1 次就說消失，被第 3 輪打臉；
+   第二次用 8 次 bisect 指認 caffeinate，在約 10% 的基礎發生率下仍然不足以下結論，被第 4 輪打臉——
+   它用同一組態量到 5/5 必現。現在的修法在同一組態下 25 次 0 次，收尾延遲也從「卡滿一個取樣間隔」降到 1 秒。
+   殘留一處是刻意保留的：中斷路徑上建置本身被殺時 shell 會報一行，那行是準確的，而且 metrics 檔不受污染。
+
+**不採納的一項**：bazelisk 下載途中被砍會留下 `$binary_path.tmp.$$`（`bazel.cmd:51-58`）。
+要修得動 clone，而 M7a 的前提是不改上游；殘留的是檔案不是程序，下次執行會重新下載。第 2 輪查證後同意。
+
+**沒有任何人驗證得了、只能等真建置的一項**：cleanup 裡的 `bazel.cmd shutdown` 到底有沒有收掉 Bazel server。
+Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑完後第一件事是 `pgrep -fl bazel`**，
+確認沒有殘留，再把結果寫回這一節。
+
 #### M7b 進度與審查紀錄（2026-09-20）
 
 骨架已寫在 `product/`（5 個檔案）：`resources/idea/RTLumeApplicationInfo.xml`、`src/RTLumeProperties.kt`、
