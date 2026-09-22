@@ -1807,15 +1807,26 @@ Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑�
   `check(Files.exists(tempDir.resolve(dmgName)))`、搬進 `artifactDir`，`finally` 無條件刪掉 `tempDir`。
   `executeStep`（`BuildContext.kt:204-233`）**吞掉步驟裡所有 `Throwable`**，只交給 `BuildStepListener.onFailure`
   （`BuildStepListener.kt:18-27`，`reportBuildProblem`），所以整個建置照樣成功。build log 裡沒有看到那則 build problem。
-- 兩個假說，**都還沒證實**：
-  1. **路徑差一層**：`.dmg` 產在 `tempDir/<X>/<X>.dmg`，程式找的是 `tempDir/<X>.dmg`，`check` 失敗。
-     證據：`created:` 那行的路徑比 `workingDir=temp/<X>` 多一層。
-  2. **撞到 10 分鐘上限**：`./build.sh` 的 span 是 `timeoutMillis=10m`，實際 10 分 2.8 秒，`Done` 在上限前 2 秒。
-     反證：trace 裡該 span 沒有錯誤標記。其中「Creating unpacked r/w disk image」一步就花了 6.5 分鐘（08:31:53 → 08:38:34），本身就慢得異常。
-- 下一步（排進 M7b/M7f，不必重跑 PyCharm）：
-  - 讀 `prepareDmgBuildScripts` 產生的 `build.sh` 看它把 `.dmg` 放哪、`runProcess` 逾時時丟什麼，判斷是哪個假說。
-  - 我們自己的產品建置**不能靠 exit code 判斷成功**：M7f 的閘門要明確檢查 `artifacts/*.dmg` 存在。
-  - 若是假說 2：我們的產品外掛少得多，`.dmg` 應該小很多；不夠的話要找上游能不能調 timeout。
+- **原因已查清（2026-09-22，靜態讀碼＋log 時間戳對帳）：撞到 10 分鐘上限，逾時例外被當成「取消」吞掉。**
+  - 路徑沒有差一層（假說 1 不成立）：`build-template.sh` 的 subshell 在 `makedmg.sh` 成功後做
+    `mv "$dmg" "../$dmg"`，`.dmg` 最後確實在 `tempDir/<X>.dmg`。log 的 `created:` 是 mv 之前的路徑。
+  - 時間對帳：span 開始 08:31:40.29（`free disk space ... before ./build.sh`），`runProcess` 預設
+    `DEFAULT_TIMEOUT` 10 分鐘，所以 08:41:40.29 逾時，**比 `Done`（08:41:41）早 1 秒**。
+  - `build/tasks/src/org/jetbrains/intellij/build/io/process.kt:285-297`：逾時丟 `TimeoutCancellationException`；
+    `finally`（`:305-308`）再等最多 10 分鐘讓行程自己結束，所以 `build.sh` 照樣把 mv 做完，span 長度是 10m2.8s。
+  - 例外往上走：`buildDmg` 的 `check`、搬進 `artifactDir`、`Files.move(tmpSit, sitFile)` 全部沒跑，
+    `finally` 刪掉 `tempDir`——`.dmg` 和被搬進去的 `.sit` 一起消失，所以 `artifacts/` 只剩 `.sit.product-info.json`。
+  - `executeStep`（`BuildContext.kt:221-223`）對 `CancellationException` 是**重新丟出**，不是吞掉。
+    它一路傳到 `buildForArch` 的 `coroutineScope { launch {...} }`（`MacDistributionBuilder.kt:371`），
+    而 kotlinx 把子 coroutine 丟出的 `CancellationException` 當成正常取消，不讓父層失敗。
+    所以沒有 build problem、trace 沒有錯誤標記、建置 exit 0。
+  - 逾時不能從外面調：`buildDmg` 呼叫 `runProcess` 時沒傳 `timeout`（`MacDistributionBuilder.kt:668`）。
+- 對我們的影響與處置：
+  - `.dmg` 能不能留下，取決於 `build.sh` 能不能在 10 分鐘內跑完。PyCharm 那次最慢的一步是
+    `hdiutil create -srcfolder` 的 6.5 分鐘，app 本體 334 MiB。我們的外掛少得多，應該小很多。
+  - M7b 的建置腳本**不能靠 exit code 判斷成功**，要明確檢查 `artifacts/*.dmg` 存在，並記下 `./build.sh` 的 span 長度。
+  - 還是超時的話，備案是 `-Dintellij.build.skip.build.steps=mac_dmg` 讓上游只出 `.sit`，
+    再由我們的腳本用同一套 `build-template.sh`/`makedmg.sh` 自己做 `.dmg`，不受 10 分鐘限制。
 
 #### M7b 進度與審查紀錄（2026-09-20）
 
@@ -1961,7 +1972,7 @@ spike 要用真建置確認的事：
   後者鎖它要下載的 Bazel `JetBrains/9.1.0-jb_20260505_126`，是兩層不同的東西。
   另外 `common.bazelrc:79-80,119-121` 把 Java 鎖在 25（`remotejbr_25`），與 toolchain 的 JBR 25.0.2 一致。我們不改這些檔。
 - ✅ （2026-09-22 確認）`artifactDir` = `<clone>/out/<產品名>/artifacts`。
-- 🔴 上游 `.dmg` 步驟失敗會被 `executeStep` 吞掉、建置仍 exit 0，見「M7a 第二次真建置」。
+- ✅ （2026-09-22 查清）上游 `.dmg` 消失是 `build.sh` 撞 10 分鐘上限、逾時例外被當成取消，見「M7a 第二次真建置」。我們的閘門要檢查 `.dmg` 存在。
 
 ### M8 — 淺層 PSI（有證據才做）
 
