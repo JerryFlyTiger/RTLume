@@ -2,8 +2,8 @@
 <!--
   Skeleton copied from python/intellij.pycharm.community.iml (M7b), trimmed down: PyCharm's
   resource module also carries a real `ide-common/src` production source root (it bundles code, not
-  just resources), so its deps cover that code. dev.rtlume.ide has no sources of its own -- it only
-  provides brandingResourcePaths and is RTLumeProperties.applicationInfoModule -- so it keeps only the
+  just resources), so its deps cover that code. dev.rtlume.ide has no sources of its own - it only
+  provides brandingResourcePaths and is RTLumeProperties.applicationInfoModule - so it keeps only the
   resources content root plus the two order entries every JPS module needs (inheritedJdk,
   sourceFolder). See product/README.md and PLAN.md decision D7/M7b.
 -->

@@ -1,7 +1,7 @@
 <!-- Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. -->
 <!--
   Skeleton copied from PyCharmCoreApplicationInfo.xml (M7b). Values below are placeholders where noted;
-  the logo/icon files referenced here are flat placeholder squares (dev/make-placeholder-images.py) --
+  the logo/icon files referenced here are flat placeholder squares (dev/make-placeholder-images.py) -
   real brand assets are produced in M7e.
 -->
 <component xmlns="http://jetbrains.org/intellij/schema/application-info">
@@ -11,7 +11,7 @@
   <company name="RTLume" url="https://example.invalid/rtlume" copyrightStart="2026"/>
   <build number="RL-__BUILD__" date="__BUILD_DATE__"/>
   <!-- TODO(M7e): these are flat #3F8CFF placeholder squares (dev/make-placeholder-images.py),
-       not real branding -- real brand assets are M7e's job. -->
+       not real branding - real brand assets are M7e's job. -->
   <logo url="/rtlume_logo.png"/>
   <icon svg="/rtlume.svg" svg-small="/rtlume_16.svg"/>
   <names product="RTLume" script="rtlume" motto="RTL IDE for Verilog and SystemVerilog"/>

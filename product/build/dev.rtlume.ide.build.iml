@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Skeleton copied from python/build/intellij.pycharm.community.build.iml (M7b): same order entries,
-  minus the python-specific modules (intellij.python.sdk, intellij.python.parser -- RTLumeProperties.kt
+  minus the python-specific modules (intellij.python.sdk, intellij.python.parser - RTLumeProperties.kt
   has no Python dependency) and minus every TEST-scope entry (intellij.platform.buildScripts.testFramework,
   intellij.libraries.junit5, intellij.platform.images.tests, intellij.regexp.tests,
-  intellij.platform.debugger.impl.tests -- there is no product/build/testSrc yet). Each remaining entry
+  intellij.platform.debugger.impl.tests - there is no product/build/testSrc yet). Each remaining entry
   was checked against an import in RTLumeProperties.kt / RTLumeInstallersBuildTarget.kt (or is a
   transitive re-export intellij.idea.community.build needs, e.g. intellij.idea.community.build.tasks).
 -->

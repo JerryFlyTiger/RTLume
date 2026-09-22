@@ -1915,6 +1915,21 @@ Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑�
 - **下一步：使用者用 `! bash dev/build-ide.sh` 跑真建置**（先跑 jpsModelToBazelCommunityOnly，再建 `//rtlume-ide/build:i_build_target`），
   結果寫在 `build/m7b/`。
 
+#### M7b 第一次真建置（2026-09-22，使用者用 `!` 跑）
+
+- **在 jps 同步那步失敗（exit 9），幾分鐘內結束。** 前三步（preflight、複製、登記 modules.xml）都照設計跑完。
+  收尾的 `bazel shutdown rc=0`，`server after shutdown: none`——新加的 trap 在真環境生效了。
+- 原因：`CannotLoadJpsModelException: Cannot parse file .../rtlume-ide/dev.rtlume.ide.iml: String '--' not allowed in comment`。
+  XML 註解裡不能有 `--`。`xmllint` 一查，`product/` 底下三個 XML 檔全都有（兩個 `.iml` 和 ApplicationInfo）。
+  三輪冷讀都沒抓到，因為沒有人用真的 XML parser 讀過這些檔。
+- 處置：三個檔的 ` -- ` 改成 ` - `，全部通過 `xmllint`。`dev/build-ide.sh` preflight 加上 `xmllint --noout` 檢查 `product/` 下所有 `.iml`/`.xml`，
+  壞了在 1 秒內 abort，不必等 bazel 起來。
+  冷讀一輪通過，2 項只記錄不修：preflight 沒涵蓋 `.svg`（現在是產生的純色方塊、無註解，且只在執行期讀，M7e 換正式圖時再把 `.svg` 加進檢查）；
+  檔名含換行會裂開（純理論）。
+- log 裡有 2435 行 `Unsupported class file major version 69`：那是 `rules_kotlin` 的 jarjar 在建 jps-to-bazel 工具時的 INFO，
+  它跳過無法 shade 的 class 繼續建，不是失敗原因。
+- 真跑之後 clone 的狀態：`rtlume-ide/` 已複製、`.idea/modules.xml` 已登記兩個模組（原檔備份在 `build/m7b/modules.xml.orig`）。重跑會覆蓋，不必手動清。
+
 - **M7b — 最小自有品牌產品（先不含 RTLume 外掛）**
   - `product/` 放 `RTLumeApplicationInfo.xml`、`RTLumeProperties.kt`、`RTLumeInstallersBuildTarget.kt`、`BUILD.bazel`。
   - `bundledPluginModules = DEFAULT_BUNDLED_PLUGINS + [git, terminal, json, yaml, properties, toml, textmate, editorconfig]`。
@@ -1992,6 +2007,7 @@ spike 要用真建置確認的事：
   另開一項處理，不綁在 M7d。
 
 - **M7e — 品牌資產**：從 `#3F8CFF` 那個圖形延伸出 icns/ico/png/splash/dmg 背景/About 圖。
+  換 `.svg` 時把 `dev/build-ide.sh` 的 xmllint preflight 擴到 `*.svg`（SVG 也是 XML，註解裡同樣不能有 `--`）。
 - **M7f — 出貨與閘門**：未簽章 `.dmg` + 冒煙測試（開 IDE、開資料夾、`.sv` 上色、LSP 診斷、格式化）。
   CI 是否要建 IDE 另外決定——現有 `gate.yml` 完全沒有 Bazel 這塊，只有「fetch 二進位檔」和「先清磁碟」兩段經驗可重用。
 - **M7g — Linux，Windows 再議**：兩支 fetch 腳本目前只認 `linux-x64`/`macos-arm64`，

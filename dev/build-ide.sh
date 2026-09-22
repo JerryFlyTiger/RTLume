@@ -141,6 +141,24 @@ for f in \
   fi
 done
 
+# The JPS loader rejects a malformed .iml only after bazel has started and the sync has run for
+# minutes (the first real run died on a "--" inside an XML comment), so parse them up front.
+if ! command -v xmllint >/dev/null 2>&1; then
+  echo "build-ide: ABORT: xmllint not found (it ships with macOS in /usr/bin)" >&2
+  exit 9
+fi
+XML_BAD=0
+while IFS= read -r f; do
+  if ! out="$(xmllint --noout "$f" 2>&1)"; then
+    printf '%s\n' "$out" | head -3 >&2
+    XML_BAD=1
+  fi
+done < <(find "$REPO_ROOT/product" -type f \( -name '*.iml' -o -name '*.xml' \))
+if [ "$XML_BAD" = 1 ]; then
+  echo "build-ide: ABORT: malformed XML under $REPO_ROOT/product (see above)" >&2
+  exit 9
+fi
+
 # ---- step 2: copy product/ into the clone as rtlume-ide/ ----------------------------------
 # rm -rf first, then a plain copy: cp -R into an existing directory nests instead of
 # replacing it, so a second run without the rm would produce rtlume-ide/product/ instead of
