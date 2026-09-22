@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 第一次真建置（2026-09-21）因缺 `android/` 模組失敗，並抓到收尾 shutdown 的 bug，詳見「M7a 第一次真建置」。腳本已修好並過三輪冷讀，android/ 已 clone（`idea/2026.2.3`）。**要使用者再跑一次 `! bash dev/m7a-validate-toolchain.sh`**，四個出口數字還是空的。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 第一次真建置（2026-09-21）因缺 `android/` 模組失敗，並抓到收尾 shutdown 的 bug，詳見「M7a 第一次真建置」。**M7a 第二次真建置成功（49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB），但 `.dmg` 做出來後被上游步驟刪掉、建置仍 exit 0**，見「M7a 第二次真建置」。下一步是 M7b 的真建置，順便查清 `.dmg` 的去向，四個出口數字還是空的。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -1781,6 +1781,42 @@ Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑�
 - 原始紀錄：`build/m7a/run1-2026-09-21-metrics.txt`、`build/m7a/run1-2026-09-21-build.log`（gitignore）。
   主對話測 preflight 時蓋掉了 `m7a-metrics.txt`，這兩份是從背景任務輸出救回來的。
 
+#### M7a 第二次真建置（2026-09-22 07:52–08:41）— 建置成功，但 `.dmg` 沒留下來
+
+`//python/build:i_build_target`，current os+arch，exit 0。原始紀錄在 `build/m7a/m7a-metrics.txt`、`m7a-build.log`（12991 行）。
+
+**四個出口數字**
+
+| 項目 | 數字 | 備註 |
+|---|---|---|
+| wall clock | **2947 秒（49 分鐘）** | 第一次跑已先下載 bazelisk/Bazel、`MonorepoBazel` 已有 262 MB，所以略快於全冷 |
+| 首次下載量 | **約 8 GB** | Bazel repository cache `~/Library/Caches/JetBrains/MonorepoBazel/cache/repos` 6.6 GiB ＋ clone 內 `build/download/`（JBR、launcher 等）964 MiB ＋ 第一次跑的約 0.38 GiB ＋ android/ clone 931 MiB |
+| 磁碟 | **淨增 23.2 GiB，峰值 28.6 GiB** | 可用空間 78.44 → 55.28 GiB，最低 49.80 GiB（30 秒取樣 98 次）。分布：`out/` 5.76、`MonorepoBazel` +11.26、`monorepo-bazel-cache` +3.02 GiB。另加 android/ 931 MiB |
+| artifactDir | **`<clone>/out/pycharm-ce/artifacts`**（1.24 GiB） | 與事前讀碼的推論一致 |
+
+- 收尾：`bazel shutdown rc=0`，`bazel server after shutdown: none`。上一輪修的 shutdown 已由真建置驗證。
+- 可執行的 app 佈局在 `out/pycharm-ce/dist.mac.aarch64/`（334 MiB，`Info.plist`、`MacOS/pycharm`、`plugins/` 等）。還沒試著啟動。
+- `~/Library/Caches/bazelisk` 的 115 MiB 有一半（原版 Bazel 9.2.0）是第一次跑的 shutdown bug 下載的垃圾，可刪。
+
+**🔴 `.dmg` 做出來了又被刪掉，建置仍然 exit 0**
+
+- log 顯示 `.dmg` 已建好並通過 `hdiutil verify`（604 MB，08:41:41 `Done`），位置是
+  `out/pycharm-ce/temp/<X>/<X>/<X>.dmg`，`<X>` = `pycharmPC-262.10968.SNAPSHOT-aarch64`。
+  之後 `out/` 底下找不到任何 `.dmg` 或 `.sit`，`artifacts/` 只有 `.sit.product-info.json`。
+- 程式碼：`MacDistributionBuilder.kt:652-681` 的 `buildDmg` 跑完 `build.sh` 後
+  `check(Files.exists(tempDir.resolve(dmgName)))`、搬進 `artifactDir`，`finally` 無條件刪掉 `tempDir`。
+  `executeStep`（`BuildContext.kt:204-233`）**吞掉步驟裡所有 `Throwable`**，只交給 `BuildStepListener.onFailure`
+  （`BuildStepListener.kt:18-27`，`reportBuildProblem`），所以整個建置照樣成功。build log 裡沒有看到那則 build problem。
+- 兩個假說，**都還沒證實**：
+  1. **路徑差一層**：`.dmg` 產在 `tempDir/<X>/<X>.dmg`，程式找的是 `tempDir/<X>.dmg`，`check` 失敗。
+     證據：`created:` 那行的路徑比 `workingDir=temp/<X>` 多一層。
+  2. **撞到 10 分鐘上限**：`./build.sh` 的 span 是 `timeoutMillis=10m`，實際 10 分 2.8 秒，`Done` 在上限前 2 秒。
+     反證：trace 裡該 span 沒有錯誤標記。其中「Creating unpacked r/w disk image」一步就花了 6.5 分鐘（08:31:53 → 08:38:34），本身就慢得異常。
+- 下一步（排進 M7b/M7f，不必重跑 PyCharm）：
+  - 讀 `prepareDmgBuildScripts` 產生的 `build.sh` 看它把 `.dmg` 放哪、`runProcess` 逾時時丟什麼，判斷是哪個假說。
+  - 我們自己的產品建置**不能靠 exit code 判斷成功**：M7f 的閘門要明確檢查 `artifacts/*.dmg` 存在。
+  - 若是假說 2：我們的產品外掛少得多，`.dmg` 應該小很多；不夠的話要找上游能不能調 timeout。
+
 #### M7b 進度與審查紀錄（2026-09-20）
 
 骨架已寫在 `product/`（5 個檔案）：`resources/idea/RTLumeApplicationInfo.xml`、`src/RTLumeProperties.kt`、
@@ -1919,12 +1955,13 @@ spike 要用真建置確認的事：
   `intellij.jcef.plugin` 在 `DEFAULT_BUNDLED_PLUGINS` 裡只是外掛本身，沒有 runtime 支援就用不了。
   **影響「之後的候選」裡的內嵌 Surfer**：要做就得在 `RTLumeProperties` 設 `runtimeDistribution = JCEF`。
   社群版建置抓不抓得到 `jbr_jcef-` 那份 runtime **沒查證**，要做那項時再用真建置確認。
-- 🟡 首次建置的下載量與磁碟需求完全沒有數字（M7a 量）。本機目前可用 79 GB。
+- ✅ （2026-09-22 量到）首次建置下載約 8 GB、磁碟淨增 23.2 GiB、峰值 28.6 GiB、49 分鐘，見「M7a 第二次真建置」。
   上游文件唯一的硬體需求是 `README.md:98-101` 的「至少 8GB RAM」，clone 裡沒有任何磁碟空間數字（2026-09-21 查證）。
 - ✅ **（2026-09-21 查清）`.bazeliskversion` 與 `.bazelversion` 不衝突**：前者鎖啟動器 bazelisk `1.29.0`，
   後者鎖它要下載的 Bazel `JetBrains/9.1.0-jb_20260505_126`，是兩層不同的東西。
   另外 `common.bazelrc:79-80,119-121` 把 Java 鎖在 25（`remotejbr_25`），與 toolchain 的 JBR 25.0.2 一致。我們不改這些檔。
-- 🟡 建置產物的確切輸出目錄（`context.paths.artifactDir`）沒展開，M7a 跑完就知道。
+- ✅ （2026-09-22 確認）`artifactDir` = `<clone>/out/<產品名>/artifacts`。
+- 🔴 上游 `.dmg` 步驟失敗會被 `executeStep` 吞掉、建置仍 exit 0，見「M7a 第二次真建置」。
 
 ### M8 — 淺層 PSI（有證據才做）
 
