@@ -1,7 +1,8 @@
 <!-- Copyright 2000-2026 JetBrains s.r.o. and contributors. Use of this source code is governed by the Apache 2.0 license. -->
 <!--
   Skeleton copied from PyCharmCoreApplicationInfo.xml (M7b). Values below are placeholders where noted;
-  the logo/icon files referenced here do not exist yet -- they are produced in M7e (brand assets).
+  the logo/icon files referenced here are flat placeholder squares (dev/make-placeholder-images.py) --
+  real brand assets are produced in M7e.
 -->
 <component xmlns="http://jetbrains.org/intellij/schema/application-info">
   <version major="0" minor="1" eap="false"/>
@@ -9,12 +10,13 @@
        trademark databases as unchecked, so this URL is a placeholder, not a claim. -->
   <company name="RTLume" url="https://example.invalid/rtlume" copyrightStart="2026"/>
   <build number="RL-__BUILD__" date="__BUILD_DATE__"/>
-  <!-- TODO(M7e): these files do not exist yet; brand assets are produced in M7e. -->
+  <!-- TODO(M7e): these are flat #3F8CFF placeholder squares (dev/make-placeholder-images.py),
+       not real branding -- real brand assets are M7e's job. -->
   <logo url="/rtlume_logo.png"/>
   <icon svg="/rtlume.svg" svg-small="/rtlume_16.svg"/>
   <names product="RTLume" script="rtlume" motto="RTL IDE for Verilog and SystemVerilog"/>
 
-  <!-- TODO(M7c): RTLume's own plugin is not bundled yet (see product/src/RTLumeProperties.kt), so it is
+  <!-- TODO(M7c): RTLume's own plugin is not bundled yet (see product/build/src/RTLumeProperties.kt), so it is
        not listed as an essential-plugin here. Add its plugin id once M7c decides how it is bundled. -->
   <!-- TODO(M7b): PyCharm's template declares essential-plugin entries required by PythonCore specifically
        (org.toml.lang, com.intellij.modules.json). RTLume bundles intellij.toml/intellij.json directly

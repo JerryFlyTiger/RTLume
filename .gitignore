@@ -20,3 +20,14 @@ out/
 
 # macOS
 .DS_Store
+
+# Python (dev/make-placeholder-images.py and dev/probes/*.py)
+__pycache__/
+
+# RTLume product/ (M7): the generic Gradle `build/` and IDE `*.iml` ignores above would also
+# swallow product/build/ (mirrors PyCharm's resource-module/build-module split, PLAN.md M7b)
+# and the two .iml files under product/, which are deliberately checked in, not IDE-generated
+# noise. Carve them back out.
+!/product/*.iml
+!/product/build/
+!/product/build/**

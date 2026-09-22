@@ -1,12 +1,16 @@
 #!/bin/bash
-# M7a: measure what it costs to build an unmodified upstream product (PyCharm Community)
-# with the intellij-community Bazel toolchain, so M7 can be planned with real numbers
-# instead of guesses. Nothing in the clone is modified.
+# M7a: measure what it costs to build an unmodified upstream product (PyCharm Community,
+# the default target) with the intellij-community Bazel toolchain, so M7 can be planned
+# with real numbers instead of guesses. Nothing in the clone is modified.
+# M7b (dev/build-ide.sh) execs this same script with M7A_TARGET/M7A_LABEL pointed at our
+# own product instead, once its BUILD.bazel target exists inside the clone.
 #
 # What it answers (PLAN.md M7a exit criteria):
 #   - wall clock of a cold first build
 #   - disk footprint, per cache, plus the peak free-space dip over the whole run
 #   - the exact artifact directory
+#   - whether a `.dmg` actually landed in that directory (M7a's second real build found the
+#     build can exit 0 with the dmg step silently cancelled by an internal 10-minute timeout)
 #
 # Execution discipline (see CLAUDE.md):
 #   - the build runs under `timeout -k`, so the ceiling holds even if bazel swallows SIGTERM
@@ -25,6 +29,14 @@ OUT="${M7A_OUT_DIR:-$(cd "$(dirname "$0")/.." && pwd)/build/m7a}"
 TIMEOUT_S="${M7A_TIMEOUT_S:-10800}"
 KILL_GRACE_S="${M7A_KILL_GRACE_S:-120}"
 SAMPLE_EVERY_S="${M7A_SAMPLE_EVERY_S:-30}"
+# M7b (dev/build-ide.sh) reuses this script against our own product instead of PyCharm's;
+# both the target and the label used in log lines are overridable so that reuse does not
+# leave "PyCharm Community" printed over a RTLume build. Defaults are unchanged from M7a.
+TARGET="${M7A_TARGET:-//python/build:i_build_target}"
+LABEL="${M7A_LABEL:-PyCharm Community}"
+# Require the .dmg to actually be present (see M7a's second real build, PLAN.md: an
+# upstream 10-minute timeout can swallow the dmg step as a cancellation and still exit 0).
+REQUIRE_DMG="${M7A_REQUIRE_DMG:-0}"
 # Dry-run hook: set M7A_BUILD_CMD to exercise the bookkeeping without a three-hour build.
 BUILD_CMD="${M7A_BUILD_CMD:-}"
 
@@ -58,6 +70,10 @@ require_int() { # name min: digits only, no leading zero, small enough for $(( )
 require_int TIMEOUT_S 1
 require_int SAMPLE_EVERY_S 1
 require_int KILL_GRACE_S 0
+case "$REQUIRE_DMG" in
+  0|1) ;;
+  *) echo "m7a: M7A_REQUIRE_DMG must be 0 or 1, got '$REQUIRE_DMG'" >&2; exit 9 ;;
+esac
 if ! mkdir -p "$OUT"; then
   echo "m7a: cannot create output dir $OUT" >&2
   exit 9
@@ -68,6 +84,7 @@ BUILD_LOG="$OUT/m7a-build.log"
 SAMPLES="$OUT/m7a-disk-samples.tsv"
 MARKER="$OUT/m7a-INTERRUPTED"
 LOCK="$OUT/m7a.lock"
+STAMP="$OUT/m7a-build-stamp"
 
 log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$METRICS"; }
 
@@ -292,17 +309,25 @@ if command -v caffeinate >/dev/null 2>&1; then
   disown %% 2>/dev/null || true
 fi
 
+# Stamped right before the build starts, so a .dmg left by an earlier run or by a different
+# product sharing out/ (e.g. out/pycharm-ce/artifacts) cannot satisfy M7A_REQUIRE_DMG below
+# merely by existing -- only a .dmg newer than this file counts.
+if ! : > "$STAMP"; then
+  log "ABORT: cannot write $STAMP"
+  exit 9
+fi
+
 START=$SECONDS
 if [ -n "$BUILD_CMD" ]; then
   log "DRY RUN: $BUILD_CMD"
   "$TIMEOUT_BIN" -k "$KILL_GRACE_S" "$TIMEOUT_S" /bin/bash -c "$BUILD_CMD" > "$BUILD_LOG" 2>&1 &
 else
-  log "building //python/build:i_build_target for the current os+arch"
+  log "building $TARGET ($LABEL) for the current os+arch"
   NEEDS_BAZEL_SHUTDOWN=1
   # target.arch matters: BuildOptions.kt:378 documents null as "all", and BuildOptions.kt:550
   # leaves it null when the property is unset, which would build every architecture.
   "$TIMEOUT_BIN" -k "$KILL_GRACE_S" "$TIMEOUT_S" \
-    /bin/bash "$ROOT/build/run_build_target.sh" "$ROOT" //python/build:i_build_target \
+    /bin/bash "$ROOT/build/run_build_target.sh" "$ROOT" "$TARGET" \
     -Dintellij.build.target.os=current \
     -Dintellij.build.target.arch=current > "$BUILD_LOG" 2>&1 &
 fi
@@ -350,19 +375,46 @@ fi
 # cross-checked against whatever the log says, because the derivation depends on the
 # product's getOutputDirectoryName and would silently go stale for our own product.
 FOUND=0
+DMG_FOUND=0
 for d in "$ROOT"/out/*/artifacts; do
   [ -d "$d" ] || continue
   FOUND=1
   log "artifacts: $d  ($(human "$(du_kib "$d")"))"
   find "$d" -maxdepth 2 -type f -size +1M -exec ls -lh {} + 2>/dev/null \
     | awk '{print "    " $5 "  " $NF}' >> "$METRICS"
+  # PLAN.md "M7a 第二次真建置": the .dmg step can be cancelled by an internal 10-minute
+  # timeout and swallowed as normal coroutine cancellation, so the build still exits 0 with
+  # no .dmg in artifacts/. Exit code alone cannot be trusted; this is the actual check.
+  while IFS= read -r dmg; do
+    # -newer, not a raw mtime comparison: same find already used everywhere else here. A dmg
+    # that vanished since the listing prints nothing, so it is logged as stale and not counted.
+    if [ -n "$(find "$dmg" -newer "$STAMP" 2>/dev/null)" ]; then
+      DMG_FOUND=1
+      log "dmg: $dmg  ($(human "$(du_kib "$dmg")"))"
+    else
+      log "dmg: $dmg  ($(human "$(du_kib "$dmg")"))  [stale: older than this run's build, not counted]"
+    fi
+  done < <(find "$d" -maxdepth 2 -type f -name '*.dmg' 2>/dev/null)
 done
 [ "$FOUND" = 1 ] || log "artifacts: none found under $ROOT/out/*/artifacts"
+[ "$DMG_FOUND" = 1 ] || log "dmg: MISSING"
 log "artifact-ish paths mentioned in the build log:"
 grep -oE '/[^ "]*/(artifacts|dist\.[a-z0-9.]*)[^ "]*' "$BUILD_LOG" 2>/dev/null \
   | sort -u | head -20 | sed 's/^/    /' | tee -a "$METRICS"
 
+# MacDistributionBuilder.kt logs this span around the external build.sh/makedmg.sh step;
+# its length is what actually decides whether the .dmg survives the 10-minute internal
+# timeout (see the "dmg: MISSING" case above), so it is worth keeping even on success.
+grep -oE '\./build\.sh \(duration=[^)]*\)' "$BUILD_LOG" 2>/dev/null | while IFS= read -r line; do
+  log "$line"
+done
+
 log "build log: $BUILD_LOG ($(wc -l < "$BUILD_LOG" | tr -d ' ') lines)"
 log "END"
 rm -f "$MARKER"
+
+if [ "$REQUIRE_DMG" = 1 ] && [ "$DMG_FOUND" != 1 ]; then
+  echo "m7a: ABORT: M7A_REQUIRE_DMG=1 but no .dmg was found under $ROOT/out/*/artifacts" >&2
+  exit 11
+fi
 exit "$RC"

@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 第一次真建置（2026-09-21）因缺 `android/` 模組失敗，並抓到收尾 shutdown 的 bug，詳見「M7a 第一次真建置」。**M7a 第二次真建置成功（49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB），但 `.dmg` 做出來後被上游步驟刪掉、建置仍 exit 0**，見「M7a 第二次真建置」。下一步是 M7b 的真建置，順便查清 `.dmg` 的去向，四個出口數字還是空的。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 第一次真建置（2026-09-21）因缺 `android/` 模組失敗，並抓到收尾 shutdown 的 bug，詳見「M7a 第一次真建置」。**M7a 第二次真建置成功（49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB），但 `.dmg` 做出來後被上游步驟刪掉、建置仍 exit 0**，見「M7a 第二次真建置」。`.dmg` 消失的原因已查清（10 分鐘逾時被當成取消）。**下一步是 M7b 真建置：使用者跑 `! bash dev/build-ide.sh`**（接線做法見「M7b 接進 clone 的做法」）。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -1872,6 +1872,48 @@ Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑�
 要接進 intellij-community 的模組圖才編得起來。所以兩輪冷讀都是靜態交叉比對，
 沒有任何自動化測試守著這批。兩輪各自設計的 mutation 清單**全部要等 M7a 工具鏈到位才能執行**，
 真正的驗收點是 M7f 規劃中的冒煙測試，而那個還不存在。
+
+#### M7b 接進 clone 的做法（2026-09-22 偵察＋決定，實作中）
+
+偵察結論（`<clone>` = `~/Developer/intellij-community`）：
+- JPS→Bazel 的腳本在這份 community-only clone 叫 `./build/jpsModelToBazelCommunityOnly.cmd`。
+  `AGENTS.md:46` 和舊的 `product/README.md` 寫的 `jpsModelToBazel.cmd` **不存在**。
+- 它從 `.idea/modules.xml` 載入整個 JPS 專案（`JpsModuleToBazel.kt:87-92`），沒有只跑單一模組的模式。
+  所以新模組要先登記進 `<clone>/.idea/modules.xml`。它會改寫各處 BUILD.bazel 的 auto-generated 區塊與 `build/bazel-targets.json`。
+- `@jps_dynamic_deps_community//:targets.bzl` 是 repository rule，自己重讀 modules.xml，不必另外登記。
+- 產生的 target 名稱規則在 `BazelBuildFileGenerator.kt:967-995`：模組名以 `.<目錄名>` 結尾就用目錄名。
+  單一模組 `dev.rtlume.ide` 放在 `rtlume-ide/` 會得到 `:dev-rtlume-ide`，跟 `BUILD.bazel` 寫的 `:build` 對不上。
+- 四個安裝包圖檔在**只建 Mac** 時也全部必要，缺一個就硬失敗（`ProductImageFiles.kt:120-155`、`BuildTasksImpl.kt:552-556`）：
+  `images/win/product.ico`、`images/mac/product.icns`、`images/mac/dmg_background.tiff`、`images/linux/product_128.png`。
+- Bazel 接不接受 symlink 的 package：查不到證據，改用複製。
+
+決定：
+- **拆成兩個模組，照 PyCharm 的形狀。** `dev.rtlume.ide`（只有 `resources/`，放 ApplicationInfo 與品牌圖）
+  和 `dev.rtlume.ide.build`（`build/src/`，建置程式碼）。
+  理由：`productImplementationModules` 裡的模組會被打包進 IDE。只用一個模組的話，建置腳本的依賴會跟著被拉進產品。
+  PyCharm 也是這樣分（`python/intellij.pycharm.community.iml` 與 `python/build/intellij.pycharm.community.build.iml`）。
+- 建置目標因此變成 `//rtlume-ide/build:i_build_target`。
+- 占位圖用程式產生純 `#3F8CFF` 方塊，不借 PyCharm 的圖（那些是商標）。M7e 再換成正式圖。
+- `dev/build-ide.sh` 負責：複製 → 登記 modules.xml → 跑 jpsModelToBazelCommunityOnly → 呼叫 M7a 量測腳本（加上 target 參數與 `.dmg` 存在檢查）。
+  跑法跟 M7a 一樣，要使用者用 `!` 執行。
+
+審查紀錄（2026-09-22，已 commit）：
+- 第 1 批（`git diff --cached`）：產品拆兩模組、占位圖、`dev/build-ide.sh`、m7a 腳本加 `M7A_TARGET`／`M7A_LABEL`／`M7A_REQUIRE_DMG`。
+  第 1 輪冷讀 8 項，採納 7 項。不修的是第 8 項：預設 log 多了「(PyCharm Community)」字樣，純文字、不影響行為。
+- 第 2 批（`git diff`，未 stage）：修第 1 輪 7 項。重點是 jps 步驟後 Bazel server 的 shutdown trap、
+  `.dmg` 只算比建置開始 stamp 新的、build-ide 自己的鎖、modules.xml 插入後驗證。已 stage，第 2 輪冷讀完成。
+- 第 3 批（`git diff`）：修第 2 輪 3 項，主對話自己寫的。
+- 測試事故：implementer 的假 jps 指令曾把真的 `product/build/BUILD.bazel` 蓋成一行，已從 index 還原。
+- 第 2 輪冷讀 5 項，採納 3 項（jps 步驟改背景＋wait、mv 失敗清暫存檔、一句註解）。
+  不修：shutdown 上限 120 秒對 m7a 的 300 秒（jps 步驟短得多）；鎖在 preflight 之後拿（preflight 唯讀，無害）。
+  主對話實測：TERM 只打腳本 PID，修後 0 秒結束並收掉 server；改回前景的 mutation 要 12 秒。第 3 輪冷讀**通過**，2 項只記錄不修：
+  停 jps 子行程只靠 `timeout` 轉發訊號、沒有 `stop_bg` 的 `pkill -P` 保底（實測 gtimeout 會轉發並升級 KILL，之後還有 `bazel.cmd shutdown`）；
+  腳本若被背景啟動則 INT 無法 trap（bash 規則，既有行為，`!` 前景執行不受影響）。迴圈收斂。
+- 主對話執行的 mutation（沙箱副本，2026-09-22）**9/9 都讓對應檢查翻轉**：已登記檢查（重複登記 1→2）、
+  `rm -rf` 前置（變巢狀）、品牌圖檢查（rc 9→0）、鎖（10→0）、DRY_RUN 驗證（會跑到 jps）、
+  插入後驗證（`<modules />` 9→0）、trap（shutdown 行 1→0）、stamp（舊 dmg 11→0）、exit 11（11→0）。
+- **下一步：使用者用 `! bash dev/build-ide.sh` 跑真建置**（先跑 jpsModelToBazelCommunityOnly，再建 `//rtlume-ide/build:i_build_target`），
+  結果寫在 `build/m7b/`。
 
 - **M7b — 最小自有品牌產品（先不含 RTLume 外掛）**
   - `product/` 放 `RTLumeApplicationInfo.xml`、`RTLumeProperties.kt`、`RTLumeInstallersBuildTarget.kt`、`BUILD.bazel`。

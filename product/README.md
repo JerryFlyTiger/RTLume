@@ -4,57 +4,81 @@
 （`ProductProperties` 子類別、`ApplicationInfo.xml`、Bazel 建置入口），**不是** RTLume
 外掛本身（外掛原始碼在 `../plugin/`）。
 
+## 兩個模組，仿 PyCharm 的切法
+
+跟 PyCharm Community 一樣拆成資源模組＋建置程式模組：
+
+- `product/dev.rtlume.ide.iml`：模組 `dev.rtlume.ide`，只有 `resources/` 一個 `java-resource`
+  content root，沒有原始碼。這是 `RTLumeProperties.kt` 的 `applicationInfoModule`，也在
+  `productImplementationModules` 裡。對應 PyCharm 的 `python/intellij.pycharm.community.iml`
+  （PyCharm 那個還多帶了 `ide-common/src` 真正的程式碼，我們沒有，所以更精簡）。
+- `product/build/dev.rtlume.ide.build.iml`：模組 `dev.rtlume.ide.build`，`src/` 是原始碼根。
+  對應 PyCharm 的 `python/build/intellij.pycharm.community.build.iml`，依賴清單是那份減掉
+  Python 專屬與 TEST scope 的項目。
+
 ## 為什麼放在這裡，不 fork intellij-community（決策 D7）
 
 見 `PLAN.md` 的 M7 小節，決策 D7：
 
 - 產品原始碼放在 `RTLume/product/`，**不 fork** `intellij-community`。
-- 建置時把這個目錄複製（或 symlink）進一份 `intellij-community` clone 裡的
-  `rtlume-ide/` package，再用 Bazel 建置。
+- 建置時把這個目錄複製進一份 `intellij-community` clone 裡的 `rtlume-ide/` package，
+  再用 Bazel 建置。
 - 理由：
   - clone 保持可拋棄、可重抓——平台升版不必處理 rebase 衝突。
   - 產品設定（品牌、bundled plugin 清單等）跟著 RTLume 自己的 git 歷史走，
     不會混進 intellij-community 的提交歷史。
-- symlink 是否被 Bazel 接受，要在 M7b 用真的建置驗證，不行就退回複製。**這件事
-  目前還沒驗證過。**
+- `dev/build-ide.sh`（見下）目前用**複製**，不是 symlink：Bazel 接不接受 symlinked package
+  這件事還沒有真的建置驗證過，複製是先求能動的保守選擇，不是 D7 的最終定案。
 
-## 怎麼建置（待 M7b 驗證後定稿）
+D7 定的是 flat 佈局：`product/` 整包複製成 `<clone>/rtlume-ide/`，`product/build/` 就落在
+`<clone>/rtlume-ide/build/`。所以 Bazel target 是 `//rtlume-ide/build:i_build_target`，
+`RTLumeProperties.kt` 裡 `communityHome.resolve("rtlume-ide/resources")`、
+`communityHome.resolve("rtlume-ide/images")` 這兩個路徑才會對得起來。
 
-目前的設想（**尚未跑過，指令可能會變**）：
+## 怎麼建置
 
 ```bash
-# 1. 準備一份 intellij-community clone（M7a 已驗證過的那份）
-# 2. 把這個目錄接進 clone
-#    先刪掉舊的：cp -r 與 ln -s 在目的地已存在時都會改成「放進去」而不是「取代」，
-#    第二次執行就會變成 rtlume-ide/product/，而程式碼裡的路徑是 rtlume-ide/，對不起來。
-rm -rf ~/Developer/intellij-community/rtlume-ide
-cp -r product ~/Developer/intellij-community/rtlume-ide
-# 或用 symlink（M7b 待驗證 Bazel 接不接受）：
-# ln -s "$(pwd)/product" ~/Developer/intellij-community/rtlume-ide
-
-# 3. 在 clone 裡跑建置
-cd ~/Developer/intellij-community
-bazel run //rtlume-ide:i_build_target
+bash dev/build-ide.sh
 ```
 
-`dev/build-ide.sh` 之後會把上面幾步包起來，目前還沒寫。
+這個腳本會做：
 
-## clone 內部的規矩：改完要跑 jpsModelToBazel
+1. preflight（clone 存在、tag 對、`android/` 對、有 GNU timeout、品牌圖檔都在）。
+2. `rm -rf <clone>/rtlume-ide && cp -R product <clone>/rtlume-ide`
+   （先刪再複製，是冪等的；`cp -R` 在目的地已存在時會變成「放進去」而不是「取代」，
+   第二次執行就會變成 `rtlume-ide/product/`，所以一定要先 `rm -rf`）。
+3. 冪等地把兩個 `.iml` 註冊進 `<clone>/.idea/modules.xml`（已存在的條目不重複插入）。
+4. 在 clone 裡跑 `./build/jpsModelToBazelCommunityOnly.cmd`，讓它讀 `modules.xml` 產生
+   `rtlume-ide/BUILD.bazel`、`rtlume-ide/build/BUILD.bazel` 的 `### auto-generated section`。
+5. 檢查上一步真的產生了 `name = "build"` 這個 target，再把 M7a 驗證過的
+   `dev/m7a-validate-toolchain.sh` 指向 `//rtlume-ide/build:i_build_target` 跑下去，
+   出口要求 `.dmg` 存在（`M7A_REQUIRE_DMG=1`）。
 
-`intellij-community` clone 的 `AGENTS.md` 要求：**改過 `*.iml`、`BUILD.bazel` 或
-`.idea/` 檔案之後，要跑 `./build/jpsModelToBazel.cmd` 同步。**
+`BUILD_IDE_DRY_RUN=1` 可以在不碰真 clone、不跑 jps/bazel 的情況下把前面幾步跑一遍，
+用來驗證腳本本身的邏輯（見腳本內註解）。
 
-`product/BUILD.bazel` 目前只有手寫的 `i_build_target` 這個 `java_binary` 區塊
+## clone 內部的規矩：改完要跑 jpsModelToBazelCommunityOnly.cmd
+
+`intellij-community` clone 的 `AGENTS.md:44` 要求：**改過 `*.iml`、`BUILD.bazel` 或
+`.idea/` 檔案之後，要跑同步腳本。** 但 `AGENTS.md:46` 寫的 `./build/jpsModelToBazel.cmd`
+**在這份 community-only clone 裡不存在**；實際存在、而且會讀 `.idea/modules.xml`
+載入整個 JPS 專案模型的是 `./build/jpsModelToBazelCommunityOnly.cmd`
+（`JpsModuleToBazel.kt:87-92`）。`dev/build-ide.sh` 跑的是後者。
+
+`product/build/BUILD.bazel` 目前只有手寫的 `i_build_target` 這個 `java_binary` 區塊
 （仿 `python/build/BUILD.bazel` 的形狀）。真正能建置所需的
-`### auto-generated section`（`build` target 等）要在這個目錄接進 clone 之後、
-跑過 `jpsModelToBazel.cmd`，才會被產生出來。這一步是 M7b 的後續工作，
-還沒做。
+`### auto-generated section`（`build` target 等）要在這個目錄接進 clone、兩個模組都
+註冊進 `modules.xml` 之後，跑過同步腳本，才會被產生出來——`dev/build-ide.sh` 的第 4、5 步
+就是在做這件事，還沒有真的跑過（要等 M7b 之後的真建置驗證）。
 
 ## 目前還不存在的東西
 
-- **品牌資產**（icns、ico、png、splash、DMG 背景圖、About 頁圖）—— M7e。
-  `RTLumeApplicationInfo.xml` 與 `RTLumeProperties.kt` 裡已經先把檔名/路徑
-  寫死，用 `TODO(M7e)` 註解標出來，實際檔案要等 M7e 才生出來。
+- **品牌資產**（splash、About 頁圖等）—— M7e。`ProductImageFiles.kt` 要求的四個檔案
+  （`images/{win/product.ico,mac/product.icns,mac/dmg_background.tiff,linux/product_128.png}`）
+  與 `RTLumeApplicationInfo.xml` 參照的 `resources/{rtlume_logo.png,rtlume.svg,rtlume_16.svg}`
+  已經用 `dev/make-placeholder-images.py` 生成——純色 `#3F8CFF` 方塊，沒有文字、沒有第三方商標，
+  只是為了讓建置不會因為檔案缺失而失敗。真正的品牌設計仍是 M7e 的工作，程式碼裡的
+  `TODO(M7e)` 註解還留著。
 - **RTLume 外掛整合**（把 `../plugin/` 裝進這個 IDE）—— M7c，spike 見決策 D8。
   `RTLumeProperties.kt` 裡目前**沒有**把 RTLume 外掛加進
   `bundledPluginModules`，只留了 TODO 說明兩條候選路線。
@@ -62,11 +86,12 @@ bazel run //rtlume-ide:i_build_target
   `RTLumeProperties.kt` 裡的 `createWindowsCustomizer` / `createLinuxCustomizer`
   先留最小實作。
 - **簽章與公證**——決策 D9：M7 只出未簽章的 `.dmg`，簽章另開議題。
-- **`### auto-generated section`**（見上一節）——要接進 clone 之後才產生。
+- **`### auto-generated section`**（見上一節）——要接進 clone 並跑過同步腳本之後才產生。
 
 ## 這些檔案現在編不動，是預期的
 
-`product/src/*.kt` 依賴 `org.jetbrains.intellij.build.*` 這些 intellij-community
+`product/build/src/*.kt` 依賴 `org.jetbrains.intellij.build.*` 這些 intellij-community
 build-scripts 模組，只有把這個目錄接進一份 clone、在它的 JPS/Bazel 模組圖裡，
-才編得動。這一輪（M7b 第一步）只是照 PyCharm Community 的骨架換成 RTLume 的值，
-**不代表已經驗證過能建置**——建置驗證是 M7b 後續要做的事。
+才編得動。這一輪（M7b）只是照 PyCharm Community 的骨架換成 RTLume 的值，並補齊
+`dev/build-ide.sh` 需要的兩個 `.iml`，**不代表已經驗證過能建置**——建置驗證是
+`dev/build-ide.sh` 真跑一次才知道的事。
