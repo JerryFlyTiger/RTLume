@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 第一次真建置（2026-09-21）因缺 `android/` 模組失敗，並抓到收尾 shutdown 的 bug，詳見「M7a 第一次真建置」。**M7a 第二次真建置成功（49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB），但 `.dmg` 做出來後被上游步驟刪掉、建置仍 exit 0**，見「M7a 第二次真建置」。`.dmg` 消失的原因已查清（10 分鐘逾時被當成取消）。**下一步是 M7b 真建置：使用者跑 `! bash dev/build-ide.sh`**（接線做法見「M7b 接進 clone 的做法」）。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態（2026-09-23 更新：M7b 接線成功、建置失敗，見「M7b 第二次真建置」）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 第一次真建置（2026-09-21）因缺 `android/` 模組失敗，並抓到收尾 shutdown 的 bug，詳見「M7a 第一次真建置」。**M7a 第二次真建置成功（49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB），但 `.dmg` 做出來後被上游步驟刪掉、建置仍 exit 0**，見「M7a 第二次真建置」。`.dmg` 消失的原因已查清（10 分鐘逾時被當成取消）。**下一步是 M7b 真建置：使用者跑 `! bash dev/build-ide.sh`**（接線做法見「M7b 接進 clone 的做法」）。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -1912,8 +1912,26 @@ Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑�
 - 主對話執行的 mutation（沙箱副本，2026-09-22）**9/9 都讓對應檢查翻轉**：已登記檢查（重複登記 1→2）、
   `rm -rf` 前置（變巢狀）、品牌圖檢查（rc 9→0）、鎖（10→0）、DRY_RUN 驗證（會跑到 jps）、
   插入後驗證（`<modules />` 9→0）、trap（shutdown 行 1→0）、stamp（舊 dmg 11→0）、exit 11（11→0）。
-- **下一步：使用者用 `! bash dev/build-ide.sh` 跑真建置**（先跑 jpsModelToBazelCommunityOnly，再建 `//rtlume-ide/build:i_build_target`），
-  結果寫在 `build/m7b/`。
+- **下一步：看第二次真建置的失敗原因**，見下方「M7b 第二次真建置」。
+
+⚠️ **主對話讀不到 `build/` 了。** 2026-09-23 起 Bash 與讀檔工具對 `build/` 底下的檔案都被權限設定拒絕
+（`grep`、`tail`、`cp`、Read 全部 denied），而同一個 session 早先讀得到，所以是中途變的。
+建置 log 都在 `build/m7b/`，要看內容得請使用者用 `!` 跑 `grep`／`tail` 把輸出貼進對話。
+
+#### M7b 第二次真建置（2026-09-23 21:17，使用者用 `!` 跑）
+
+**接線那半邊成功了，建置本身失敗。**
+
+- `xmllint` preflight 通過。複製與 modules.xml 登記都是冪等的（第二次跑印「already registered」）。
+- **`jpsModelToBazelCommunityOnly.cmd` 12 秒跑完**，而且 `rtlume-ide/build/BUILD.bazel` 確實多出了 `name = "build"` 的
+  auto-generated 區塊。偵察時擔心的「全量重算會很久」沒有發生，target 命名規則的推導也被證實。
+- **建置 63 秒後 exit 1（BUILD FAILED）**。磁碟幾乎沒長（`out/` delta 0.0 MiB），所以是在編譯真正開始前就失敗，
+  形狀像是設定或依賴解析錯誤，不是編到一半掛掉。
+- `dmg: MISSING` ＋ `m7a: ABORT: M7A_REQUIRE_DMG=1` 正確擋下：`artifacts` 那行指到的是舊的
+  `out/pycharm-ce/artifacts`（1.23 GiB），裡面的舊檔案沒有被算成成功。stamp 機制在真環境生效。
+- 建置 log 只有 95 行（`build/m7b/m7a-build.log`），**內容還沒看過**（見上面 `build/` 權限那條）。
+- 最可能的原因：`product/build/dev.rtlume.ide.build.iml` 的依賴清單是照 PyCharm 的抄再刪掉 Python 與 TEST 項目，
+  從來沒有編譯驗證過。三輪冷讀都把這點列為「只有真建置能答」的殘留風險。
 
 #### M7b 第一次真建置（2026-09-22，使用者用 `!` 跑）
 
