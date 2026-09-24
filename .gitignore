@@ -31,3 +31,7 @@ __pycache__/
 !/product/*.iml
 !/product/build/
 !/product/build/**
+
+# M7 build/measurement logs (dev/build-ide.sh, dev/m7a-validate-toolchain.sh).
+# Kept out of build/ so they stay readable when build/ is excluded from tooling.
+/logs/

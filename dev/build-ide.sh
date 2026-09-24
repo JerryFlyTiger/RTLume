@@ -27,7 +27,7 @@ set -u -o pipefail
 
 ROOT="${M7A_IC_ROOT:-$HOME/Developer/intellij-community}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-OUT="$REPO_ROOT/build/m7b"
+OUT="$REPO_ROOT/logs/m7b"
 DRY_RUN="${BUILD_IDE_DRY_RUN:-0}"
 
 TIMEOUT_BIN="$(command -v timeout || command -v gtimeout || true)"

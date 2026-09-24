@@ -9,7 +9,7 @@
   <!-- TODO(M7e): no domain is registered yet. PLAN.md records rtlume.com as unregistered and the
        trademark databases as unchecked, so this URL is a placeholder, not a claim. -->
   <company name="RTLume" url="https://example.invalid/rtlume" copyrightStart="2026"/>
-  <build number="RL-__BUILD__" date="__BUILD_DATE__"/>
+  <build number="RL-__BUILD__" date="__BUILD_DATE__" majorReleaseDate="20260924"/>
   <!-- TODO(M7e): these are flat #3F8CFF placeholder squares (dev/make-placeholder-images.py),
        not real branding - real brand assets are M7e's job. -->
   <logo url="/rtlume_logo.png"/>

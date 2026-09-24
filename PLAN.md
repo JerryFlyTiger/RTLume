@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態（2026-09-23 更新：M7b 接線成功、建置失敗，見「M7b 第二次真建置」）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 第一次真建置（2026-09-21）因缺 `android/` 模組失敗，並抓到收尾 shutdown 的 bug，詳見「M7a 第一次真建置」。**M7a 第二次真建置成功（49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB），但 `.dmg` 做出來後被上游步驟刪掉、建置仍 exit 0**，見「M7a 第二次真建置」。`.dmg` 消失的原因已查清（10 分鐘逾時被當成取消）。**下一步是 M7b 真建置：使用者跑 `! bash dev/build-ide.sh`**（接線做法見「M7b 接進 clone 的做法」）。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態（2026-09-24 更新：M7b 第二次真建置的失敗原因已查清——Bazel 其實建置成功，失敗在 ApplicationInfo 缺 `majorReleaseDate`，已修，待第三次真建置驗證，見「M7b 第二次真建置」）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 第一次真建置（2026-09-21）因缺 `android/` 模組失敗，並抓到收尾 shutdown 的 bug，詳見「M7a 第一次真建置」。**M7a 第二次真建置成功（49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB），但 `.dmg` 做出來後被上游步驟刪掉、建置仍 exit 0**，見「M7a 第二次真建置」。`.dmg` 消失的原因已查清（10 分鐘逾時被當成取消）。**下一步是 M7b 第三次真建置：使用者跑 `! bash dev/build-ide.sh`**（接線做法見「M7b 接進 clone 的做法」）。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -1685,7 +1685,7 @@ mutation（主對話執行，拋棄式 worktree，9 條）：8 條紅，含前�
 量測腳本 `dev/m7a-validate-toolchain.sh` 已寫好並經**四輪冷讀**，但**真建置還沒跑過**，
 所以下面四個出口數字目前仍然全部是空的：wall clock、首次下載量、磁碟峰值、確切 artifact 目錄。
 
-**跑法**：`! bash dev/m7a-validate-toolchain.sh`（結果寫進 gitignore 的 `build/m7a/`）。
+**跑法**：`! bash dev/m7a-validate-toolchain.sh`（結果寫進 gitignore 的 `logs/m7a/`）。
 必須由使用者用 `!` 前綴親自跑：auto mode 的分類器會用 `[Code from External]` 擋掉 bazel，
 那是 harness 權限，跟第 7 節的第三方建置閘門是**兩道不同的門**，口頭授權只解得開後者。
 
@@ -1914,9 +1914,13 @@ Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑�
   插入後驗證（`<modules />` 9→0）、trap（shutdown 行 1→0）、stamp（舊 dmg 11→0）、exit 11（11→0）。
 - **下一步：看第二次真建置的失敗原因**，見下方「M7b 第二次真建置」。
 
-⚠️ **主對話讀不到 `build/` 了。** 2026-09-23 起 Bash 與讀檔工具對 `build/` 底下的檔案都被權限設定拒絕
-（`grep`、`tail`、`cp`、Read 全部 denied），而同一個 session 早先讀得到，所以是中途變的。
-建置 log 都在 `build/m7b/`，要看內容得請使用者用 `!` 跑 `grep`／`tail` 把輸出貼進對話。
+✅ **`build/` 讀不到的問題已解決（2026-09-24）。** 原因是 `~/.claude/settings.json` 的
+`permissions.deny` 有 `Read(./**/build/**/*)`，auto mode 連 Bash 的 `cat`／`grep`／`wc`／`cp`
+讀該路徑一併擋掉。那條 deny 本身是對的（RTLume 是 Gradle 專案），錯的是把里程碑 log 放進 `build/`。
+處置：`dev/build-ide.sh` 與 `dev/m7a-validate-toolchain.sh` 的輸出目錄改成 `logs/m7b`、`logs/m7a`，
+`.gitignore` 加 `/logs/`。之後主對話可以直接讀建置 log，不必請使用者轉貼。
+下面各節寫的 `build/m7a`、`build/m7b` 是當時的路徑，保留為歷史紀錄。
+第二次真建置的原始檔（`m7a-build.log` 等六個）已從 `build/m7b/` 複製到 `logs/m7b/`，所以那份 log 之後仍讀得到。`build/m7a/` 裡的 M7a 原始檔沒有複製，要回頭查得請使用者用 `!` 轉存——M7a 的結論已寫在下面，優先度低。
 
 #### M7b 第二次真建置（2026-09-23 21:17，使用者用 `!` 跑）
 
@@ -1929,9 +1933,31 @@ Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑�
   形狀像是設定或依賴解析錯誤，不是編到一半掛掉。
 - `dmg: MISSING` ＋ `m7a: ABORT: M7A_REQUIRE_DMG=1` 正確擋下：`artifacts` 那行指到的是舊的
   `out/pycharm-ce/artifacts`（1.23 GiB），裡面的舊檔案沒有被算成成功。stamp 機制在真環境生效。
-- 建置 log 只有 95 行（`build/m7b/m7a-build.log`），**內容還沒看過**（見上面 `build/` 權限那條）。
-- 最可能的原因：`product/build/dev.rtlume.ide.build.iml` 的依賴清單是照 PyCharm 的抄再刪掉 Python 與 TEST 項目，
-  從來沒有編譯驗證過。三輪冷讀都把這點列為「只有真建置能答」的殘留風險。
+- 建置 log 只有 95 行（當時在 `build/m7b/m7a-build.log`）。
+
+**失敗原因已查清（2026-09-24，讀完 log）——不是 Bazel，是 ApplicationInfo。**
+
+- **Bazel 其實成功了。** log 裡有 `INFO: Build completed successfully, 12 total actions`、
+  `Elapsed time: 59.345s`，`//rtlume-ide/build:i_build_target` 建出了 jar。
+  219,107 個 target 被 configure、`compile //rtlume-ide/build:build (kt: 2, java: 0)` 通過。
+- **所以 `dev.rtlume.ide.build.iml` 的依賴清單是對的。** 三輪冷讀列為「只有真建置能答」的那個殘留風險，
+  答案是：沒問題。這是這次跑最有價值的結論。
+- 磁碟 delta 0.0 MiB 的解讀當時猜錯了：不是「編譯還沒開始」，是 5,881 個 action cache hit
+  ——M7a 建 PyCharm 時已經把平台編過一遍，這次幾乎全部命中快取。
+- 真正的失敗在建置腳本**執行期**，Bazel 建完之後：
+  ```
+  Exception in thread "main" java.lang.IllegalStateException: majorReleaseDate may be omitted only for EAP
+      at org.jetbrains.intellij.build.ApplicationInfoPropertiesImpl.<init>(ApplicationInfoPropertiesImpl.kt:115)
+      at ...createCompilationContext(CompilationContextImpl.kt:142)
+  ```
+- 根因：`product/resources/idea/RTLumeApplicationInfo.xml` 的 `<build>` 標籤沒有 `majorReleaseDate`，
+  而 `<version eap="false">`。`ApplicationInfoPropertiesImpl.kt:113-116` 的規則是
+  **非 EAP 就必須有 `majorReleaseDate`**（值是 `uuuuMMdd`，`__` 開頭也算沒有）。
+  上游兩個範本都有：`IdeaApplicationInfo.xml` 是 `20260716`、`PyCharmCoreApplicationInfo.xml` 是 `20260721`。
+  當初從 PyCharm 抄骨架時這個屬性掉了。
+- 修法：`<build number="RL-__BUILD__" date="__BUILD_DATE__" majorReleaseDate="20260924"/>`。
+  沒有選 `eap="true"`——那條路會讓發行版在建置日起 30 天後拒絕啟動（同檔 `kt:104-112`）。
+- 這是 `createCompilationContext` 早期就炸的錯，修掉之後**後面還可能有下一個**，要再跑一次才知道。
 
 #### M7b 第一次真建置（2026-09-22，使用者用 `!` 跑）
 

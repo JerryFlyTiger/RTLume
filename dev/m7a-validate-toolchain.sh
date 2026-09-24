@@ -25,7 +25,7 @@
 set -u -o pipefail
 
 ROOT="${M7A_IC_ROOT:-$HOME/Developer/intellij-community}"
-OUT="${M7A_OUT_DIR:-$(cd "$(dirname "$0")/.." && pwd)/build/m7a}"
+OUT="${M7A_OUT_DIR:-$(cd "$(dirname "$0")/.." && pwd)/logs/m7a}"
 TIMEOUT_S="${M7A_TIMEOUT_S:-10800}"
 KILL_GRACE_S="${M7A_KILL_GRACE_S:-120}"
 SAMPLE_EVERY_S="${M7A_SAMPLE_EVERY_S:-30}"
