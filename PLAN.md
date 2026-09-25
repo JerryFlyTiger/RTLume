@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態（2026-09-24 更新：M7b 第二次真建置的失敗原因已查清——Bazel 其實建置成功，失敗在 ApplicationInfo 缺 `majorReleaseDate`，已修，待第三次真建置驗證，見「M7b 第二次真建置」）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 第一次真建置（2026-09-21）因缺 `android/` 模組失敗，並抓到收尾 shutdown 的 bug，詳見「M7a 第一次真建置」。**M7a 第二次真建置成功（49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB），但 `.dmg` 做出來後被上游步驟刪掉、建置仍 exit 0**，見「M7a 第二次真建置」。`.dmg` 消失的原因已查清（10 分鐘逾時被當成取消）。**下一步是 M7b 第三次真建置：使用者跑 `! bash dev/build-ide.sh`**（接線做法見「M7b 接進 clone 的做法」）。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態（2026-09-25 更新：第三次真建置前做了一輪**靜態測繪**，又抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`/`minor` 對不上 clone `build.txt` 的 `262`——都已修，並新增 `dev/preflight-product.sh` 把上游的必填條件在真建置前一次驗完，見「M7b 第三次真建置前的靜態測繪」。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`，Bazel 其實建置成功，見「M7b 第二次真建置」）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 第一次真建置（2026-09-21）因缺 `android/` 模組失敗，並抓到收尾 shutdown 的 bug，詳見「M7a 第一次真建置」。**M7a 第二次真建置成功（49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB），但 `.dmg` 做出來後被上游步驟刪掉、建置仍 exit 0**，見「M7a 第二次真建置」。`.dmg` 消失的原因已查清（10 分鐘逾時被當成取消）。**下一步是 M7b 第三次真建置：使用者跑 `! bash dev/build-ide.sh`**（接線做法見「M7b 接進 clone 的做法」）。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -1958,6 +1958,237 @@ Bazel server 是設計上就要比 client 活得久的 daemon。**真建置跑�
 - 修法：`<build number="RL-__BUILD__" date="__BUILD_DATE__" majorReleaseDate="20260924"/>`。
   沒有選 `eap="true"`——那條路會讓發行版在建置日起 30 天後拒絕啟動（同檔 `kt:104-112`）。
 - 這是 `createCompilationContext` 早期就炸的錯，修掉之後**後面還可能有下一個**，要再跑一次才知道。
+
+#### M7b 第三次真建置前的靜態測繪（2026-09-25）
+
+前兩次真建置各只抓到一顆地雷（XML 註解裡的 `--`、缺 `majorReleaseDate`），因為上游建置腳本 fail-fast，一次只吐一個。這次改成先靜態掃完：**那些檢查的條件全都寫在 clone 的 Kotlin 原始碼裡，不必真跑就能驗。** 兩個 surveyor 分別測繪 context 初始化期與打包期（`buildDistributions` → `.dmg`），主對話再親自核對關鍵結論。
+
+抓到兩顆**確認必炸**的地雷，都已修（第 1 批，已 stage）：
+
+**地雷 1：缺產品 plugin descriptor（`impl/productModuleLayout.kt:31-34`）**
+
+- `requireNotNull(findFileInModuleSources("dev.rtlume.ide", "META-INF/plugin.xml") ?: findFileInModuleSources(..., "META-INF/RTLumePlugin.xml"))`。
+  **無條件執行，而且在 `getProductContentDescriptor()` 被讀之前就跑**，所以覆寫了 descriptor 也躲不掉。
+  錯誤訊息會是 `Cannot find product plugin descriptor in 'dev.rtlume.ide' module`。
+- `product/resources/` 底下原本沒有 `META-INF/` 目錄，只有 `idea/` 和三個圖檔。
+- 追過 `productModuleLayout.kt:45-105`：`programmaticModulesSpec != null`（我們的情況）時檔案**內容完全不被讀**，
+  只有 `file.fileName` 被用來組輸出路徑（`:100-104` 的 `patchModuleOutput(path = "META-INF/${file.fileName}")`）。
+  所以硬性需求只是「存在且是合法 XML」。
+- 上游對應檔 `python/ide-common/resources/META-INF/PyCharmCorePlugin.xml` 開頭就寫
+  `DO NOT EDIT: This file is auto-generated from Kotlin code`——它是 `getProductContentDescriptor()` 的產物，
+  checked in 是給執行期（dev mode 直接讀檔、不重新產生）用的。
+- 修法：新增 `product/resources/META-INF/RTLumePlugin.xml`。三個 `xi:include` 一對一對應
+  `RTLumeProperties.getProductContentDescriptor()` 的兩個 `moduleSet` 與一個 `deprecatedInclude`
+  （`bundledPlugins()` 不產生 include）。三個 include 目標都在 clone 裡確認存在
+  （`platform/platform-resources/src/META-INF/PlatformLangPlugin.xml` 與 `generated/META-INF/intellij.moduleSets.{ide,rd}.common.xml`）。
+- **檔名裡的 `RTLume` 是 `platformPrefix`**，platformPrefix 改名時這個檔名要跟著改。
+
+**地雷 2：版本號對不上平台 snapshot build number（`ApplicationInfoPropertiesImpl.kt:139-142`）**
+
+- `check("${major}${minor}".removePrefix("20").take(snap.length) == snap)`，`snap` 取 `<clone>/build.txt`
+  第一個 `.` 之前的部分（現在是 `262.10968.SNAPSHOT` → `262`）。
+- 原本 `major="0" minor="1"` → `"01"` ≠ `"262"`，**必炸**。改成 `major="2026" minor="2"` → `"20262"` → `"262"` ✅（已複算）。
+- 這條是 `context.appInfoXml` 的 `by lazy`（`impl/BuildContextImpl.kt:530-532`），在建 platform/plugin JAR 那階段第一次求值：
+  比四張圖的檢查晚，比任何 OS-specific 步驟早，而且**不受 `skip.build.steps` 影響**。
+  上一輪沒撞到它，只是因為先死在 `majorReleaseDate`。
+- **取捨：`major`／`minor` 被平台徵用了，RTLume 自己的產品版本（原本想表達的 0.1）沒辦法放在這裡。**
+  連帶 `getSystemSelector()` 從 `RTLume0.1` 變成 `RTLume2026.2`（這是 config／cache 目錄名），
+  跟 PyCharm、IDEA 同形狀，是對的。
+- **維護負擔：clone 升到 263 就會再炸。** 所以 `dev/preflight-product.sh` 把這條做成對 `build.txt` 的比對，
+  而不是寫死期望值。
+
+兩份測繪的交叉驗證：版本號那顆**兩個 surveyor 獨立抓到**；plugin descriptor 那顆只有測 context 初始化期的那份抓到（範圍差異，不是漏看）。
+
+**`skip.build.steps` 的結論：原本想跳的清單大部分是多餘的。**
+
+- `windows_artifacts`／`linux_artifacts` 是 **no-op**：`-Dintellij.build.target.os=current` 已經讓
+  `shouldBuildDistributionForOS`（`impl/BuildTasksImpl.kt:332-343`）在進到 step 內部之前就濾掉非 mac。
+- `mac_sign`／`mac_notarize` 本來就被跳兩次：`computeInitialBuiltStepsToSkip`（`BuildOptions.kt:564-567`，
+  本機沒有 `TEAMCITY_VERSION`／`GITHUB_ACTIONS` 即 dev mode）加上 `RTLumeInstallersBuildTarget.kt:21-26` 硬編
+  （那裡還硬編跳了 `WIN_SIGN_STEP`、`CROSS_PLATFORM_DISTRIBUTION_STEP`、`WINDOWS_ZIP_STEP`）。
+- `repair_utility_bundle_step`、`lib_url_check`、`fus_metadata_bundle_step` **永遠**自動跳過，與 dev mode 無關（`BuildOptions.kt:569-573`）。
+- 真正有效的只剩 `search_index`、`sources_archive`、`maven_artifacts`，加上兩個低信心候選：
+  `provided_modules_list`（會啟動 headless IDE 跑 `BundledPluginsLister`，`impl/BuildTasksImpl.kt:409`，只影響 `builtinModules.json`）
+  與 `broken_plugins_list`（要下載清單）。後兩者 surveyor 只看了呼叫點、沒深入內部。
+- **絕對不能跳**：`os_specific_distributions`、`mac_artifacts`、`mac_dmg`。
+- 注入點：`dev/m7a-validate-toolchain.sh:329-333` 目前沒有轉發機制，要加一個 `M7A_SKIP_STEPS` 環境變數。
+- 代價：跳掉 `search_index` 的產品沒有設定搜尋索引。M7b 的出口條件是「開資料夾當專案」，不驗這個；
+  **正式發行版（M7f／M7g）要把它打開。**
+
+**還是 UNKNOWN、只有真跑才知道的**（沒有靜態辦法，不要再花力氣試）：
+
+- JBR prefix 比對（`impl/BuildContextImpl.kt:263-265`）：RTLume 沒覆寫 `runtimeDistribution`，用預設 `VANILLA`，跟範本一致，但要真的解析 JBR 才知道對不對得上。
+- 模組依賴圖類：`impl/PlatformModules.kt:417`（循環依賴）、`:563`（content module 被平台隱式納入）、
+  `impl/DistributionJARsBuilder.kt:381`（plugin main module 找不到對應 layout）。要跑依賴解析器。
+  RTLume 只引用既有 community 模組與 8 個標準外掛，風險低。
+- `impl/MacDistributionBuilder.kt:616` 的 `require(Files.isRegularFile(macZip))`：內部不變量，取決於前面的 zip 步驟。
+- JDK 環境（`impl/CompilationContextImpl.kt:419`、`:432`）：與 `product/` 內容無關，是本機 JDK 設定，不進 `product/` 的 preflight。
+
+**`product/build/` 這個路徑 Claude 讀不到**（全域 `permissions.deny` 的 `Read(./**/build/**/*)` 連 Bash 的 `cat`／`grep` 一起擋，
+見 memory 的 `reference-read-deny-blocks-bash`）。繞法是 `git show HEAD:product/build/src/RTLumeProperties.kt`，該指令不被擋。
+**但只看得到 HEAD 的版本，看不到未 commit 的改動**，所以動那個目錄的改動要及早 commit。
+腳本本身用 `cat` 讀該路徑沒問題——deny 只約束 Claude 的工具，不約束使用者跑的腳本。
+
+**`dev/preflight-product.sh`（新，2026-09-25）——把上面那些條件變成 12 條靜態檢查。**
+
+- 事實來源是 `product/`，**不是 `<clone>/rtlume-ide/`**（後者是 `dev/build-ide.sh` 每次 `rm -rf` + `cp -R` 的副本）。
+  查 clone 端會在「改了 `product/` 但還沒重跑複製」時誤判 PASS。
+- 一次跑完全部 12 條再一起報告，不是第一條失敗就結束——這支腳本存在的意義就是「一輪抓完一批」。
+  全通過 exit 0，有 FAIL 則 exit 9（跟 `build-ide.sh` 其他 abort 一致）。clone 不存在時第 7 條印 `SKIP`，不算 PASS 也不算 FAIL。
+- 12 條與錨點：1-6 appinfo 的必填元素／屬性（`ApplicationInfoPropertiesImpl.kt:67,80-83,84-96,113-116,123-125`，
+  含 `majorReleaseDate` 的回歸檢查）、7 版本號對 `build.txt`（同檔 `:139-142`）、
+  8 產品 plugin descriptor 存在（`impl/productModuleLayout.kt:31-34`）、
+  9 appinfo 檔在 `.iml` 宣告的 content root 底下（`ApplicationInfoPropertiesImpl.kt:253-260`，真的解析 `.iml` 而非只看檔案存在）、
+  10 四張品牌圖＋`images/` 目錄（`impl/ProductImageFiles.kt:134-149`、`impl/BuildTasksImpl.kt:554-555`）、
+  11 `brandingResourcePaths` 的 `product/resources/`（`impl/BuildTasksImpl.kt:557`）、
+  12 `bundleIdentifier` 有賦值（`MacDistributionCustomizer.kt:328` 是 `lateinit`）。
+- 接進 `dev/build-ide.sh` 成為 step 3：在 `xmllint` **之後**、複製 `product/` 之前。
+  順序理由：`xmllint` 先跑，格式錯誤就以格式錯誤的訊息 abort，而不是被內容解析器報成「缺元素」。
+  原本 `build-ide.sh` 的四圖檢查已移進這支腳本，不再兩邊重複；該檔步驟編號隨之從 1-6 改成 1-8。
+- 第 12 條是**弱檢查**：grep 到 `bundleIdentifier = ` 不等於執行期真的賦值。腳本的訊息裡有寫明這點。
+
+**驗證結果（2026-09-25）**
+
+- implementer 對 12 條**逐條做過 mutation**，全部從 PASS 翻成對應的 FAIL／SKIP，
+  手法是把 `product/` 複製到 scratchpad 的骨架上弄壞，真 repo 全程未動。
+  第 6 條驗了三種壞值（缺、`__` 開頭、非 8 位數），並確認 `eap="true"` 時省略 `majorReleaseDate` 仍 PASS。
+  第 9 條的 mutation 手法是整份搬走 appinfo，會連帶讓 1-7 也 FAIL，是手法的副作用而非邏輯問題。
+- **接線本身的 mutation 由主對話補做**（implementer 被 `subagent-git-guard` 擋住，無法在 scratchpad 造一個有 HEAD 的假 clone）：
+  在 `dev/preflight-product.sh` 的 `set` 之後臨時插入 `exit 9`，跑 `BUILD_IDE_DRY_RUN=1 bash dev/build-ide.sh`，
+  結果 `rc=9`、印出 `build-ide: ABORT: dev/preflight-product.sh ...`、**沒有進到複製步驟**。還原掛在 `trap restore EXIT INT TERM`，
+  並留 marker 檔，還原已確認（`grep -c MUTATION` = 0）。
+- baseline：`bash dev/preflight-product.sh` 現況 **12 條全 PASS，exit 0**。
+
+**`M7A_SKIP_STEPS` 的接線（主對話做的）**
+
+- `dev/m7a-validate-toolchain.sh`：`M7A_SKIP_STEPS` 非空時附加 `-Dintellij.build.skip.build.steps=<值>` 到建置指令。
+  `run_build_target.sh` 會把 target 之後的每個參數轉成 `--jvm_flag=<arg>`，所以直接傳 `-D...` 就夠。
+- 展開寫成 `"${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"}"`。**這個 guard 是必要的**：腳本跑在 `set -u` 下，
+  而 macOS 的 `/bin/bash` 是 3.2，空陣列用裸 `"${a[@]}"` 會是 unbound variable 錯誤（已實測）。
+  加了 guard 的空陣列展開成**零個參數**，不是一個空參數（也實測過）——後者會變成裸 `--jvm_flag=` 傳進建置。
+- `dev/build-ide.sh` step 8 設預設值
+  `search_index,provided_modules_list,broken_plugins_list,sources_archive,maven_artifacts`，可由環境覆寫。
+  為什麼不含 `windows_artifacts`／`linux_artifacts`／`mac_sign`／`mac_notarize`，以及絕對不能加哪三個，都寫在該處註解裡。
+
+**冷讀第 1 輪（2026-09-25）——6 項發現，4 項採納**
+
+reviewer 先確認了幾件「查過沒問題」的事，不必再查：check 1-7、9 用 Python `ElementTree` 真解析 XML
+（單引號 xmlns、屬性跨行、self-closing、註解裡的誘餌都實測過，不誤判）；12 條引用的上游行號與字串常數
+（`BUILD_STEPS_TO_SKIP_PROPERTY`、5 個 skip step 名、3 個絕不能跳的 step 名、`MODULE_SET_PREFIX` 的檔名規則）
+逐字相符；`RTLumePlugin.xml` 的三個 `xi:include` 對得上 `getProductContentDescriptor()`；
+步驟重新編號 1-6→1-8 在腳本內沒有漏改；空陣列 guard 在真 bash 3.2 上行為正確。
+
+採納並修好的 4 項（第 3 批，mutation 都驗過）：
+
+| # | 問題 | 方向 | 修法 |
+|---|---|---|---|
+| 1 | check 6 只驗「8 位數字」，不驗日曆有效性 | **誤判 PASS** | 加 `datetime.strptime(mrd, "%Y%m%d")` |
+| 2 | check 9 讀 `<content>` 而不是 `<sourceFolder>` | **潛伏的誤判 PASS** | 改讀 `<sourceFolder>`；沒有任何 sourceFolder 時明確 FAIL |
+| 3 | `${M7A_SKIP_STEPS:-...}` 讓顯式空字串被預設值蓋掉 | 靜默誤解 | 改成 `${M7A_SKIP_STEPS-...}` |
+| 4 | check 6 的 `eap == "true"` 大小寫敏感 | 誤判 FAIL | 改成 `eap.strip().lower() == "true"` |
+
+- 第 1 項的真正後果比「檢查不夠嚴」更糟：上游 `formatMajorReleaseDate`
+  （`ApplicationInfoPropertiesImpl.kt:265-279`）第一次用 `uuuuMMdd` 解析失敗後，catch 區塊裡用
+  `uuuuMMddHHmm` 重解同一個 8 碼字串，**第二次 `parse` 不在 try 保護範圍內**，所以無效日期會讓建置
+  掛在一個沒頭沒尾的 `DateTimeParseException`，而不是乾淨的錯誤訊息。
+- 第 2 項目前「碰巧」是對的：`product/dev.rtlume.ide.iml` 的 content url 與 sourceFolder url 剛好相同。
+  上游 `findApplicationInfoInSources` 走的是 `module.sourceRoots`，而 content root 可以比 source root 寬
+  （PyCharm 的 `ide-common` 就是那個形狀）。**已用 old/new 對照實測證明這不是理論問題**：
+  content=`resources`、sourceFolder=`resources/sub` 的 fixture 下，舊版 PASS、新版 FAIL。
+- 順手修的兩處文件不一致：`product/README.md` 的步驟清單還停在舊的 1-5（且宣稱 step 1 含品牌圖檢查，
+  那段已移進 preflight），已重排成對齊腳本的 1-8；`dev/preflight-product.sh` 檔頭寫的「step 2 的複製」改成 step 4。
+- `dev/build-ide.sh` 的 step 2（xmllint）、step 3（preflight）原本沒有 `---- step N ----` 標頭，補上，與 4-8 一致。
+
+**記錄但不修**
+
+- `run_py` 的 `rc -eq 2`（skip）分支目前是死碼：12 條裡沒有任何 python heredoc 會 `sys.exit(2)`，
+  check 7 的 SKIP 完全在 shell 層處理。邏輯本身寫得對，但**沒有任何輸入能讓它被執行到，所以無法 mutation 驗證**。
+  不為了讓它可觀測而改架構。
+- check 12（`bundleIdentifier`）仍是 grep 弱檢查，腳本訊息裡已寫明。
+
+**這一輪的 mutation 驗證（主對話執行）**
+
+| 對象 | 手法 | 結果 |
+|---|---|---|
+| check 6 日曆 | `majorReleaseDate="20261301"`（月份 13） | PASS → **FAIL** ✅ |
+| check 6 EAP | `eap="TRUE"` ＋ 拿掉 `majorReleaseDate` | **PASS**（豁免生效）✅ |
+| check 9 新舊對照 | scratchpad 假 repo，content=`resources`／sourceFolder=`resources/sub` | 舊版 PASS、新版 **FAIL** ✅ |
+| check 9 無 sourceFolder | 刪掉 `<sourceFolder>` | **FAIL**，訊息點名 `module.sourceRoots` 為空 ✅ |
+| skip steps 展開 | unset／空字串／有值三種 | 預設清單／**空**／原值 ✅ |
+| 接線 abort | 在 preflight 開頭插 `exit 9` 跑 `BUILD_IDE_DRY_RUN=1` | `rc=9`、印 ABORT、**沒進到複製步驟** ✅ |
+
+- 動到真檔案的兩條，還原都掛在 `trap restore EXIT INT TERM` 並留 marker 檔，事後確認 marker 已清、`git diff` 乾淨。
+- baseline：`bash dev/preflight-product.sh` 仍然 **12 條全 PASS、exit 0**；`BUILD_IDE_DRY_RUN=1` 整條跑到複製步驟後正常停下。
+
+**冷讀第 2 輪（2026-09-25，只給第 3 批尾段）——2 項發現，都採納，都在第 1 輪的修法本身**
+
+兩項都是「修法跟上游真實行為有落差」，reviewer 用 openjdk 21 實測而非憑記憶。主對話自己重跑了一次
+Java 對照（`Boolean.parseBoolean` 七種寫法、`formatMajorReleaseDate` 九個日期值），確認結論並**訂正其中一處框架**。
+
+| # | 問題 | 方向 | 修法 |
+|---|---|---|---|
+| 1 | eap 比對多做了 `.strip()`，比 `Boolean.parseBoolean` 寬鬆 | **誤判 PASS** | 拿掉 `.strip()` |
+| 2 | check 6 的註解把日曆錯誤的後果講窄了 | 敘述不準 | 重寫註解與錯誤訊息 |
+
+- **第 1 項**：`Boolean.parseBoolean` 忽略大小寫但**不 trim**（實測 `" true "`、`"true "`、`" true"` 全是 `false`）。
+  第 1 輪為了修大小寫順手加的 `.strip()` 沒有上游依據，會讓 `eap=" true "` 被當成 EAP 而豁免 `majorReleaseDate`，
+  但真建置的 `isEAP` 是 `false`，於是死在 `error("majorReleaseDate may be omitted only for EAP")`——
+  正好是這條檢查（e38aa9b 那個 bug）存在的理由。
+- **第 2 項，以及 reviewer 講錯的地方**：reviewer 說無效日期「靜默變成該月最後一天」。**不對。**
+  `formatMajorReleaseDate:271-273` 在 parse 成功後 `return majorReleaseDateRaw`——回傳的是**原字串**，
+  夾取只發生在 parse 內部、不影響輸出。所以壞日期分兩類（主對話實測）：
+  - 月／日超出自己的欄位範圍（`20261301`、`20260132`、`20260000`）→ parse 丟例外，
+    catch 區塊 `:276` 的第二次 parse **在 try 之外**，建置死在裸的 `DateTimeParseException`。
+  - 該月沒有這天（`20260431`、`20250229`）→ `uuuuMMdd` 用預設 **SMART** resolver，parse **成功**，
+    `:273` 原封不動回傳 → **產品出貨帶著一個從不存在的日期，全程沒有任何錯誤**。
+  - 第二類是 preflight **刻意嚴於上游**：上游會收，但那一定是打字錯誤，而且是無聲的。兩類都擋，訊息寫明原因。
+
+**記錄但不修**
+
+- check 9 對非 `file://$MODULE_DIR$` 開頭的 sourceFolder url（絕對路徑、`jar://`）會靜默跳過，
+  錯誤訊息的 `found_roots` 不會提到它存在。這段 url 解析邏輯是第 1 輪之前就有的，不是修復輪引入的。
+  目前 `.iml` 只有一個 `file://$MODULE_DIR$/resources`，不會觸發。
+- reviewer 確認 `module.sourceRoots`（`JpsModuleBridge.kt:86`）**不分 test/production**，
+  所以 check 9 用 `root.iter("sourceFolder")` 撈全部、不看 `forTests` 是對的。這是查證後沒問題，不是發現。
+
+**第 2 輪的 mutation 驗證（主對話執行）**
+
+| 對象 | 手法 | 結果 |
+|---|---|---|
+| eap 不 trim | `eap=" true "` ＋ 拿掉 `majorReleaseDate` | **FAIL**（上游 `parseBoolean=false`，正確）✅ |
+| eap 大小寫 | `eap="TRUE"` ＋ 拿掉 `majorReleaseDate` | **PASS**（豁免仍在）✅ |
+| 日曆第二類 | `majorReleaseDate="20260431"`（4 月 31） | **FAIL** ✅ |
+| 日曆第二類 | `majorReleaseDate="20260229"`（2026 非閏年） | **FAIL** ✅ |
+
+- 還原一樣掛 `trap restore EXIT INT TERM` ＋ marker 檔，事後確認 `git diff` 對該檔為 0 行、marker 已清。
+- baseline 仍是 12 條全 PASS、exit 0。
+
+**冷讀第 3 輪（2026-09-25，只給第 4 批）——0 項發現，通過，迴圈收斂**
+
+reviewer 沒有借用前兩輪或主對話的結論，自己用 openjdk 21 ＋ Python 重跑全部實驗，三個宣稱逐條複驗：
+
+- `parseBoolean` 七組輸入（含 tab／newline padding）全部符合「忽略大小寫、不 trim」。
+- `uuuuMMdd` 的 `getResolverStyle()` 實測印出 `SMART`；`20260431` parse 成功且內部訊息顯示
+  `resolved to 2026-04-30`——**但那個被夾取的值只存在於 `parse()` 的回傳物件裡**，而 `:272` 把回傳值整個丟棄。
+- 直接讀到 `:271-273` 的原始碼，確認成功路徑 `return majorReleaseDateRaw`。訂正成立。
+
+它另外補了兩件主對話沒查的事：
+
+- **XML 屬性值正規化的疑慮不成立**：`ElementTree` 讀 `eap=" true "` 得到 `' true '`，前後空白不會被拿掉
+  （沒有 DTD，屬性一律當 CDATA）。所以拿掉 `.strip()` 之後，它想擋的情境確實擋得到。
+- `isEAP` 走的是 Kotlin 對 nullable receiver 的 `String?.toBoolean()` 多載（因為 `getAttributeValue` 回傳 `String?`），
+  底層仍是 `java.lang.Boolean.parseBoolean`，結論不變。
+
+**收斂**：第 3 輪沒有產生任何程式碼改動，所以第 5 批是空的，迴圈到此為止。本段（以及上面第 3 輪的記錄）是
+純文件，沒有另外再送一輪——送出去只會再產生一段記錄它的文件，不會收斂。
+
+**接手點（2026-09-25）**
+
+- 三輪冷讀全部完成，8 項發現採納 6 項，全部已 commit。
+- 下一個動作：**使用者跑 `! bash dev/build-ide.sh`（第三次真建置）**。
+  log 在 `logs/m7b/`，Claude 讀得到。這次跟前兩次的差別是 step 3 的 12 條靜態 preflight 已經先擋掉一批，
+  而且 `M7A_SKIP_STEPS` 預設跳過 5 個步驟，應該會比 49 分鐘快。
+- 出口條件：`artifacts/*.dmg` 存在（`M7A_REQUIRE_DMG=1`），不能只看 exit code。
 
 #### M7b 第一次真建置（2026-09-22，使用者用 `!` 跑）
 

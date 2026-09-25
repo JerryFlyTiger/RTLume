@@ -5,7 +5,15 @@
   real brand assets are produced in M7e.
 -->
 <component xmlns="http://jetbrains.org/intellij/schema/application-info">
-  <version major="0" minor="1" eap="false"/>
+  <!-- major/minor are NOT free to choose: computeAppInfoXml (ApplicationInfoPropertiesImpl.kt:139-142)
+       checks "$major$minor".removePrefix("20").take(n) against the prefix of <clone>/build.txt, where
+       n is that prefix's length. The clone is on 262.10968.SNAPSHOT, so "2026" + "2" gives "20262" ->
+       "262" and matches. The earlier 0.1 gave "01" and would have failed the check. This is the
+       platform version, not an RTLume product version; dev/preflight-product.sh re-checks it against
+       build.txt because a clone update to 263 makes these values stale.
+       Consequence: getSystemSelector() (RTLumeProperties.kt) yields "RTLume2026.2", which names the
+       config and cache directories, the same shape PyCharm and IDEA produce. -->
+  <version major="2026" minor="2" eap="false"/>
   <!-- TODO(M7e): no domain is registered yet. PLAN.md records rtlume.com as unregistered and the
        trademark databases as unchecked, so this URL is a placeholder, not a claim. -->
   <company name="RTLume" url="https://example.invalid/rtlume" copyrightStart="2026"/>

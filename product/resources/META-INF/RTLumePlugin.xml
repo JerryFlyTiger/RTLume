@@ -1,0 +1,20 @@
+<!-- Product plugin descriptor for RTLume. The build regenerates this file's CONTENT from
+     RTLumeProperties.getProductContentDescriptor() and patches it into the module output
+     (productModuleLayout.kt:100-104 writes META-INF/<this file's name>), so the values below are
+     never read during a packaging build. What the build does require is that the file EXIST:
+     productModuleLayout.kt:31-34 does an unconditional requireNotNull for either
+     META-INF/plugin.xml or META-INF/${platformPrefix}Plugin.xml in the applicationInfoModule,
+     and it runs BEFORE getProductContentDescriptor() is consulted. Without this file the build
+     dies with "Cannot find product plugin descriptor in 'dev.rtlume.ide' module".
+
+     Upstream keeps the equivalent file checked in the same way and marks it auto-generated:
+     python/ide-common/resources/META-INF/PyCharmCorePlugin.xml. The contents here mirror what
+     getProductContentDescriptor() declares, so a dev-mode run (which reads the file instead of
+     regenerating it) sees the same platform as a packaged build. Keep the two in sync: the
+     includes below correspond one-for-one to the moduleSet/deprecatedInclude calls there.
+     bundledPlugins() produces no include of its own. -->
+<idea-plugin xmlns:xi="http://www.w3.org/2001/XInclude">
+  <xi:include href="/META-INF/PlatformLangPlugin.xml"/>
+  <xi:include href="/META-INF/intellij.moduleSets.ide.common.xml"/>
+  <xi:include href="/META-INF/intellij.moduleSets.rd.common.xml"/>
+</idea-plugin>

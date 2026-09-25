@@ -317,6 +317,20 @@ if ! : > "$STAMP"; then
   exit 9
 fi
 
+# Optional extra -D flags. run_build_target.sh turns every argument after the target into
+# --jvm_flag=<arg>, so a plain -D... is all that is needed. M7A_SKIP_STEPS is a comma-separated
+# list of BuildOptions step names; the property it feeds is documented at BuildOptions.kt:328
+# (BUILD_STEPS_TO_SKIP_PROPERTY) and unions with whatever the build target skips on its own.
+# The ${a[@]+...} guard is required: this script runs under `set -u`, and bare "${a[@]}" on an
+# empty array is an unbound-variable error in bash 3.2, which is what /bin/bash is on macOS.
+# Guarded, an empty array expands to no arguments at all -- not to one empty argument, which
+# would reach the build as a bare --jvm_flag= .
+SKIP_ARGS=()
+if [ -n "${M7A_SKIP_STEPS:-}" ]; then
+  SKIP_ARGS+=("-Dintellij.build.skip.build.steps=$M7A_SKIP_STEPS")
+  log "skipping build steps: $M7A_SKIP_STEPS"
+fi
+
 START=$SECONDS
 if [ -n "$BUILD_CMD" ]; then
   log "DRY RUN: $BUILD_CMD"
@@ -329,7 +343,8 @@ else
   "$TIMEOUT_BIN" -k "$KILL_GRACE_S" "$TIMEOUT_S" \
     /bin/bash "$ROOT/build/run_build_target.sh" "$ROOT" "$TARGET" \
     -Dintellij.build.target.os=current \
-    -Dintellij.build.target.arch=current > "$BUILD_LOG" 2>&1 &
+    -Dintellij.build.target.arch=current \
+    "${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"}" > "$BUILD_LOG" 2>&1 &
 fi
 # The build runs in the background and is waited on, rather than run in the foreground.
 # A foreground child makes bash defer signal handlers until the child returns, so a TERM

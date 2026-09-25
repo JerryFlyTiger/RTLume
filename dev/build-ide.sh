@@ -4,23 +4,29 @@
 #
 # What it does, in order (see product/README.md):
 #   1. preflight: clone present, community-only marker present, clone tag matches android/'s,
-#      GNU timeout present, the four brand-image files product/ needs are present
-#   2. rm -rf <clone>/rtlume-ide && cp -R product <clone>/rtlume-ide
-#   3. idempotently register both product/*.iml files in <clone>/.idea/modules.xml
-#   4. run ./build/jpsModelToBazelCommunityOnly.cmd from inside the clone (NOT
+#      GNU timeout present
+#   2. xmllint --noout every .iml/.xml under product/ (catches malformed XML with a clear
+#      message before dev/preflight-product.sh tries to parse the same files)
+#   3. dev/preflight-product.sh: statically verify every field the upstream build scripts
+#      require from product/ (appinfo, .iml, plugin descriptor, brand images) against the
+#      local clone's own Kotlin source, so a missing field aborts here instead of minutes into
+#      a real build
+#   4. rm -rf <clone>/rtlume-ide && cp -R product <clone>/rtlume-ide
+#   5. idempotently register both product/*.iml files in <clone>/.idea/modules.xml
+#   6. run ./build/jpsModelToBazelCommunityOnly.cmd from inside the clone (NOT
 #      jpsModelToBazel.cmd -- that script does not exist in this community-only clone;
 #      AGENTS.md:46 and this repo's own product/README.md used to say otherwise)
-#   5. verify the auto-generated `build` target actually landed under rtlume-ide/build/
-#   6. exec dev/m7a-validate-toolchain.sh, pointed at //rtlume-ide/build:i_build_target and
+#   7. verify the auto-generated `build` target actually landed under rtlume-ide/build/
+#   8. exec dev/m7a-validate-toolchain.sh, pointed at //rtlume-ide/build:i_build_target and
 #      requiring a .dmg in the artifacts (M7A_REQUIRE_DMG=1) -- that script already has its
 #      own timeout, disk sampling and Bazel-server cleanup; this script does not repeat any
 #      of that.
 #
-# Execution discipline (see CLAUDE.md): steps 1-5 are quick and run in the foreground; step 6
+# Execution discipline (see CLAUDE.md): steps 1-7 are quick and run in the foreground; step 8
 # execs (replaces this process) into a script that already runs its own multi-hour build
 # under `timeout -k`, so there is nothing left here to wait on.
 #
-# BUILD_IDE_DRY_RUN=1 stops after step 3 and skips jps/bazel entirely, so the copy and the
+# BUILD_IDE_DRY_RUN=1 stops after step 5 and skips jps/bazel entirely, so the copy and the
 # modules.xml edit -- the two things this script does that dev/m7a-validate-toolchain.sh does
 # not already cover -- can be exercised against a throwaway fake clone. See product/README.md.
 set -u -o pipefail
@@ -85,7 +91,7 @@ fi
 echo "build-ide: clone at $ROOT, tag $MATCHED_TAG (android/ at the same tag)"
 
 # ---- lock ---------------------------------------------------------------------------------
-# Same mkdir-based lock as dev/m7a-validate-toolchain.sh: steps 2-3 below write into the clone
+# Same mkdir-based lock as dev/m7a-validate-toolchain.sh: steps 4-5 below write into the clone
 # (rm/cp, modules.xml edit) and must not run twice concurrently.
 LOCK="$OUT/build-ide.lock"
 if ! mkdir "$LOCK" 2>/dev/null; then
@@ -93,10 +99,10 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   exit 10
 fi
 
-# Step 4 (below) execs jpsModelToBazelCommunityOnly.cmd, which itself runs bazel.cmd and
-# starts a Bazel server daemon that outlives it. If step 4 times out, fails, or this script is
+# Step 6 (below) execs jpsModelToBazelCommunityOnly.cmd, which itself runs bazel.cmd and
+# starts a Bazel server daemon that outlives it. If step 6 times out, fails, or this script is
 # interrupted, nothing else shuts that server down until dev/m7a-validate-toolchain.sh's own
-# handoff, so this trap mirrors that script's shutdown from the point step 4 starts.
+# handoff, so this trap mirrors that script's shutdown from the point step 6 starts.
 JPS_LOG="$OUT/jps-to-bazel.log"
 NEEDS_BAZEL_SHUTDOWN=0
 JPS_PID=""
@@ -128,19 +134,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# ProductImageFiles.kt requires all four of these even for a Mac-only build (BuildTasksImpl.kt:552-556).
-for f in \
-  images/win/product.ico \
-  images/mac/product.icns \
-  images/mac/dmg_background.tiff \
-  images/linux/product_128.png \
-; do
-  if [ ! -e "$REPO_ROOT/product/$f" ]; then
-    echo "build-ide: ABORT: $REPO_ROOT/product/$f is missing (run: python3 dev/make-placeholder-images.py)" >&2
-    exit 9
-  fi
-done
-
+# ---- step 2: well-formedness of every XML under product/ ---------------------------------
 # The JPS loader rejects a malformed .iml only after bazel has started and the sync has run for
 # minutes (the first real run died on a "--" inside an XML comment), so parse them up front.
 if ! command -v xmllint >/dev/null 2>&1; then
@@ -159,7 +153,18 @@ if [ "$XML_BAD" = 1 ]; then
   exit 9
 fi
 
-# ---- step 2: copy product/ into the clone as rtlume-ide/ ----------------------------------
+# ---- step 3: static preflight of product/'s contents -------------------------------------
+# Runs after xmllint on purpose: xmllint's job is to catch malformed XML with a clear
+# well-formedness error; dev/preflight-product.sh parses the same files to check their
+# *content* (required elements/attributes, version-vs-platform match, etc.), so letting
+# xmllint go first means a syntax error is reported as a syntax error, not as a confusing
+# "element missing" from a parser that never should have gotten this file.
+if ! "$REPO_ROOT/dev/preflight-product.sh"; then
+  echo "build-ide: ABORT: dev/preflight-product.sh found problems in product/ (see above)" >&2
+  exit 9
+fi
+
+# ---- step 4: copy product/ into the clone as rtlume-ide/ -----------------------------------
 # rm -rf first, then a plain copy: cp -R into an existing directory nests instead of
 # replacing it, so a second run without the rm would produce rtlume-ide/product/ instead of
 # rtlume-ide/, breaking the paths RTLumeProperties.kt resolves (see product/README.md).
@@ -167,7 +172,7 @@ rm -rf "$ROOT/rtlume-ide"
 cp -R "$REPO_ROOT/product" "$ROOT/rtlume-ide"
 echo "build-ide: copied product/ -> $ROOT/rtlume-ide"
 
-# ---- step 3: register both modules in .idea/modules.xml, idempotently --------------------
+# ---- step 5: register both modules in .idea/modules.xml, idempotently --------------------
 MODULES_XML="$ROOT/.idea/modules.xml"
 if [ ! -e "$MODULES_XML" ]; then
   echo "build-ide: ABORT: $MODULES_XML does not exist" >&2
@@ -223,7 +228,7 @@ if [ "$DRY_RUN" = 1 ]; then
   exit 0
 fi
 
-# ---- step 4: sync the JPS project model to Bazel ------------------------------------------
+# ---- step 6: sync the JPS project model to Bazel ------------------------------------------
 JPS_START=$SECONDS
 NEEDS_BAZEL_SHUTDOWN=1
 # Overridable so a dry run can exercise the shutdown trap against a fake bazel.cmd without a
@@ -244,7 +249,7 @@ if [ "$JPS_RC" != 0 ]; then
 fi
 echo "build-ide: jpsModelToBazelCommunityOnly.cmd done in $(( SECONDS - JPS_START ))s ($JPS_LOG)"
 
-# ---- step 5: verify the auto-generated section actually landed ---------------------------
+# ---- step 7: verify the auto-generated section actually landed ---------------------------
 if [ ! -e "$ROOT/rtlume-ide/BUILD.bazel" ]; then
   echo "build-ide: ABORT: $ROOT/rtlume-ide/BUILD.bazel does not exist after the sync" >&2
   exit 9
@@ -255,7 +260,7 @@ if ! grep -q 'name = "build"' "$ROOT/rtlume-ide/build/BUILD.bazel" 2>/dev/null; 
 fi
 echo "build-ide: rtlume-ide/build/BUILD.bazel has a build target"
 
-# ---- step 6: hand off to the M7a-validated build+measure script --------------------------
+# ---- step 8: hand off to the M7a-validated build+measure script --------------------------
 # From here on dev/m7a-validate-toolchain.sh owns the Bazel server and does its own locking;
 # drop this script's trap and lock explicitly (exec would drop the trap anyway, but being
 # explicit costs nothing).
@@ -266,4 +271,28 @@ export M7A_TARGET="//rtlume-ide/build:i_build_target"
 export M7A_LABEL="RTLume IDE"
 export M7A_OUT_DIR="$OUT"
 export M7A_REQUIRE_DMG=1
+# Steps worth skipping on a local M7b run, verified one by one against BuildOptions.kt rather than
+# guessed. Only these actually change anything:
+#   search_index      (searchableOptions.kt:72)   runs an IDE to build the settings search index
+#   provided_modules_list (BuildTasksImpl.kt:409) runs a headless IDE for builtinModules.json
+#   broken_plugins_list                           downloads the broken-plugins list
+#   sources_archive   (moduleSourceArchive.kt:45) packs a sources zip nobody reads here
+#   maven_artifacts                               publishes maven jars nobody consumes here
+# Deliberately NOT listed, because they are already skipped or are no-ops:
+#   windows_artifacts/linux_artifacts  shouldBuildDistributionForOS (BuildTasksImpl.kt:332-343)
+#                                      filters non-mac out before the step is reached, because
+#                                      dev/m7a-validate-toolchain.sh passes target.os=current
+#   mac_sign/windows_sign/cross_platform_dist/windows_zip_archive
+#                                      hard-coded in RTLumeInstallersBuildTarget.kt:21-26
+#   mac_sign/mac_notarize              also auto-skipped in development mode
+#                                      (computeInitialBuiltStepsToSkip, BuildOptions.kt:564-567)
+#   repair_utility_bundle_step/lib_url_check/fus_metadata_bundle_step
+#                                      always skipped regardless of mode (BuildOptions.kt:569-573)
+# NEVER add os_specific_distributions, mac_artifacts or mac_dmg: those produce the .dmg this
+# script exists to get. The cost of skipping search_index is a product with no settings-search
+# index, which M7b does not exercise -- M7f/M7g must build a release with these steps ON.
+# Overridable from the environment so a release-shaped run needs no edit here. The expansion is
+# ${VAR-default}, not ${VAR:-default}, so `M7A_SKIP_STEPS= bash dev/build-ide.sh` really does skip
+# nothing (a release-shaped run) instead of silently falling back to the development list.
+export M7A_SKIP_STEPS="${M7A_SKIP_STEPS-search_index,provided_modules_list,broken_plugins_list,sources_archive,maven_artifacts}"
 exec /bin/bash "$REPO_ROOT/dev/m7a-validate-toolchain.sh"

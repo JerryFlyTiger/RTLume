@@ -1,0 +1,391 @@
+#!/bin/bash
+# dev/preflight-product.sh: statically verify, BEFORE any real build, everything the upstream
+# IntelliJ build scripts require from product/ (RTLumeApplicationInfo.xml, the .iml module, the
+# product plugin descriptor, brand images). Motivation (see PLAN.md M7b): the real build is
+# fail-fast and reports one missing field at a time, and every check below is source-derived
+# from the local clone's Kotlin (default $HOME/Developer/intellij-community, same default as
+# dev/build-ide.sh:28 M7A_IC_ROOT), so it can all be verified without running bazel/gradle at
+# all. Two rounds of the real build already died on exactly this class of mistake ('--' inside
+# an XML comment; a missing build/@majorReleaseDate) -- this script exists to end that pattern.
+#
+# Checked out of RTLume/product/ (the source of truth), NOT <clone>/rtlume-ide/ -- the latter is
+# only a copy dev/build-ide.sh's step 4 makes with `rm -rf` + `cp -R`. Checking the clone copy
+# instead would silently pass on stale state after product/ changes but before a rebuild.
+#
+# This script is read-only: it never writes to product/ or to the clone.
+#
+# Usage: dev/preflight-product.sh   (no arguments; M7A_IC_ROOT overrides the clone path, same
+# variable dev/build-ide.sh uses)
+set -u -o pipefail
+
+ROOT="${M7A_IC_ROOT:-$HOME/Developer/intellij-community}"
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PRODUCT="$REPO_ROOT/product"
+APPINFO="$PRODUCT/resources/idea/RTLumeApplicationInfo.xml"
+
+PASS_COUNT=0
+FAIL_COUNT=0
+SKIP_COUNT=0
+
+pass() { echo "PASS  $1: $2"; PASS_COUNT=$((PASS_COUNT + 1)); }
+fail() { echo "FAIL  $1: $2"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
+skip() { echo "SKIP  $1: $2"; SKIP_COUNT=$((SKIP_COUNT + 1)); }
+
+# Runs a python3 check script (arguments after $2) that prints one message line to stdout and
+# exits 0 (pass) / 2 (skip) / anything else (fail). Used for every check that needs real XML
+# parsing instead of grep/sed against a namespaced document.
+run_py() {
+  local num="$1" desc="$2"
+  shift 2
+  local out rc
+  out="$(python3 "$@" 2>&1)"
+  rc=$?
+  if [ "$rc" -eq 0 ]; then
+    pass "$num" "$out"
+  elif [ "$rc" -eq 2 ]; then
+    skip "$num" "$out"
+  else
+    fail "$num" "${out:-$desc failed with no output (exit $rc)}"
+  fi
+}
+
+if [ ! -e "$APPINFO" ]; then
+  fail 1 "$APPINFO does not exist"
+  fail 2 "$APPINFO does not exist"
+  fail 3 "$APPINFO does not exist"
+  fail 4 "$APPINFO does not exist"
+  fail 5 "$APPINFO does not exist"
+  fail 6 "$APPINFO does not exist"
+  skip 7 "$APPINFO does not exist, cannot check version against platform snapshot"
+else
+
+# ---- check 1: <version> element with a 'major' attribute --------------------------------
+# ApplicationInfoPropertiesImpl.kt:67-68 -- `root.getChild("version")!!` then
+# `versionTag.getAttributeValue("major")!!`.
+run_py 1 "version/@major present" - "$APPINFO" <<'PY'
+import sys, xml.etree.ElementTree as ET
+NS = "{http://jetbrains.org/intellij/schema/application-info}"
+path = sys.argv[1]
+try:
+    root = ET.parse(path).getroot()
+except Exception as e:
+    print(f"cannot parse {path}: {e}")
+    sys.exit(1)
+version = root.find(f"{NS}version")
+if version is None:
+    print(f"<version> element missing in {path} (ApplicationInfoPropertiesImpl.kt:67)")
+    sys.exit(1)
+if version.get("major") is None:
+    print(f"<version> is missing required 'major' attribute in {path} (ApplicationInfoPropertiesImpl.kt:68)")
+    sys.exit(1)
+print(f'<version major="{version.get("major")}"> present')
+PY
+
+# ---- check 2: <names> element with 'product' and 'script' attributes --------------------
+# ApplicationInfoPropertiesImpl.kt:80-81 (shortProductName), :123 (launcherName = script!!).
+run_py 2 "names/@product and names/@script present" - "$APPINFO" <<'PY'
+import sys, xml.etree.ElementTree as ET
+NS = "{http://jetbrains.org/intellij/schema/application-info}"
+path = sys.argv[1]
+try:
+    root = ET.parse(path).getroot()
+except Exception as e:
+    print(f"cannot parse {path}: {e}")
+    sys.exit(1)
+names = root.find(f"{NS}names")
+if names is None:
+    print(f"<names> element missing in {path} (ApplicationInfoPropertiesImpl.kt:80-81,123)")
+    sys.exit(1)
+missing = [a for a in ("product", "script") if names.get(a) is None]
+if missing:
+    print(f"<names> is missing required attribute(s) {missing} in {path} (ApplicationInfoPropertiesImpl.kt:80-81,123)")
+    sys.exit(1)
+print(f'<names product="{names.get("product")}" script="{names.get("script")}"> present')
+PY
+
+# ---- check 3: <build> element with a 'number' attribute ---------------------------------
+# ApplicationInfoPropertiesImpl.kt:82-83.
+run_py 3 "build/@number present" - "$APPINFO" <<'PY'
+import sys, xml.etree.ElementTree as ET
+NS = "{http://jetbrains.org/intellij/schema/application-info}"
+path = sys.argv[1]
+try:
+    root = ET.parse(path).getroot()
+except Exception as e:
+    print(f"cannot parse {path}: {e}")
+    sys.exit(1)
+build = root.find(f"{NS}build")
+if build is None:
+    print(f"<build> element missing in {path} (ApplicationInfoPropertiesImpl.kt:82-83)")
+    sys.exit(1)
+if build.get("number") is None:
+    print(f"<build> is missing required 'number' attribute in {path} (ApplicationInfoPropertiesImpl.kt:82-83)")
+    sys.exit(1)
+print(f'<build number="{build.get("number")}"> present')
+PY
+
+# ---- check 4: build/@number must contain '-' --------------------------------------------
+# ApplicationInfoPropertiesImpl.kt:84-96 -- without a '-', productCode stays null and
+# `this.productCode = productCode!!` throws, unless ProductProperties sets a productCode
+# (RTLume's RTLumeProperties.kt does not).
+run_py 4 "build/@number contains '-'" - "$APPINFO" <<'PY'
+import sys, xml.etree.ElementTree as ET
+NS = "{http://jetbrains.org/intellij/schema/application-info}"
+path = sys.argv[1]
+try:
+    root = ET.parse(path).getroot()
+except Exception as e:
+    print(f"cannot parse {path}: {e}")
+    sys.exit(1)
+build = root.find(f"{NS}build")
+number = build.get("number") if build is not None else None
+if number is None:
+    print(f"build/@number missing, cannot check for '-' (ApplicationInfoPropertiesImpl.kt:84-96)")
+    sys.exit(1)
+if "-" not in number:
+    print(f'build/@number="{number}" has no \'-\'; productCode!! throws unless ProductProperties sets '
+          f'productCode (RTLume does not) (ApplicationInfoPropertiesImpl.kt:84-96)')
+    sys.exit(1)
+print(f'build/@number="{number}" contains \'-\'')
+PY
+
+# ---- check 5: <company> element with a 'name' attribute ---------------------------------
+# ApplicationInfoPropertiesImpl.kt:124-125.
+run_py 5 "company/@name present" - "$APPINFO" <<'PY'
+import sys, xml.etree.ElementTree as ET
+NS = "{http://jetbrains.org/intellij/schema/application-info}"
+path = sys.argv[1]
+try:
+    root = ET.parse(path).getroot()
+except Exception as e:
+    print(f"cannot parse {path}: {e}")
+    sys.exit(1)
+company = root.find(f"{NS}company")
+if company is None:
+    print(f"<company> element missing in {path} (ApplicationInfoPropertiesImpl.kt:124-125)")
+    sys.exit(1)
+if company.get("name") is None:
+    print(f"<company> is missing required 'name' attribute in {path} (ApplicationInfoPropertiesImpl.kt:124-125)")
+    sys.exit(1)
+print(f'<company name="{company.get("name")}"> present')
+PY
+
+# ---- check 6: majorReleaseDate required unless version/@eap="true" ----------------------
+# ApplicationInfoPropertiesImpl.kt:113-116: `majorReleaseDate == null || majorReleaseDate.
+# startsWith("__") -> error(...)`, guarded only by isEAP. Regression check for the exact bug
+# fixed in e38aa9b (appinfo had no majorReleaseDate at all).
+run_py 6 "build/@majorReleaseDate valid when not EAP" - "$APPINFO" <<'PY'
+import datetime, sys, xml.etree.ElementTree as ET
+NS = "{http://jetbrains.org/intellij/schema/application-info}"
+path = sys.argv[1]
+try:
+    root = ET.parse(path).getroot()
+except Exception as e:
+    print(f"cannot parse {path}: {e}")
+    sys.exit(1)
+version = root.find(f"{NS}version")
+eap = version.get("eap") if version is not None else None
+# Kotlin's String.toBoolean() is java.lang.Boolean.parseBoolean: case-insensitive but it does
+# NOT trim, so " true " is false upstream. No .strip() here on purpose -- stripping would make
+# this check treat a padded value as EAP and waive majorReleaseDate that the build still demands.
+if eap is not None and eap.lower() == "true":
+    print('version/@eap="true", majorReleaseDate not required (ApplicationInfoPropertiesImpl.kt:113-116)')
+    sys.exit(0)
+build = root.find(f"{NS}build")
+if build is None:
+    print("<build> missing, cannot check majorReleaseDate (ApplicationInfoPropertiesImpl.kt:113-116)")
+    sys.exit(1)
+mrd = build.get("majorReleaseDate")
+if mrd is None:
+    print("build/@majorReleaseDate is missing and version/@eap is not \"true\" (ApplicationInfoPropertiesImpl.kt:113-116)")
+    sys.exit(1)
+if mrd.startswith("__"):
+    print(f'build/@majorReleaseDate="{mrd}" starts with \'__\' (placeholder not filled in) (ApplicationInfoPropertiesImpl.kt:113-116)')
+    sys.exit(1)
+if not (len(mrd) == 8 and mrd.isdigit()):
+    print(f'build/@majorReleaseDate="{mrd}" is not 8 digits (uuuuMMdd) (ApplicationInfoPropertiesImpl.kt:113-116)')
+    sys.exit(1)
+# 8 digits is not enough. formatMajorReleaseDate (ApplicationInfoPropertiesImpl.kt:265-279)
+# parses the value with a uuuuMMdd DateTimeFormatter, and bad values split into two classes
+# (both verified against openjdk 21, which is what the build runs on):
+#   * month/day outside their own field range ("20261301", "20260132", "20260000") -> parse
+#     throws. The catch block at :276 re-parses with a 12-char uuuuMMddHHmm pattern, and that
+#     second parse sits *outside* the try, so the build dies on a bare DateTimeParseException
+#     with no indication of which field was wrong.
+#   * a day that does not exist in that month ("20260431", "20250229") -> the formatter uses
+#     the default SMART resolver, so the parse SUCCEEDS, and :273 returns the raw string
+#     unchanged. Nothing clamps it: the product ships a majorReleaseDate naming a date that
+#     never existed, with no error anywhere.
+# The second class is where this check is deliberately stricter than the build: upstream would
+# accept it, but it is always a typo, and it is silent. Reject both here, with a message.
+try:
+    datetime.datetime.strptime(mrd, "%Y%m%d")
+except ValueError:
+    print(f'build/@majorReleaseDate="{mrd}" is 8 digits but not a real calendar date (uuuuMMdd). '
+          f'The build either dies on an unguarded DateTimeParseException or, for a day that does '
+          f'not exist in that month, accepts it silently and ships it verbatim '
+          f'(ApplicationInfoPropertiesImpl.kt:265-279)')
+    sys.exit(1)
+print(f'build/@majorReleaseDate="{mrd}" is a valid 8-digit date')
+PY
+
+# ---- check 7: version major/minor must match the clone's platform snapshot --------------
+# ApplicationInfoPropertiesImpl.kt:139-142 (computeAppInfoXml): check("$major$minor".
+# removePrefix("20").take(snapshotBuildNumber.count()) == snapshotBuildNumber). Needs the
+# clone's build.txt, so it is SKIPped (not PASS/FAIL) when the clone is not present.
+if [ ! -d "$ROOT" ]; then
+  skip 7 "clone not found at $ROOT (override with M7A_IC_ROOT) -- cannot check version against platform snapshot"
+elif [ ! -f "$ROOT/build.txt" ]; then
+  skip 7 "$ROOT/build.txt does not exist -- cannot check version against platform snapshot"
+else
+  run_py 7 "version major/minor match platform snapshot" - "$APPINFO" "$ROOT/build.txt" <<'PY'
+import sys, xml.etree.ElementTree as ET
+NS = "{http://jetbrains.org/intellij/schema/application-info}"
+appinfo_path, build_txt_path = sys.argv[1], sys.argv[2]
+try:
+    root = ET.parse(appinfo_path).getroot()
+except Exception as e:
+    print(f"cannot parse {appinfo_path}: {e}")
+    sys.exit(1)
+version = root.find(f"{NS}version")
+major = version.get("major") if version is not None else None
+minor = version.get("minor") if version is not None else None
+if major is None or minor is None:
+    print("version/@major or version/@minor missing, cannot check against platform snapshot")
+    sys.exit(1)
+with open(build_txt_path) as f:
+    snap = f.readline().strip().split(".")[0]
+combined = (major + minor).removeprefix("20")[: len(snap)]
+if combined != snap:
+    print(f'major="{major}" minor="{minor}" -> "{major}{minor}".removePrefix("20")[:{len(snap)}]="{combined}" '
+          f'!= platform snapshot "{snap}" (from {build_txt_path}); update RTLumeApplicationInfo.xml after a '
+          f'clone version bump (ApplicationInfoPropertiesImpl.kt:139-142)')
+    sys.exit(1)
+print(f'major="{major}" minor="{minor}" matches platform snapshot "{snap}" (from {build_txt_path})')
+PY
+fi
+
+fi # $APPINFO exists
+
+# ---- check 8: product plugin descriptor exists -------------------------------------------
+# productModuleLayout.kt:31-34: unconditional requireNotNull for either META-INF/plugin.xml or
+# META-INF/${platformPrefix}Plugin.xml in the applicationInfoModule's sources, checked BEFORE
+# getProductContentDescriptor() is read. platformPrefix ("RTLume") comes from
+# product/build/src/RTLumeProperties.kt's init{} -- not hardcoded here beyond that filename
+# pattern, so a platformPrefix rename would make this check (correctly) start failing too.
+PLATFORM_PREFIX="$(sed -n 's/.*platformPrefix *= *"\([^"]*\)".*/\1/p' "$PRODUCT/build/src/RTLumeProperties.kt" 2>/dev/null | head -1)"
+if [ -z "$PLATFORM_PREFIX" ]; then
+  fail 8 "could not find platformPrefix assignment in $PRODUCT/build/src/RTLumeProperties.kt"
+elif [ -e "$PRODUCT/resources/META-INF/plugin.xml" ] || [ -e "$PRODUCT/resources/META-INF/${PLATFORM_PREFIX}Plugin.xml" ]; then
+  pass 8 "product plugin descriptor present (META-INF/plugin.xml or META-INF/${PLATFORM_PREFIX}Plugin.xml)"
+else
+  fail 8 "neither $PRODUCT/resources/META-INF/plugin.xml nor $PRODUCT/resources/META-INF/${PLATFORM_PREFIX}Plugin.xml exists (productModuleLayout.kt:31-34)"
+fi
+
+# ---- check 9: applicationInfoModule's .iml declares a SOURCE root containing idea/RTLumeApplicationInfo.xml
+# applicationInfoModule ("dev.rtlume.ide", set in RTLumeProperties.kt's init{}) must resolve to a
+# module whose source roots contain idea/${platformPrefix}ApplicationInfo.xml
+# (ApplicationInfoPropertiesImpl.kt:253-260, findApplicationInfoInSources). Parses the .iml's XML
+# instead of just checking the appinfo file exists, so a root move that leaves the file in place
+# on disk but off the module's roots is still caught.
+# It reads <sourceFolder>, NOT <content>: findApplicationInfoInSources walks module.sourceRoots,
+# and a content root can be wider than the source roots inside it (PyCharm's ide-common is that
+# shape). Right now the two happen to coincide in dev.rtlume.ide.iml; checking <content> would
+# still pass today but would silently accept a file that JPS cannot see once they diverge.
+APP_MODULE="$(sed -n 's/.*applicationInfoModule *= *"\([^"]*\)".*/\1/p' "$PRODUCT/build/src/RTLumeProperties.kt" 2>/dev/null | head -1)"
+IML="$PRODUCT/${APP_MODULE}.iml"
+if [ -z "$APP_MODULE" ]; then
+  fail 9 "could not find applicationInfoModule assignment in $PRODUCT/build/src/RTLumeProperties.kt"
+elif [ -z "$PLATFORM_PREFIX" ]; then
+  fail 9 "platformPrefix unknown (check 8 failed), cannot compute idea/\${platformPrefix}ApplicationInfo.xml"
+elif [ ! -e "$IML" ]; then
+  fail 9 "$IML does not exist (module name is applicationInfoModule=\"$APP_MODULE\" from RTLumeProperties.kt)"
+else
+  run_py 9 "$IML declares a source root containing idea/${PLATFORM_PREFIX}ApplicationInfo.xml" - "$IML" "$PRODUCT" "$APP_MODULE" "$PLATFORM_PREFIX" <<'PY'
+import sys, os, xml.etree.ElementTree as ET
+iml_path, product_dir, app_module, platform_prefix = sys.argv[1:5]
+try:
+    root = ET.parse(iml_path).getroot()
+except Exception as e:
+    print(f"cannot parse {iml_path}: {e}")
+    sys.exit(1)
+module_dir = os.path.dirname(iml_path)
+rel_target = f"idea/{platform_prefix}ApplicationInfo.xml"
+found_roots = []
+ok = False
+for folder in root.iter("sourceFolder"):
+    url = folder.get("url", "")
+    if not url.startswith("file://$MODULE_DIR$"):
+        continue
+    root_rel = url[len("file://$MODULE_DIR$"):].lstrip("/")
+    root_abs = os.path.normpath(os.path.join(module_dir, root_rel))
+    found_roots.append(root_rel or ".")
+    candidate = os.path.join(root_abs, rel_target)
+    if os.path.exists(candidate):
+        ok = True
+if ok:
+    print(f'{iml_path} source root(s) {found_roots} contain {rel_target}')
+    sys.exit(0)
+if not found_roots:
+    print(f'{iml_path} declares no <sourceFolder> under $MODULE_DIR$, so module.sourceRoots is '
+          f'empty and {rel_target} can never be found '
+          f'(ApplicationInfoPropertiesImpl.kt:253-260, module "{app_module}")')
+    sys.exit(1)
+print(f'{iml_path} source root(s) {found_roots} do NOT contain {rel_target} '
+      f'(ApplicationInfoPropertiesImpl.kt:253-260, module "{app_module}")')
+sys.exit(1)
+PY
+fi
+
+# ---- check 10: the four brand-image files, plus the images/ directory itself ------------
+# ProductImageFiles.kt:134-149 / BuildTasksImpl.kt:554-555 (verifyThatProductImageFilesExist,
+# called unconditionally from checkProductProperties, before compilation) -- required even for
+# a Mac-only build. Moved here from dev/build-ide.sh, which used to run this same loop inline.
+if [ ! -d "$PRODUCT/images" ]; then
+  fail 10 "$PRODUCT/images does not exist (ProductImageFiles.kt:134-149, BuildTasksImpl.kt:554-555)"
+else
+  IMG_MISSING=""
+  for f in \
+    images/win/product.ico \
+    images/mac/product.icns \
+    images/mac/dmg_background.tiff \
+    images/linux/product_128.png \
+  ; do
+    if [ ! -e "$PRODUCT/$f" ]; then
+      IMG_MISSING="$IMG_MISSING $f"
+    fi
+  done
+  if [ -z "$IMG_MISSING" ]; then
+    pass 10 "all four brand-image files present under $PRODUCT/images"
+  else
+    fail 10 "missing:$IMG_MISSING under $PRODUCT (run: python3 dev/make-placeholder-images.py) (ProductImageFiles.kt:134-149, BuildTasksImpl.kt:554-555)"
+  fi
+fi
+
+# ---- check 11: branding resource directory exists ----------------------------------------
+# BuildTasksImpl.kt:557 (checkPaths(properties.brandingResourcePaths, ...)) -- RTLumeProperties
+# points brandingResourcePaths at product/resources.
+if [ -d "$PRODUCT/resources" ]; then
+  pass 11 "$PRODUCT/resources exists (brandingResourcePaths)"
+else
+  fail 11 "$PRODUCT/resources does not exist (BuildTasksImpl.kt:557, brandingResourcePaths)"
+fi
+
+# ---- check 12: bundleIdentifier is set in the Mac customizer -----------------------------
+# MacDistributionCustomizer.kt:328 declares `lateinit var bundleIdentifier: String`; leaving it
+# unset throws UninitializedPropertyAccessException at build time. This is a WEAK check: it only
+# greps for the assignment text in Kotlin source, it does not prove the assignment actually runs
+# (e.g. it could be inside dead code or a conditional branch that is never taken).
+if grep -q 'bundleIdentifier *= *"' "$PRODUCT/build/src/RTLumeProperties.kt" 2>/dev/null; then
+  pass 12 "bundleIdentifier assignment found in $PRODUCT/build/src/RTLumeProperties.kt (MacDistributionCustomizer.kt:328; grep only, not proof it executes)"
+else
+  fail 12 "no 'bundleIdentifier = \"...\"' found in $PRODUCT/build/src/RTLumeProperties.kt (MacDistributionCustomizer.kt:328)"
+fi
+
+echo
+echo "preflight-product: $PASS_COUNT passed, $FAIL_COUNT failed, $SKIP_COUNT skipped"
+if [ "$FAIL_COUNT" -gt 0 ]; then
+  echo "preflight-product: FAILED: $FAIL_COUNT check(s)" >&2
+  exit 9
+fi
+exit 0

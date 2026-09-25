@@ -43,16 +43,21 @@ bash dev/build-ide.sh
 
 這個腳本會做：
 
-1. preflight（clone 存在、tag 對、`android/` 對、有 GNU timeout、品牌圖檔都在）。
-2. `rm -rf <clone>/rtlume-ide && cp -R product <clone>/rtlume-ide`
+1. preflight（clone 存在、tag 對、`android/` 對、有 GNU timeout）。
+2. `xmllint` 驗 `product/` 底下每個 `.xml` 的格式。
+3. `dev/preflight-product.sh`：12 條靜態檢查，把上游建置會驗的條件（appinfo 必填欄位、
+   版本號對 clone 的 `build.txt`、產品 plugin descriptor、`.iml` 的 source root、
+   四張品牌圖）在真建置前一次驗完。FAIL 就 abort（exit 9）。
+4. `rm -rf <clone>/rtlume-ide && cp -R product <clone>/rtlume-ide`
    （先刪再複製，是冪等的；`cp -R` 在目的地已存在時會變成「放進去」而不是「取代」，
    第二次執行就會變成 `rtlume-ide/product/`，所以一定要先 `rm -rf`）。
-3. 冪等地把兩個 `.iml` 註冊進 `<clone>/.idea/modules.xml`（已存在的條目不重複插入）。
-4. 在 clone 裡跑 `./build/jpsModelToBazelCommunityOnly.cmd`，讓它讀 `modules.xml` 產生
+5. 冪等地把兩個 `.iml` 註冊進 `<clone>/.idea/modules.xml`（已存在的條目不重複插入）。
+6. 在 clone 裡跑 `./build/jpsModelToBazelCommunityOnly.cmd`，讓它讀 `modules.xml` 產生
    `rtlume-ide/BUILD.bazel`、`rtlume-ide/build/BUILD.bazel` 的 `### auto-generated section`。
-5. 檢查上一步真的產生了 `name = "build"` 這個 target，再把 M7a 驗證過的
-   `dev/m7a-validate-toolchain.sh` 指向 `//rtlume-ide/build:i_build_target` 跑下去，
-   出口要求 `.dmg` 存在（`M7A_REQUIRE_DMG=1`）。
+7. 檢查上一步真的產生了 `name = "build"` 這個 target。
+8. 把 M7a 驗證過的 `dev/m7a-validate-toolchain.sh` 指向 `//rtlume-ide/build:i_build_target`
+   跑下去，出口要求 `.dmg` 存在（`M7A_REQUIRE_DMG=1`）。預設跳過 `search_index` 等 5 個
+   建置步驟，用 `M7A_SKIP_STEPS` 覆寫（設成空字串就一個都不跳）。
 
 `BUILD_IDE_DRY_RUN=1` 可以在不碰真 clone、不跑 jps/bazel 的情況下把前面幾步跑一遍，
 用來驗證腳本本身的邏輯（見腳本內註解）。
@@ -68,8 +73,8 @@ bash dev/build-ide.sh
 `product/build/BUILD.bazel` 目前只有手寫的 `i_build_target` 這個 `java_binary` 區塊
 （仿 `python/build/BUILD.bazel` 的形狀）。真正能建置所需的
 `### auto-generated section`（`build` target 等）要在這個目錄接進 clone、兩個模組都
-註冊進 `modules.xml` 之後，跑過同步腳本，才會被產生出來——`dev/build-ide.sh` 的第 4、5 步
-就是在做這件事，還沒有真的跑過（要等 M7b 之後的真建置驗證）。
+註冊進 `modules.xml` 之後，跑過同步腳本，才會被產生出來——`dev/build-ide.sh` 的第 6、7 步
+就是在做這件事（步驟編號已對齊腳本的 1-8），還沒有真的跑過（要等 M7b 之後的真建置驗證）。
 
 ## 目前還不存在的東西
 
