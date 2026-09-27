@@ -5,8 +5,9 @@
 # What it does, in order (see product/README.md):
 #   1. preflight: clone present, community-only marker present, clone tag matches android/'s,
 #      GNU timeout present
-#   2. xmllint --noout every .iml/.xml under product/ (catches malformed XML with a clear
-#      message before dev/preflight-product.sh tries to parse the same files)
+#   2. xmllint --noout every .iml/.xml/.svg under product/ (catches malformed XML with a clear
+#      message before dev/preflight-product.sh tries to parse the same files; .svg is XML too,
+#      and the same "--" inside a comment trap applies to it)
 #   3. dev/preflight-product.sh: statically verify every field the upstream build scripts
 #      require from product/ (appinfo, .iml, plugin descriptor, brand images) against the
 #      local clone's own Kotlin source, so a missing field aborts here instead of minutes into
@@ -152,7 +153,7 @@ while IFS= read -r f; do
     printf '%s\n' "$out" | head -3 >&2
     XML_BAD=1
   fi
-done < <(find "$REPO_ROOT/product" -type f \( -name '*.iml' -o -name '*.xml' \))
+done < <(find "$REPO_ROOT/product" -type f \( -name '*.iml' -o -name '*.xml' -o -name '*.svg' \))
 if [ "$XML_BAD" = 1 ]; then
   echo "build-ide: ABORT: malformed XML under $REPO_ROOT/product (see above)" >&2
   exit 9

@@ -21,7 +21,7 @@ out/
 # macOS
 .DS_Store
 
-# Python (dev/make-placeholder-images.py and dev/probes/*.py)
+# Python (dev/make-brand-images.py and dev/probes/*.py)
 __pycache__/
 
 # RTLume product/ (M7): the generic Gradle `build/` and IDE `*.iml` ignores above would also

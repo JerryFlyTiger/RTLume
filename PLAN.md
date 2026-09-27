@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -2386,6 +2386,62 @@ check 13 的 mutation 6 條由主對話在 repo 副本上執行，6/6 符合預�
   - `ProductivityFeaturesRegistry.xml not found`：M7b 的啟動就有（log 裡共 6 次）。產品缺 productivity 功能清單。
   - `LegacyExternalProductResourceUrls is deprecated`：來源是 JCEF 外掛，是棄用警告。產品沒提供自己的 `ExternalProductResourceUrls`。
 - 截圖視窗要用 `screencapture -l <CGWindowID>`。ID 用 scratchpad 的 `winid.swift` 查（這台沒有 PyObjC Quartz）。
+
+#### M7e 品牌資產（2026-09-27 開工）
+
+**設計（主對話畫稿，原稿在 `branding/`）**
+
+- 延續外掛圖示的 RL 字母（`plugin/src/main/resources/icons/rtlume.svg` 的同一組 path），底色從 `#3F8CFF` 延伸成 `#5EA2FF → #2F6FE6` 漸層。
+- `rtlume-app-icon.svg`（1024）：macOS 風格，824 方塊留 100 邊、圓角 185、陰影，RL 下方加一條方波（RTL 的時脈意象）。
+- `rtlume-app-icon-small.svg`（16）：只有 RL。方波在 32px 以下會糊成一條，實測過。
+- 對照規則：實際像素 <128 用 small，≥128 用大圖。`rtlume.svg`（64，About／歡迎畫面）用 small 放大。
+- splash（640×400＋`@2x`）與 DMG 背景：深藍底 `#16213A → #0B1222`，淡藍方波。文字用系統字型 Helvetica Neue 光柵化，產出物有 commit。
+- DMG 背景的箭頭對準 App (110,167) 與 Applications (340,167)。
+
+**偵察確認的事實（surveyor，clone 內 file:line）**
+
+- splash 不疊任何文字或進度條：`Splash.kt:48-50` 原樣畫圖，視窗大小＝圖片像素（`:31`）。XSD 的 `logoType` 只有 `url`（`ApplicationInfo.xsd:10-13`）。
+- splash 會自動找 `@2x`，但**永遠不找 `_dark`**：`iconUtil.kt:285` 把 `isDark` 寫死 `false`。所以不做深色 splash。
+- About（`AboutDialog.java:127`，60px）與歡迎畫面（`WelcomeScreenComponentFactory.java:91,163`）用 `icon svg=`，不是 splash。
+- Dock／視窗小圖示：`AppUIUtil.kt:218-233`，`size × pixScale ≥ 20` 用 `svg`，否則用 `svg-small`。
+- DMG：`makedmg.py:33-70` 寫死視窗 455×296、App (110,167)、Applications (340,167)。`.tiff` 被原樣複製（`MacDistributionBuilder.kt:722-726`）。
+- `.icns`／`.ico`／Linux png 由 `ProductImageFiles.kt` 在建置期打包，跟 ApplicationInfo 無關。Linux 不需要 svg 版（只有 FRONTEND 模式要）。
+
+**記錄但不做**
+
+- Windows 安裝程式還要 4 個檔（`win/headerlogo.bmp` 150×57、`win/logo.bmp` 164×314、`win/install.ico`、`win/uninstall.ico`，`ProductProperties.kt:97-102`）。Mac-only 建置不檢查。移到 M7g。
+- macOS 文件類型圖示（Finder 裡 `.sv` 檔的圖示）的注入點沒查到。之後要做再查。
+- DMG 背景只做單一解析度，Retina 上會略糊。
+
+**實作與冷讀**
+
+- implementer 把 `dev/make-placeholder-images.py` 改寫成 `dev/make-brand-images.py`（rsvg-convert＋iconutil＋sips，無 Pillow）。新增 `rtlume_logo@2x.png`。`dev/build-ide.sh` 的 xmllint preflight 擴到 `.svg`。preflight 13/13 PASS。
+- 第 1 輪冷讀：3 項，採納 2 項。
+  - 🟡 `write_scaled_svg` 用「整份檔案第一個 `>`」切 `<svg>` 標籤。原稿前加 XML 宣告或註解，寬高就靜默不改。修法：用 regex 找 `<svg\b[^>]*>`，寬高各必須換到一次，否則 ABORT；`\swidth` 避免誤改 `stroke-width`。
+  - `.gitignore` 註解還寫舊腳本名。
+  - 不修：中途失敗會留下新舊混雜的 `product/`。舊腳本就是這個結構，產出物有 commit，`git diff` 看得出來。
+- mutation 由主對話在 scratchpad 副本上跑，7 組共 9 個判定都符合預期（XML 宣告與 `stroke-width` 兩組各有新版／對照兩個判定）：
+  - 修法沒改變任何產出（8 檔逐位元相同）。
+  - 加 XML 宣告：新版 64、舊版 16。
+  - 缺 width 會 ABORT。
+  - `stroke-width` 不被誤改，拿掉 `\s` 就被改壞。
+  - ico 的 256 寫成 256 會丟 `struct.error`。
+  - icns 邊界改 `<=` 時 128 那張會變。
+  - `find` 拿掉括號會列出名為 `bogus.xml` 的目錄。
+- 已知沒有自動化覆蓋：產圖內容與 `<128` 切換規則沒有任何閘門檢查，`dev/gate.sh` 不跑產圖腳本。產出物有 commit，改動看 `git diff`。
+- 第 2 輪冷讀（只審尾段）：2 項，程式碼不修，冷讀迴圈到此收斂。
+  - 🟡 **已知靜默錯誤（不修）**：原稿在真正的 `<svg>` 前有註解，而註解裡剛好寫了帶 `width`／`height` 的 `<svg …>`，regex 會改到註解裡那個，真正的寬高不變。reviewer 已重現。不修的理由：四份原稿都沒有前置註解，要剛好在註解裡寫出帶寬高的假標籤。要在原稿加註解時記得這條。
+  - 本段 mutation 計數原本寫成 6 組，已更正。
+  - 已查證安全：屬性值含 `>`、單引號 width、`<svg:svg>`、換行分隔屬性，都是正確處理或 ABORT。
+
+**接手點（2026-09-27 夜，M7e 程式碼完成、已 commit）**
+
+- 下一步：請使用者跑 `! bash dev/build-ide.sh`，驗收：
+  - Finder 與 Dock 裡的 `RTLume.app` 圖示是新圖。
+  - 啟動時的 splash 是新圖，Retina 螢幕上清楚。
+  - About 對話框與歡迎畫面的圖示是 RL。
+  - 掛載 `.dmg` 後，視窗背景的箭頭對準 App 與 Applications 兩個圖示。
+- 之後是 M7f（出貨與閘門）。M7f 之前要先處理兩條授權待辦：`CFBundleGetInfoString` 的 JetBrains copyright、slang-server／verible 缺 LICENSE。
 
 **（已完成）舊接手點（2026-09-27 下午）**
 

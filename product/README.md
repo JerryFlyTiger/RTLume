@@ -44,7 +44,8 @@ bash dev/build-ide.sh
 這個腳本會做：
 
 1. preflight（clone 存在、tag 對、`android/` 對、有 GNU timeout）。
-2. `xmllint` 驗 `product/` 底下每個 `.xml` 的格式。
+2. `xmllint` 驗 `product/` 底下每個 `.iml`/`.xml`/`.svg` 的格式（SVG 也是 XML，同樣不能踩到
+   `--` in-comment 的雷）。
 3. `dev/preflight-product.sh`：13 條靜態檢查，把上游建置會驗的條件（appinfo 必填欄位、
    版本號對 clone 的 `build.txt`、產品 plugin descriptor、`.iml` 的 source root、
    四張品牌圖）在真建置前一次驗完。FAIL 就 abort（exit 9）。
@@ -81,12 +82,11 @@ bash dev/build-ide.sh
 
 ## 目前還不存在的東西
 
-- **品牌資產**（splash、About 頁圖等）—— M7e。`ProductImageFiles.kt` 要求的四個檔案
+- **品牌資產**（splash、About 頁圖等）—— M7e 已完成。`ProductImageFiles.kt` 要求的四個檔案
   （`images/{win/product.ico,mac/product.icns,mac/dmg_background.tiff,linux/product_128.png}`）
   與 `RTLumeApplicationInfo.xml` 參照的 `resources/{rtlume_logo.png,rtlume.svg,rtlume_16.svg}`
-  已經用 `dev/make-placeholder-images.py` 生成——純色 `#3F8CFF` 方塊，沒有文字、沒有第三方商標，
-  只是為了讓建置不會因為檔案缺失而失敗。真正的品牌設計仍是 M7e 的工作，程式碼裡的
-  `TODO(M7e)` 註解還留著。
+  由 `dev/make-brand-images.py` 從 `branding/` 下的 SVG 原稿光柵化產生，圖形內容以
+  `branding/*.svg` 為準，改動請先改 SVG 再重跑腳本。
 - **RTLume 外掛整合**（把 `../plugin/` 裝進這個 IDE）—— M7c 已完成，走的不是
   `bundledPluginModules` / `PluginLayout` 路線（D8 的 `withCustomAsset` 逃生口最終沒有用上），
   而是平台的 `third-party-plugins/` 目錄掃描（clone 的

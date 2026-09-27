@@ -358,7 +358,7 @@ else
   if [ -z "$IMG_MISSING" ]; then
     pass 10 "all four brand-image files present under $PRODUCT/images"
   else
-    fail 10 "missing:$IMG_MISSING under $PRODUCT (run: python3 dev/make-placeholder-images.py) (ProductImageFiles.kt:134-149, BuildTasksImpl.kt:554-555)"
+    fail 10 "missing:$IMG_MISSING under $PRODUCT (run: python3 dev/make-brand-images.py) (ProductImageFiles.kt:134-149, BuildTasksImpl.kt:554-555)"
   fi
 fi
 

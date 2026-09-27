@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="455" height="296" viewBox="0 0 455 296">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16213A"/>
+      <stop offset="1" stop-color="#0B1222"/>
+    </linearGradient>
+  </defs>
+  <rect width="455" height="296" fill="url(#bg)"/>
+  <text x="227.5" y="52" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="22" font-weight="600" fill="#FFFFFF">RTLume</text>
+  <text x="227.5" y="76" text-anchor="middle" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="12" fill="#9FB4D6">Drag RTLume to Applications to install</text>
+  <path d="M190 167 H262" stroke="#3F8CFF" stroke-width="4" stroke-linecap="round" fill="none"/>
+  <path d="M250 155 L264 167 L250 179" stroke="#3F8CFF" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  <path d="M0 272 H60 V256 H130 V272 H200 V256 H270 V272 H340 V256 H410 V272 H455" stroke="#3F8CFF" stroke-opacity="0.3" stroke-width="2" fill="none" stroke-linejoin="round"/>
+</svg>
