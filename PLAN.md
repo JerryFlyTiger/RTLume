@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態（2026-09-25 更新：第三次真建置前做了一輪**靜態測繪**，又抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`/`minor` 對不上 clone `build.txt` 的 `262`——都已修，並新增 `dev/preflight-product.sh` 把上游的必填條件在真建置前一次驗完，見「M7b 第三次真建置前的靜態測繪」。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`，Bazel 其實建置成功，見「M7b 第二次真建置」）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。M7a 第一次真建置（2026-09-21）因缺 `android/` 模組失敗，並抓到收尾 shutdown 的 bug，詳見「M7a 第一次真建置」。**M7a 第二次真建置成功（49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB），但 `.dmg` 做出來後被上游步驟刪掉、建置仍 exit 0**，見「M7a 第二次真建置」。`.dmg` 消失的原因已查清（10 分鐘逾時被當成取消）。**下一步是 M7b 第三次真建置：使用者跑 `! bash dev/build-ide.sh`**（接線做法見「M7b 接進 clone 的做法」）。M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改）。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit，打包端等 M7c。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**下一步是 M7d 打包端：把 RTLume 外掛 bundle 進這個 IDE，出口是 `.sv` 在 `RTLume.app` 裡有語法高亮與 LSP。**M7c 靜態偵察已完成，首選改走 `third-party-plugins/`（D8 已改），但**還沒有建置驗證過**。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -2182,13 +2182,98 @@ reviewer 沒有借用前兩輪或主對話的結論，自己用 openjdk 21 ＋ P
 **收斂**：第 3 輪沒有產生任何程式碼改動，所以第 5 批是空的，迴圈到此為止。本段（以及上面第 3 輪的記錄）是
 純文件，沒有另外再送一輪——送出去只會再產生一段記錄它的文件，不會收斂。
 
-**接手點（2026-09-25）**
+**接手點（2026-09-25）— ✅ 已完成，見下一段**
 
 - 三輪冷讀全部完成，8 項發現採納 6 項，全部已 commit。
 - 下一個動作：**使用者跑 `! bash dev/build-ide.sh`（第三次真建置）**。
   log 在 `logs/m7b/`，Claude 讀得到。這次跟前兩次的差別是 step 3 的 12 條靜態 preflight 已經先擋掉一批，
   而且 `M7A_SKIP_STEPS` 預設跳過 5 個步驟，應該會比 49 分鐘快。
 - 出口條件：`artifacts/*.dmg` 存在（`M7A_REQUIRE_DMG=1`），不能只看 exit code。
+
+#### M7b 第三次真建置（2026-09-27，使用者用 `!` 跑）— ✅ 成功，M7b 出口條件達成
+
+**結果：`.dmg` 產出，IDE 跑起來，資料夾開成專案。** 前兩次各死在一顆地雷（XML 註解裡的 `--`、缺
+`majorReleaseDate`），這次 `dev/preflight-product.sh` 的 12 條先擋在建置之前，真建置**一次通過、零 abort**。
+
+**數字（`logs/m7b/m7a-build.log`，1069 行）**
+
+| 項目 | 值 |
+|---|---|
+| wall clock | **248s**（08:56:48 → 09:01:06），`EXIT_CODE=0` |
+| 其中 `./build.sh` | 1m19s（pid 79889） |
+| `jpsModelToBazelCommunityOnly` | 16s |
+| `out/` 成長 | 5.73 → 7.84 GiB（delta **2.11 GiB**） |
+| Bazel 快取成長 | MonorepoBazel +0.3 MiB，其餘 0（**快取全熱**） |
+| 磁碟最低可用 | 65.78 GiB（最深 dip 9.37 GiB） |
+| `out/rtlume/artifacts` | 913.3 MiB |
+| `.dmg` | **445 MB** `rtlume-262.10968.SNAPSHOT-aarch64.dmg` |
+| `.sit` | 460 MB（＋ sha256／sha512） |
+| 跳過的步驟 | `search_index,provided_modules_list,broken_plugins_list,sources_archive,maven_artifacts` |
+
+248s 不能直接跟 M7a 第二次的 49 分鐘比：那次是首跑（下載 toolchain、冷快取），這次快取全熱又跳了 5 個步驟。
+
+**產物驗收（靜態，主對話逐項核對）**
+
+- `product-info.json`：`name=RTLume`、`productCode=RL`、`version=2026.2`、`buildNumber=262.10968.SNAPSHOT`、
+  `envVarBaseName=RTLUME`、`dataDirectoryName=RTLume2026.2`、`productVendor=RTLume`、launcher `../MacOS/rtlume`。
+  boot classpath 含 `dev.rtlume.ide.jar` 與 `eclipse.lsp4j.jar`。
+- `Info.plist`：`CFBundleIdentifier=dev.rtlume.ide`、`CFBundleName=RTLume`、`CFBundleExecutable=rtlume`、
+  `CFBundleIconFile=rtlume.icns`、`CFBundleVersion=RL-262.10968.SNAPSHOT`。
+  **preflight 的 check 12（`bundleIdentifier` 只能 grep）現在有真值佐證了。**
+- `.dmg` 內是 `RTLume.app`，JBR 打包在 `Contents/jbr`（`25.0.4+1-b508.27`）。
+- 建置 log 的 error/warn 掃過：只有 3 行 JDK `package ... not in java.desktop` 與 1 行 jsch agentproxy
+  重複 class，都是上游既有的，與 `product/` 無關。
+
+**🔴 兩輪冷讀的 mutation 清單當時卡在「編不動也跑不動」，現在解掉的三個 UNKNOWN**
+
+- **`FolderProjectOpenProcessor` 真的在產品裡**：從 `dist.all/lib/dev.rtlume.ide.jar` 解出
+  `META-INF/RTLumePlugin.xml`（建置期產生的版本，1.27 MB，不是我們 checked in 的那個 3-include 小檔），
+  裡面有 `<projectOpenProcessor implementation="com.intellij.platform.FolderProjectOpenProcessor" />`。
+  **第 1 輪冷讀發現 1（漏 `deprecatedInclude` 的 `PlatformLangPlugin.xml`）的修法經真建置驗證成立。**
+  當時判斷「不補也會建置全綠、壞的是跑起來之後」——這次沒機會驗那一半，因為修法已經在裡面了。
+- JBR prefix 比對（`impl/BuildContextImpl.kt:263-265`）：通過。
+- 模組依賴圖三項（`PlatformModules.kt:417`／`:563`、`DistributionJARsBuilder.kt:381`）與
+  `MacDistributionBuilder.kt:616` 的 `require(isRegularFile(macZip))`：全部通過。
+
+**冒煙測試（主對話執行，2026-09-27 09:05）**
+
+`hdiutil attach` → `open -n -a /Volumes/RTLume/RTLume.app --args <一個含 counter.sv 的資料夾>`。
+
+- 首次啟動，`~/Library/{Application Support,Caches,Logs}/RTLume/RTLume2026.2/` 三個目錄都是新建的。
+  **注意實際路徑是兩層 `RTLume/RTLume2026.2`**（`<company>/<selector>`），不是單層 `RTLume2026.2`。
+- `idea.log` 逐條確認：`IDE: RTLume (build #RL-262.10968.SNAPSHOT)`、`-Didea.platform.prefix=RTLume`、
+  `-Didea.vendor.name=RTLume`、`-Didea.paths.selector=RTLume2026.2`。
+- **開資料夾成功**：`ProjectUtil - Processors found for project in <dir>: text editor` →
+  `PlatformProjectOpenProcessor - Opening (async)` → `Project model for project m7b-smoke ... updated to version 1`，
+  並產生了 `indexing-diagnostic/m7b-smoke.e378cb62/`。截圖確認 Project Files 樹顯示 `.idea` 與 `counter.sv`。
+- **`.sv` 沒有語法高亮**——預期內，RTLume 的 Verilog 外掛是 M7d，這次沒 bundle。
+
+**這次真跑才看得到的 5 個待辦（都不擋 M7b，記在這裡不要忘）**
+
+1. 🔴 **`CFBundleGetInfoString` 寫著 `Copyright JetBrains s.r.o., (c) 2000-2026`。**
+   來源是上游硬編的範本 `platform/build-scripts/resources/mac/Contents/Resources/*.lproj/InfoPlist.strings`
+   （en／ja／ko／zh-Hant 五份，只有 `@@bundle_name@@`／`@@version@@`／`@@build@@`／`@@year@@` 是佔位符）。
+   **拿 community 建的產品掛 JetBrains 的 copyright 是授權問題，不只是品牌問題**，要在 M7f／M7g 之前解決，
+   併入第 7 節一起看。改法是覆寫這幾個資源檔。
+2. `LegacyExternalProductResourceUrls` 在啟動時記了一筆 **SEVERE**（建構子直接 `Logger.error`）：
+   要求產品自己實作 `ExternalProductResourceUrls` 並註冊成 service override，
+   否則 update URL／bug tracker URL 那些都還指著預設值。`BaseJetBrainsExternalProductResourceUrls` 是 JetBrains 專用的，
+   RTLume 要自己寫一個。
+3. 4 筆 `PluginManager - Environment-configured module is not found`：
+   `intellij.platform.jps.build`、`intellij.platform.jps.build.dependencyGraph`、`intellij.rd.client`、`intellij.platform.split`。
+   descriptor 引用了但發行包裡沒有。前兩個來自平台預設，後兩個跟 `rdCommon()` 有關
+   （第 2 輪冷讀當時判斷「`rdCommon()` 不是抄多的」，這次的證據顯示至少 `rd.client` 進了 descriptor 卻沒進包）。
+   目前不影響啟動與開專案，但要查清楚是無害還是缺件。
+4. `EditorColorsManagerImpl - Cannot find scheme: Classic Light from plugins: com.intellij`。
+5. `search_index` 這次被跳過，所以產品**沒有設定搜尋索引**。正式發行版（M7f／M7g）要把它打開。
+
+**接手點（2026-09-27）**
+
+- M7b 完成。`product/` 這條線從「編不動也跑不動」變成「建得出 `.dmg`、跑得起來、開得了資料夾」。
+- 下一個里程碑是 **M7d（把 RTLume 外掛 bundle 進這個 IDE）**，出口是 `.sv` 在 RTLume.app 裡有語法高亮與 LSP。
+  M7c 的靜態偵察（本檔上方）還沒有建置驗證過。
+- 重跑冒煙測試：`hdiutil attach <dmg>` 後 `open -n -a /Volumes/RTLume/RTLume.app --args <資料夾>`；
+  log 在 `~/Library/Logs/RTLume/RTLume2026.2/idea.log`。
 
 #### M7b 第一次真建置（2026-09-22，使用者用 `!` 跑）
 
