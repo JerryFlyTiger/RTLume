@@ -2275,6 +2275,98 @@ reviewer 沒有借用前兩輪或主對話的結論，自己用 openjdk 21 ＋ P
 - 重跑冒煙測試：`hdiutil attach <dmg>` 後 `open -n -a /Volumes/RTLume/RTLume.app --args <資料夾>`；
   log 在 `~/Library/Logs/RTLume/RTLume2026.2/idea.log`。
 
+#### M7c／M7d 打包端實作（2026-09-27）— 程式碼完成，等冷讀收斂與真建置
+
+**設計（兩份偵察後定案）**
+
+- hook 改用 **`MacDistributionCustomizer.copyAdditionalFiles(context, targetDir, arch)`**（clone `MacDistributionCustomizer.kt:417`，呼叫點 `impl/MacDistributionBuilder.kt:181`）。
+  它的 targetDir 就是 `Contents/`。
+  **不用** `ProductProperties.copyAdditionalFiles`：它寫進三平台共用的 `distAllDir`（`BuildTasksImpl.kt:234`），會把 arm64 執行檔帶進 Linux/Windows。M7c 小節原本寫的作法就此作廢。
+- staging 契約：`dev/build-ide.sh` 新 step 4 跑 `dev/stage-rtlume-bundle.sh <clone>/out/rtlume-bundle`，產出：
+  - `plugin/`：`buildPlugin` zip 解開、去掉頂層 `RTLume/` 那層。實測 `lib/` 有 `plugin-0.1.0.jar` 與 `plugin-0.1.0-searchableOptions.jar`。
+  - `bin-macos-arm64/`：slang-server（universal）、verible-verilog-format／lint（arm64），755。
+- Kotlin 複製成 `Contents/third-party-plugins/rtlume/{lib,bin}`。staging 不存在就 `error()`，不會靜默產出沒外掛的 IDE。bin 只在 aarch64 放。
+- `extraExecutables += "third-party-plugins/rtlume/bin/*"` 當 +x 保底（`updateExecutablePermissions`，`BuildTasksImpl.kt:261-289`）。
+- 純 JDK 複製（`Files.walk` + `COPY_ATTRIBUTES`），不引用 `org.jetbrains.intellij.build.io`，免改 BUILD.bazel／.iml。
+- `dev/preflight-product.sh` check 13：Kotlin 的 `communityHome.resolve("…")` 與 build-ide.sh 的呼叫參數必須一致，只看非註解行。
+
+**偵察確認、不必再查的事**
+
+- `com.intellij.modules.lsp` 在 `CommunityModuleSets.lsp()`，由 `ideCommon()` 帶進產品。外掛三個 `<depends>` 都有。
+- `third-party-plugins/` 的外掛以 `isBundled=true` 載入，since/until-build 檢查整段跳過（`PluginInitializationContext.kt:126-128`）。目錄名不影響載入。
+- 未簽章建置不會掃 Mach-O，也沒有檢查會拒絕陌生目錄。
+- `dev/m7a-validate-toolchain.sh` 用 `-Dintellij.build.target.arch=current`，只建 arm64。
+
+**冷讀**
+
+| 輪次 | 發現 | 採納 | 重點 |
+|---|---|---|---|
+| 1 | 7 | 4 | 跨檔 step 編號、README 過時；check 13 被註解裡的字串騙過；`rm -rf` 守衛太薄 |
+| 2 | 5 | 4 | 🔴 `rm -rf` 守衛可被多餘斜線繞過（`"$HOME//"`、`"//"`，reviewer 用隔離目錄實測 `rm -rf "<dir>//"` 會刪）；check 13 不認 `/* */` 區塊註解（潛伏的誤判 PASS）；shell 端只取第一個值 |
+
+第 1 輪不修的：複製沒包 `Dispatchers.IO`（兩個呼叫端已在 IO 上）；缺參數時錯誤訊息順序；symlink 會被展開（來源沒有 symlink）。
+check 13 的 mutation 6 條由主對話在 repo 副本上執行，6/6 符合預期（單邊改→FAIL、兩邊一起改→PASS、刪掉程式碼行→FAIL、多一個不同值→FAIL、呼叫行被註解掉→FAIL）。
+
+**真建置後要做的驗收**
+
+- `.dmg` 裡 `Contents/third-party-plugins/rtlume/{lib,bin}` 存在，bin 三檔 +x。
+- 開含 `counter.sv` 的資料夾：`.sv` 上色、LSP 診斷出現、階層工具視窗在。
+- `ps` 看 slang-server 的路徑在 `RTLume.app` 裡，證明走的是隨附層，不是 PATH。
+- `idea.log` 沒有 `dev.rtlume` 載入失敗。
+
+**新待辦**
+
+- 🔴 slang-server 與 verible 的 tarball **都沒附 LICENSE**。正式發行前要自己補上授權文字（verible 是 Apache-2.0）。與上面 `CFBundleGetInfoString` 那條授權待辦一起在 M7f 之前處理。
+- dry-run（`BUILD_IDE_DRY_RUN=1`）現在也會真的跑 gradle 與下載，因為 step 4 不受它影響。這是刻意的選擇。
+
+第 2 輪不修的：續行 `\` 會讓 check 13 抽不到值（誤判 FAIL，方向安全）；`$HOME` 未設定時訊息生硬（由第 3 輪修法 1 一併消失）。
+
+**第 3 輪修復（2026-09-27，implementer 做、未 stage）與 mutation**
+
+- 修法：守衛改白名單（`basename "$DEST"` 必須是 `rtlume-bundle`，拿掉 `$HOME` 比對）；check 13 Kotlin 端先剝 `/* */`；shell 端接受 `${ROOT}`、收集所有值、多值 FAIL。
+- mutation 由主對話在副本上跑，13/13 符合預期：
+  - 守衛（把 `rm -rf "$DEST"` 換成印標記再 exit 的副本，完全不刪東西）：`$HOME//`、`//`、`<x>//`、`not-bundle`、`rtlume-bundle/..` 都 exit 9 沒走到 rm；`…/rtlume-bundle` 與 `…/rtlume-bundle/` 走到 rm；拿掉白名單那行後 `$HOME//` 走到 rm（證明測試看得到守衛）。
+  - check 13：單行與無 `*` 的多行區塊註解誘餌 → PASS（舊版 preflight 對照 → FAIL）；註解外多一個值 → FAIL；`${ROOT}` → PASS（舊版 → FAIL）；多一行死碼呼叫帶不同值 → FAIL（舊版 → PASS，即舊 bug）；兩邊一起改 → PASS；只改 shell 端 → FAIL。
+- 第 3 輪冷讀：5 項，採納 4 項。
+  - 🟡 Kotlin 端的 `/\*.*?\*/` regex 不懂 `//` 邊界。`RTLumeProperties.kt` 的 `//` 註解裡已有 `MacOS/*`，之後只要加任何 KDoc 就會吞掉 resolve 那行，假 FAIL。
+  - 🟡 shell 端收集整行所有值，呼叫行的行尾 `#` 註解提到舊路徑就假 FAIL。
+  - 守衛註解說「絕不會刪到控制外的目錄」，比實際保證強。
+  - `\{?ROOT\}?` 不要求大括號成對。
+  - 不修：白名單不檢查父路徑（刻意取捨）。
+
+**第 4 輪修復與 mutation**
+
+- 修法：Kotlin 端改用逐字元 scanner（`strip_kotlin_comments`），認得 `"""`、`"…"`、`'…'`、`//`、巢狀 `/* */`；shell 端只取緊接腳本路徑後的第一個參數，`$ROOT` 與 `${ROOT}` 二選一；守衛註解改如實描述。
+- mutation 由主對話在副本上跑，23/23 符合預期。除了第 3 輪那組全部重跑，新增：
+  - D1：resolve 之後加 KDoc → PASS（第 3 輪 preflight 對照 → FAIL）。
+  - D2：呼叫行加行尾 `#` 註解帶舊路徑 → PASS（第 3 輪對照 → FAIL）。
+  - 巢狀 `/* /* */ decoy */` → PASS；把 scanner 的 `depth += 1` 拿掉 → FAIL。
+  - 字串裡有 `/*` 再加 KDoc → PASS；拿掉字串分支 → FAIL。
+  - `'"'` char literal、行尾 `//` 誘餌 → PASS；未閉合 `/*`、`$ROOT}` 不成對、呼叫行被註解 → FAIL。
+- 第 4 輪冷讀：2 項，程式碼都不修，本輪只記錄，冷讀迴圈到此收斂。
+  - 🟡 **已知假 PASS（不修）**：真呼叫改成用變數傳目的地（`"$STAGE_DEST"`），同時檔案裡另一行非註解程式碼（例如 usage echo）字面寫著 `stage-rtlume-bundle.sh "$ROOT/out/rtlume-bundle"`，check 13 會把那行當成呼叫而 PASS。主對話已在副本上重現。
+    不修的理由：要「呼叫改成間接引用」與「別處剛好留著吻合的字面值」兩個條件同時成立。要改 `build-ide.sh` 的呼叫寫法時，記得同步改 check 13。
+    （原本這裡寫「echo 字串被當成呼叫只會假 FAIL」是錯的：值不同時才是假 FAIL，值相同而真呼叫抽不到時是假 PASS。）
+  - Kotlin 字串模板再含引號（`"${f("x")}"`）會讓 scanner 誤判字串邊界。reviewer 用真實寫法試不出傷害，方向不確定，只記錄。
+  - 補充 mutation 由主對話執行：拿掉 scanner 的 `depth -= 1` → FAIL（鏡像 `depth += 1` 那條）。合計 24/24。
+
+**接手點（2026-09-27 晚，冷讀四輪收斂、已 commit）**
+
+- 下一步：請使用者跑 `! bash dev/build-ide.sh`，然後照上面「真建置後要做的驗收」逐項核對。
+
+**（已完成）舊接手點（2026-09-27 下午）**
+
+- 第 1、2 批都已冷讀完並 `git add -A`。
+- 當時的下一步：派一個 implementer 做第 3 輪修復（未 stage），然後主對話跑 mutation，再把 `git diff` 交 reviewer 冷讀。
+  1. `dev/stage-rtlume-bundle.sh` 的守衛改成白名單：`basename "$DEST"` 必須等於 `rtlume-bundle`（保留絕對路徑與 `..` 檢查，拿掉 `$HOME` 比對）。
+     mutation：`HOME=<scratch 假目錄>` 下傳 `"$HOME//"`、`"//"`、`<scratch>/x//`，都要在 rm 之前 exit 9。**絕對不要用真的 `$HOME` 或 `/` 測。**
+  2. `dev/preflight-product.sh` check 13 的 Kotlin 端：整檔先用 `re.sub(r'/\*.*?\*/', '', s, flags=re.DOTALL)` 剝掉區塊註解，再做行首 `//` 過濾。
+     mutation：在 resolve 那行前插一段沒有逐行 `*` 的 `/* communityHome.resolve("out/rtlume-bundle-DECOY") */`，要仍然 PASS。
+  3. check 13 的 shell 端：接受 `"$ROOT/…"` 與 `"${ROOT}/…"`；收集所有呼叫行的值，多個不同值就 FAIL。
+     mutation：`${ROOT}` 寫法要 PASS；多一行 `if false; then … "$ROOT/out/rtlume-bundle-OLD"; fi` 要 FAIL。
+- mutation 做法：`git checkout-index -a --prefix=<scratch>/mut/` 複製一份再改（`product/build/` 在 repo 裡讀不到，副本讀得到）。
+- 冷讀收斂後 commit，再請使用者跑 `! bash dev/build-ide.sh`，然後照上面「真建置後要做的驗收」逐項核對。
+
 #### M7b 第一次真建置（2026-09-22，使用者用 `!` 跑）
 
 - **在 jps 同步那步失敗（exit 9），幾分鐘內結束。** 前三步（preflight、複製、登記 modules.xml）都照設計跑完。

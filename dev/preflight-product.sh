@@ -9,7 +9,7 @@
 # an XML comment; a missing build/@majorReleaseDate) -- this script exists to end that pattern.
 #
 # Checked out of RTLume/product/ (the source of truth), NOT <clone>/rtlume-ide/ -- the latter is
-# only a copy dev/build-ide.sh's step 4 makes with `rm -rf` + `cp -R`. Checking the clone copy
+# only a copy dev/build-ide.sh's step 5 makes with `rm -rf` + `cp -R`. Checking the clone copy
 # instead would silently pass on stale state after product/ changes but before a rebuild.
 #
 # This script is read-only: it never writes to product/ or to the clone.
@@ -380,6 +380,137 @@ if grep -q 'bundleIdentifier *= *"' "$PRODUCT/build/src/RTLumeProperties.kt" 2>/
   pass 12 "bundleIdentifier assignment found in $PRODUCT/build/src/RTLumeProperties.kt (MacDistributionCustomizer.kt:328; grep only, not proof it executes)"
 else
   fail 12 "no 'bundleIdentifier = \"...\"' found in $PRODUCT/build/src/RTLumeProperties.kt (MacDistributionCustomizer.kt:328)"
+fi
+
+# ---- check 13: staging bundle path literal matches between RTLumeProperties.kt and build-ide.sh
+# RTLumeProperties.kt's MacDistributionCustomizer.copyAdditionalFiles (M7c) reads the plugin +
+# native-tool staging directory from a hardcoded communityHome.resolve("out/rtlume-bundle")
+# literal, and dev/build-ide.sh must stage into that exact same path (via
+# dev/stage-rtlume-bundle.sh) before the real build runs, or the packaged .dmg silently ships
+# without the RTLume plugin. There is no shared constant for this string across the shell script
+# and the Kotlin source, so this check exists purely to catch the two drifting.
+#
+# Extracts the literal from each file's non-comment lines rather than a plain grep across the
+# whole file: both files also mention "out/rtlume-bundle" inside comments (this very check's own
+# explanatory prose does too), so a plain grep would still PASS after only the comment is edited
+# to match and the code is left drifting.
+KT_FILE="$PRODUCT/build/src/RTLumeProperties.kt"
+BUILD_IDE_SH="$REPO_ROOT/dev/build-ide.sh"
+if [ ! -e "$KT_FILE" ]; then
+  fail 13 "$KT_FILE does not exist"
+elif [ ! -e "$BUILD_IDE_SH" ]; then
+  fail 13 "$BUILD_IDE_SH does not exist, cannot check it stages into the same path"
+else
+  run_py 13 "staging bundle path literal matches between RTLumeProperties.kt and build-ide.sh" - "$KT_FILE" "$BUILD_IDE_SH" <<'PY'
+import re, sys
+
+def strip_kotlin_comments(text):
+    # Character-level scanner: preserves raw strings ("""..."""), regular strings
+    # ("...", terminated same-line), and char literals ('...', terminated same-line)
+    # verbatim, so substrings inside them (e.g. "MacOS/*") are never mistaken for
+    # the start of a block comment. Drops // to end of line and /* ... */ (which
+    # nest in Kotlin) entirely, but keeps any newlines inside a block comment so
+    # line numbers of the surrounding code are unaffected.
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith('"""', i):
+            j = text.find('"""', i + 3)
+            end = n if j == -1 else j + 3
+            out.append(text[i:end])
+            i = end
+            continue
+        if c == '"' or c == "'":
+            quote = c
+            j = i + 1
+            while j < n and text[j] != '\n':
+                if text[j] == '\\':
+                    j += 2
+                    continue
+                if text[j] == quote:
+                    j += 1
+                    break
+                j += 1
+            out.append(text[i:j])
+            i = j
+            continue
+        if text.startswith('//', i):
+            j = text.find('\n', i)
+            if j == -1:
+                i = n
+            else:
+                out.append('\n')
+                i = j + 1
+            continue
+        if text.startswith('/*', i):
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if text.startswith('/*', j):
+                    depth += 1
+                    j += 2
+                    continue
+                if text.startswith('*/', j):
+                    depth -= 1
+                    j += 2
+                    continue
+                if text[j] == '\n':
+                    out.append('\n')
+                j += 1
+            i = j
+            continue
+        out.append(c)
+        i += 1
+    return ''.join(out)
+
+def code_lines(path, comment_prefixes):
+    with open(path) as f:
+        text = f.read()
+    lines = []
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        if any(stripped.startswith(p) for p in comment_prefixes):
+            continue
+        lines.append(line)
+    return lines
+
+kt_path, sh_path = sys.argv[1], sys.argv[2]
+
+with open(kt_path) as f:
+    kt_text = strip_kotlin_comments(f.read())
+kt_values = set()
+for m in re.finditer(r'communityHome\.resolve\("([^"]*rtlume-bundle[^"]*)"\)', kt_text):
+    kt_values.add(m.group(1))
+if not kt_values:
+    print(f'no non-comment communityHome.resolve("...rtlume-bundle...") literal found in {kt_path}')
+    sys.exit(1)
+if len(kt_values) > 1:
+    print(f'multiple differing communityHome.resolve("...rtlume-bundle...") literals found in {kt_path}: {sorted(kt_values)}')
+    sys.exit(1)
+kt_value = next(iter(kt_values))
+
+sh_lines = code_lines(sh_path, ("#",))
+sh_values = set()
+for line in sh_lines:
+    if "stage-rtlume-bundle.sh" not in line:
+        continue
+    for m in re.finditer(r'stage-rtlume-bundle\.sh"?\s+"\$(?:ROOT|\{ROOT\})/([^"]+)"', line):
+        sh_values.add(m.group(1))
+if not sh_values:
+    print(f'no non-comment call to stage-rtlume-bundle.sh with a "$ROOT/..." or "${{ROOT}}/..." destination argument found in {sh_path}')
+    sys.exit(1)
+if len(sh_values) > 1:
+    print(f'multiple differing stage-rtlume-bundle.sh destination arguments found in {sh_path}: {sorted(sh_values)}')
+    sys.exit(1)
+sh_value = next(iter(sh_values))
+
+if kt_value != sh_value:
+    print(f'staging path mismatch: {kt_path} resolves "{kt_value}" but {sh_path} stages into '
+          f'"$ROOT/{sh_value}" -- the real build would package an IDE without the RTLume plugin')
+    sys.exit(1)
+print(f'staging path "{kt_value}" matches between {kt_path} and {sh_path}')
+PY
 fi
 
 echo

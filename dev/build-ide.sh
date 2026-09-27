@@ -11,24 +11,29 @@
 #      require from product/ (appinfo, .iml, plugin descriptor, brand images) against the
 #      local clone's own Kotlin source, so a missing field aborts here instead of minutes into
 #      a real build
-#   4. rm -rf <clone>/rtlume-ide && cp -R product <clone>/rtlume-ide
-#   5. idempotently register both product/*.iml files in <clone>/.idea/modules.xml
-#   6. run ./build/jpsModelToBazelCommunityOnly.cmd from inside the clone (NOT
+#   4. dev/stage-rtlume-bundle.sh: build the RTLume plugin and fetch the three native tool
+#      binaries into <clone>/out/rtlume-bundle/, the staging directory RTLumeProperties.kt
+#      reads from at build time (plugin/ + bin-macos-arm64/*)
+#   5. rm -rf <clone>/rtlume-ide && cp -R product <clone>/rtlume-ide
+#   6. idempotently register both product/*.iml files in <clone>/.idea/modules.xml
+#   7. run ./build/jpsModelToBazelCommunityOnly.cmd from inside the clone (NOT
 #      jpsModelToBazel.cmd -- that script does not exist in this community-only clone;
 #      AGENTS.md:46 and this repo's own product/README.md used to say otherwise)
-#   7. verify the auto-generated `build` target actually landed under rtlume-ide/build/
-#   8. exec dev/m7a-validate-toolchain.sh, pointed at //rtlume-ide/build:i_build_target and
+#   8. verify the auto-generated `build` target actually landed under rtlume-ide/build/
+#   9. exec dev/m7a-validate-toolchain.sh, pointed at //rtlume-ide/build:i_build_target and
 #      requiring a .dmg in the artifacts (M7A_REQUIRE_DMG=1) -- that script already has its
 #      own timeout, disk sampling and Bazel-server cleanup; this script does not repeat any
 #      of that.
 #
-# Execution discipline (see CLAUDE.md): steps 1-7 are quick and run in the foreground; step 8
+# Execution discipline (see CLAUDE.md): steps 1-8 are quick and run in the foreground; step 9
 # execs (replaces this process) into a script that already runs its own multi-hour build
 # under `timeout -k`, so there is nothing left here to wait on.
 #
-# BUILD_IDE_DRY_RUN=1 stops after step 5 and skips jps/bazel entirely, so the copy and the
+# BUILD_IDE_DRY_RUN=1 stops after step 6 and skips jps/bazel entirely, so the copy and the
 # modules.xml edit -- the two things this script does that dev/m7a-validate-toolchain.sh does
 # not already cover -- can be exercised against a throwaway fake clone. See product/README.md.
+# (It does not skip step 4, dev/stage-rtlume-bundle.sh, which has no fake-clone equivalent and
+# always builds the real plugin and fetches the real binaries.)
 set -u -o pipefail
 
 ROOT="${M7A_IC_ROOT:-$HOME/Developer/intellij-community}"
@@ -99,10 +104,10 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   exit 10
 fi
 
-# Step 6 (below) execs jpsModelToBazelCommunityOnly.cmd, which itself runs bazel.cmd and
-# starts a Bazel server daemon that outlives it. If step 6 times out, fails, or this script is
+# Step 7 (below) execs jpsModelToBazelCommunityOnly.cmd, which itself runs bazel.cmd and
+# starts a Bazel server daemon that outlives it. If step 7 times out, fails, or this script is
 # interrupted, nothing else shuts that server down until dev/m7a-validate-toolchain.sh's own
-# handoff, so this trap mirrors that script's shutdown from the point step 6 starts.
+# handoff, so this trap mirrors that script's shutdown from the point step 7 starts.
 JPS_LOG="$OUT/jps-to-bazel.log"
 NEEDS_BAZEL_SHUTDOWN=0
 JPS_PID=""
@@ -164,7 +169,17 @@ if ! "$REPO_ROOT/dev/preflight-product.sh"; then
   exit 9
 fi
 
-# ---- step 4: copy product/ into the clone as rtlume-ide/ -----------------------------------
+# ---- step 4: stage the RTLume plugin and native tool binaries into the clone -------------
+# Builds the plugin (./gradlew :plugin:buildPlugin) and fetches slang-server and the two
+# verible binaries, laying them out under <clone>/out/rtlume-bundle/ in the contract
+# RTLumeProperties.kt reads from at build time. See dev/stage-rtlume-bundle.sh for the exact
+# layout; do not change it without updating that script and RTLumeProperties.kt together.
+if ! "$REPO_ROOT/dev/stage-rtlume-bundle.sh" "$ROOT/out/rtlume-bundle"; then
+  echo "build-ide: ABORT: dev/stage-rtlume-bundle.sh failed (see above)" >&2
+  exit 9
+fi
+
+# ---- step 5: copy product/ into the clone as rtlume-ide/ -----------------------------------
 # rm -rf first, then a plain copy: cp -R into an existing directory nests instead of
 # replacing it, so a second run without the rm would produce rtlume-ide/product/ instead of
 # rtlume-ide/, breaking the paths RTLumeProperties.kt resolves (see product/README.md).
@@ -172,7 +187,7 @@ rm -rf "$ROOT/rtlume-ide"
 cp -R "$REPO_ROOT/product" "$ROOT/rtlume-ide"
 echo "build-ide: copied product/ -> $ROOT/rtlume-ide"
 
-# ---- step 5: register both modules in .idea/modules.xml, idempotently --------------------
+# ---- step 6: register both modules in .idea/modules.xml, idempotently --------------------
 MODULES_XML="$ROOT/.idea/modules.xml"
 if [ ! -e "$MODULES_XML" ]; then
   echo "build-ide: ABORT: $MODULES_XML does not exist" >&2
@@ -228,7 +243,7 @@ if [ "$DRY_RUN" = 1 ]; then
   exit 0
 fi
 
-# ---- step 6: sync the JPS project model to Bazel ------------------------------------------
+# ---- step 7: sync the JPS project model to Bazel ------------------------------------------
 JPS_START=$SECONDS
 NEEDS_BAZEL_SHUTDOWN=1
 # Overridable so a dry run can exercise the shutdown trap against a fake bazel.cmd without a
@@ -249,7 +264,7 @@ if [ "$JPS_RC" != 0 ]; then
 fi
 echo "build-ide: jpsModelToBazelCommunityOnly.cmd done in $(( SECONDS - JPS_START ))s ($JPS_LOG)"
 
-# ---- step 7: verify the auto-generated section actually landed ---------------------------
+# ---- step 8: verify the auto-generated section actually landed ---------------------------
 if [ ! -e "$ROOT/rtlume-ide/BUILD.bazel" ]; then
   echo "build-ide: ABORT: $ROOT/rtlume-ide/BUILD.bazel does not exist after the sync" >&2
   exit 9
@@ -260,7 +275,7 @@ if ! grep -q 'name = "build"' "$ROOT/rtlume-ide/build/BUILD.bazel" 2>/dev/null; 
 fi
 echo "build-ide: rtlume-ide/build/BUILD.bazel has a build target"
 
-# ---- step 8: hand off to the M7a-validated build+measure script --------------------------
+# ---- step 9: hand off to the M7a-validated build+measure script --------------------------
 # From here on dev/m7a-validate-toolchain.sh owns the Bazel server and does its own locking;
 # drop this script's trap and lock explicitly (exec would drop the trap anyway, but being
 # explicit costs nothing).

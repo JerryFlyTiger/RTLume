@@ -45,17 +45,20 @@ bash dev/build-ide.sh
 
 1. preflight（clone 存在、tag 對、`android/` 對、有 GNU timeout）。
 2. `xmllint` 驗 `product/` 底下每個 `.xml` 的格式。
-3. `dev/preflight-product.sh`：12 條靜態檢查，把上游建置會驗的條件（appinfo 必填欄位、
+3. `dev/preflight-product.sh`：13 條靜態檢查，把上游建置會驗的條件（appinfo 必填欄位、
    版本號對 clone 的 `build.txt`、產品 plugin descriptor、`.iml` 的 source root、
    四張品牌圖）在真建置前一次驗完。FAIL 就 abort（exit 9）。
-4. `rm -rf <clone>/rtlume-ide && cp -R product <clone>/rtlume-ide`
+4. `dev/stage-rtlume-bundle.sh`：跑 `./gradlew :plugin:buildPlugin` 建置 RTLume 外掛，
+   抓 slang-server、verible-verilog-format、verible-verilog-lint 的 macos-arm64 執行檔，
+   staging 到 `<clone>/out/rtlume-bundle/{plugin,bin-macos-arm64}`（M7c）。
+5. `rm -rf <clone>/rtlume-ide && cp -R product <clone>/rtlume-ide`
    （先刪再複製，是冪等的；`cp -R` 在目的地已存在時會變成「放進去」而不是「取代」，
    第二次執行就會變成 `rtlume-ide/product/`，所以一定要先 `rm -rf`）。
-5. 冪等地把兩個 `.iml` 註冊進 `<clone>/.idea/modules.xml`（已存在的條目不重複插入）。
-6. 在 clone 裡跑 `./build/jpsModelToBazelCommunityOnly.cmd`，讓它讀 `modules.xml` 產生
+6. 冪等地把兩個 `.iml` 註冊進 `<clone>/.idea/modules.xml`（已存在的條目不重複插入）。
+7. 在 clone 裡跑 `./build/jpsModelToBazelCommunityOnly.cmd`，讓它讀 `modules.xml` 產生
    `rtlume-ide/BUILD.bazel`、`rtlume-ide/build/BUILD.bazel` 的 `### auto-generated section`。
-7. 檢查上一步真的產生了 `name = "build"` 這個 target。
-8. 把 M7a 驗證過的 `dev/m7a-validate-toolchain.sh` 指向 `//rtlume-ide/build:i_build_target`
+8. 檢查上一步真的產生了 `name = "build"` 這個 target。
+9. 把 M7a 驗證過的 `dev/m7a-validate-toolchain.sh` 指向 `//rtlume-ide/build:i_build_target`
    跑下去，出口要求 `.dmg` 存在（`M7A_REQUIRE_DMG=1`）。預設跳過 `search_index` 等 5 個
    建置步驟，用 `M7A_SKIP_STEPS` 覆寫（設成空字串就一個都不跳）。
 
@@ -73,8 +76,8 @@ bash dev/build-ide.sh
 `product/build/BUILD.bazel` 目前只有手寫的 `i_build_target` 這個 `java_binary` 區塊
 （仿 `python/build/BUILD.bazel` 的形狀）。真正能建置所需的
 `### auto-generated section`（`build` target 等）要在這個目錄接進 clone、兩個模組都
-註冊進 `modules.xml` 之後，跑過同步腳本，才會被產生出來——`dev/build-ide.sh` 的第 6、7 步
-就是在做這件事（步驟編號已對齊腳本的 1-8），還沒有真的跑過（要等 M7b 之後的真建置驗證）。
+註冊進 `modules.xml` 之後，跑過同步腳本，才會被產生出來——`dev/build-ide.sh` 的第 7、8 步
+就是在做這件事（步驟編號已對齊腳本的 1-9），還沒有真的跑過（要等 M7b 之後的真建置驗證）。
 
 ## 目前還不存在的東西
 
@@ -84,9 +87,16 @@ bash dev/build-ide.sh
   已經用 `dev/make-placeholder-images.py` 生成——純色 `#3F8CFF` 方塊，沒有文字、沒有第三方商標，
   只是為了讓建置不會因為檔案缺失而失敗。真正的品牌設計仍是 M7e 的工作，程式碼裡的
   `TODO(M7e)` 註解還留著。
-- **RTLume 外掛整合**（把 `../plugin/` 裝進這個 IDE）—— M7c，spike 見決策 D8。
-  `RTLumeProperties.kt` 裡目前**沒有**把 RTLume 外掛加進
-  `bundledPluginModules`，只留了 TODO 說明兩條候選路線。
+- **RTLume 外掛整合**（把 `../plugin/` 裝進這個 IDE）—— M7c 已完成，走的不是
+  `bundledPluginModules` / `PluginLayout` 路線（D8 的 `withCustomAsset` 逃生口最終沒有用上），
+  而是平台的 `third-party-plugins/` 目錄掃描（clone 的
+  `PluginDescriptorLoader.kt:432-449`）。`RTLumeProperties.kt` 的
+  `createMacCustomizer().copyAdditionalFiles` 會把 `dev/stage-rtlume-bundle.sh` 產出的
+  `<clone>/out/rtlume-bundle/plugin/` 整棵複製到 `RTLume.app/Contents/third-party-plugins/rtlume/`，
+  arm64 build 另外把 `bin-macos-arm64/`（slang-server、verible-verilog-format、
+  verible-verilog-lint）複製到 `.../rtlume/bin/` 並加上 `extraExecutables` 讓它們保有執行權限。
+  `dev/preflight-product.sh` 的 check 13 確保 `out/rtlume-bundle` 這個路徑字面值在
+  `RTLumeProperties.kt` 與 `dev/build-ide.sh` 兩邊一致。
 - **Linux / Windows 客製化**（file associations、安裝程式外觀等）—— M7g，
   `RTLumeProperties.kt` 裡的 `createWindowsCustomizer` / `createLinuxCustomizer`
   先留最小實作。
