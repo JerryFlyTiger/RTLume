@@ -1,0 +1,10 @@
+# dev/smoke-ide.sh: SEVERE lines in idea.log are allowed only if they contain one of the
+# fixed strings below (grep -F, one per line, "#"-prefixed lines are comments and blank
+# lines are ignored). Every SEVERE line the smoke test's own run of idea.log produces must
+# match at least one entry here, or the smoke test FAILs and prints the unmatched lines.
+#
+# Deliberately empty of allowances right now (M7f-4): against the M7f-0 .dmg this makes the
+# SEVERE check FAIL, catching exactly the two known-noisy classes logged at IDE startup
+# (LegacyExternalProductResourceUrls, ProductivityFeaturesRegistry.xml not found -- see
+# PLAN.md M7f-2). Add a line here only once a SEVERE has been identified as harmless
+# platform noise that M7f-2 (or a later milestone) is not expected to remove.

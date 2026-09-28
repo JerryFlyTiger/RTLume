@@ -1,0 +1,9 @@
+<!-- M7f-2 SEVERE 2: ProductivityFeaturesRegistryImpl.java:44 (myFeatureConfigurationSources) marks
+     this a required classpath resource; it logs a SEVERE via Logger.error() at startup
+     (:73, readFromXml() returning false, ApplicationManager.isUnitTestMode() false) whenever it
+     is missing. readFromXml() (:83-95) only reads this file's <group> children (JDOMUtil.load()
+     just needs a well-formed document, see java/ide-resources/resources/
+     ProductivityFeaturesRegistry.xml's <component> root for the convention this follows);
+     RTLume has no "Productivity Guide" features of its own to register, so this is
+     intentionally empty. -->
+<component/>

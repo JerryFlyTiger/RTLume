@@ -287,13 +287,25 @@ export M7A_TARGET="//rtlume-ide/build:i_build_target"
 export M7A_LABEL="RTLume IDE"
 export M7A_OUT_DIR="$OUT"
 export M7A_REQUIRE_DMG=1
-# Steps worth skipping on a local M7b run, verified one by one against BuildOptions.kt rather than
-# guessed. Only these actually change anything:
-#   search_index      (searchableOptions.kt:72)   runs an IDE to build the settings search index
-#   provided_modules_list (BuildTasksImpl.kt:409) runs a headless IDE for builtinModules.json
-#   broken_plugins_list                           downloads the broken-plugins list
-#   sources_archive   (moduleSourceArchive.kt:45) packs a sources zip nobody reads here
-#   maven_artifacts                               publishes maven jars nobody consumes here
+# Steps worth skipping, verified one by one against BuildOptions.kt rather than guessed. M7b
+# skipped all five of these for a fast local dev-mode build; M7f-3 turns three of them back on
+# because a release build needs what they produce:
+#   search_index          (searchableOptions.kt:72)   builds the Preferences/Settings search
+#                          index. Skipping it ships a product where searching Settings for a
+#                          feature by name silently finds nothing -- fine for a throwaway M7b dev
+#                          build, not for something users install.
+#   provided_modules_list  (BuildTasksImpl.kt:409)     runs a headless IDE to write
+#                          builtinModules.json, which the platform's plugin-compatibility checks
+#                          (does this plugin's since-build/until-build match what's actually
+#                          bundled) read at runtime. Without it those checks silently no-op.
+#   broken_plugins_list                                downloads the broken-plugins list so the
+#                          plugin manager can warn about/block known-bad third-party plugins
+#                          instead of silently allowing them.
+# Still skipped in a release build -- neither is something this project ships or needs:
+#   sources_archive   (moduleSourceArchive.kt:45) packs a sources zip nobody reads here; M7f does
+#                      not publish source archives.
+#   maven_artifacts                               publishes maven jars for other projects to
+#                      depend on; RTLume is an end-user IDE, not a library other builds consume.
 # Deliberately NOT listed, because they are already skipped or are no-ops:
 #   windows_artifacts/linux_artifacts  shouldBuildDistributionForOS (BuildTasksImpl.kt:332-343)
 #                                      filters non-mac out before the step is reached, because
@@ -305,10 +317,9 @@ export M7A_REQUIRE_DMG=1
 #   repair_utility_bundle_step/lib_url_check/fus_metadata_bundle_step
 #                                      always skipped regardless of mode (BuildOptions.kt:569-573)
 # NEVER add os_specific_distributions, mac_artifacts or mac_dmg: those produce the .dmg this
-# script exists to get. The cost of skipping search_index is a product with no settings-search
-# index, which M7b does not exercise -- M7f/M7g must build a release with these steps ON.
-# Overridable from the environment so a release-shaped run needs no edit here. The expansion is
+# script exists to get.
+# Overridable from the environment so a different-shaped run needs no edit here. The expansion is
 # ${VAR-default}, not ${VAR:-default}, so `M7A_SKIP_STEPS= bash dev/build-ide.sh` really does skip
-# nothing (a release-shaped run) instead of silently falling back to the development list.
-export M7A_SKIP_STEPS="${M7A_SKIP_STEPS-search_index,provided_modules_list,broken_plugins_list,sources_archive,maven_artifacts}"
+# nothing instead of silently falling back to this default list.
+export M7A_SKIP_STEPS="${M7A_SKIP_STEPS-sources_archive,maven_artifacts}"
 exec /bin/bash "$REPO_ROOT/dev/m7a-validate-toolchain.sh"

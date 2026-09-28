@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態（2026-09-28：**M7e、M7f-0 完成，現在做 M7f（出貨與閘門）**，拆解見「M7f 拆解」。以下為 2026-09-27 的舊狀態）（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -2540,6 +2540,246 @@ check 13 的 mutation 6 條由主對話在 repo 副本上執行，6/6 符合預�
 - idea.log 兩個 SEVERE（`LegacyExternalProductResourceUrls` deprecated、`ProductivityFeaturesRegistry.xml not found`）
   舊 session 就有 22 次，不是這次造成的。留給 M7f 的冒煙測試處理。
 - 驗收後原設定目錄已還原。還原後的舊設定不是新使用者，所以不會自動換成 One Dark 或開連字，要手動在設定裡選。
+
+#### M7f 拆解（2026-09-28 開工）
+
+- **M7f-1 授權**：slang-server／verible 的 LICENSE（與上游要求的第三方授權）放進 repo `licenses/`，
+  照 One Dark 那條路複製進 `Contents/license/`。
+- **M7f-2 啟動 SEVERE**：產品實作 `ExternalProductResourceUrls`；處理 `ProductivityFeaturesRegistry.xml not found`。
+- **M7f-3 search_index**：發行版建置打開設定搜尋索引。
+- **M7f-4 冒煙測試**：`dev/smoke-ide.sh`，掛載 `.dmg`、用隔離設定目錄啟動、開含 `.sv` 的資料夾，
+  用 log 與 `ps` 驗證外掛載入、LSP 走隨附路徑、診斷、格式化；log 不得有新的 SEVERE。
+- **CI 不建 IDE（決定）**：首次建置下載約 8 GB、峰值 28.6 GiB、49 分鐘，而 `gate.yml` 跑在 `ubuntu-24.04`，
+  產出也不是 macOS。IDE 建置與冒煙測試留在本機，由使用者用 `!` 跑。M7g 做 Linux 時再重新評估。
+- 順序：先偵察（兩個 surveyor：冒煙測試；授權＋SEVERE＋search_index），再依結果派 implementer。
+  M7f-1～3 都改 `product/`／`dev/`，最後一起一次真建置，冒煙腳本當驗收。
+
+**M7f 偵察結論（2026-09-28，兩個 surveyor）**
+
+- 授權：
+  - slang-server 是 MIT。另有 BSL-1.0 的兩個 vendored header，以及靜態連結的 slang（MIT）、reflect-cpp（MIT）、ctre（Apache-2.0）、fmt（MIT）。
+  - verible 是 Apache-2.0。它的 Bazel 外部依賴還沒查。
+  - preflight 原本完全沒有授權檔的守衛，One Dark 那份也沒有。
+- `ExternalProductResourceUrls`：
+  - 決定放在外掛端。產品描述加 `alias("com.intellij.modules.rtlume")`。
+  - 外掛用 optional depends 掛 `rtlume-product.xml` 宣告 `overrides="true"`，只在 RTLume 裡生效。
+  - 不選 `product/` 的理由：`dev.rtlume.ide` 只有 resources 根。加 Kotlin 原始碼根要動 `.iml` 與 Bazel。
+  - clone 裡沒有「最小化產品」的範本可抄，MPS 也有同樣兩個 SEVERE。
+- `ProductivityFeaturesRegistry.xml`：`ProductivityFeaturesRegistryImpl.java:44-73` 把它當必要資源。範本只存在於 java／python 模組。
+  產品要自己在 `product/resources/` 放一份。
+- 其他啟動警告：
+  - `jps.build*`、`platform.split` 判斷無害。
+  - `Classic Light` 是上游顯示名稱與 scheme 名稱不一致，WARN 級，無害。
+  - `rd.client` 仍未查清。
+- 建置步驟：打開 `search_index`、`provided_modules_list`、`broken_plugins_list`。`sources_archive`、`maven_artifacts` 維持跳過。
+  search_index 在 `third-party-plugins/` 複製之前跑，不會索引 RTLume 外掛。外掛有自己的 searchableOptions jar。
+- 冒煙測試：
+  - 隔離設定：`RTLUME_VM_OPTIONS` 指向 scratch vmoptions，內含 `idea.{config,system,plugins,log}.path`。
+  - `-Didea.trust.all.projects=true`（`TrustedProjects.kt:104`）可跳過 Trust 對話框，不寫任何檔。
+  - EULA 對非 JetBrains vendor 直接跳過。
+  - LSP 流量：debug category `#com.intellij.platform.lsp.impl.logging.LanguageServiceLoggerService`
+    會寫出 `<log>/language-services/*.log`，可以 grep `publishDiagnostics`。
+  - 格式化：CLI `rtlume format -d` 經 `FormattingServiceUtil` 走外掛的 verible 路徑。
+  - SEVERE：用允許清單比對，不要求零筆。
+- 派工（2026-09-28，三個 implementer 平行，檔案不重疊）：
+  - M7f-1＋3：`licenses/`、stage、build-ide、`copyAdditionalFiles`、preflight。
+  - M7f-2：`plugin/`、`product/resources/`、`getProductContentDescriptor`。
+  - M7f-4：`dev/smoke-ide.sh`、`dev/smoke/`。
+
+**M7f 實作結果（2026-09-28，第 1 批，已 `git add -A`，冷讀中）**
+
+- M7f-1＋3：
+  - 授權檔鎖到上游版本或 commit。
+    - slang-server 的依賴：slang `9d75946e`、reflect-cpp `a26047a4`、ctre `62252118`、fmt 12.2.0、兩個 BSL header。
+    - verible 的依賴：abseil、nlohmann_json、protobuf、re2、zlib。另 8 個純 Bazel 規則不附，理由在 `licenses/README.md`。
+  - preflight check 16 守授權檔。check 15 的 `known_other_names` 加了 `licenses`。preflight 16/16 PASS。
+  - `M7A_SKIP_STEPS` 預設只跳 `sources_archive,maven_artifacts`。
+- M7f-2：
+  - `RtlumeExternalProductResourceUrls` 加 `rtlume-product.xml`（optional depends `com.intellij.modules.rtlume`）。
+  - 產品端加 `alias()` 和 `<module value>`，外加 `ProductivityFeaturesRegistry.xml`（`<component/>`）。
+  - `verifyPlugin` 判定相容：IU 262.10968.63、PY 262.10315.174。閘門全綠，新測試 13 條。
+- M7f-4：`dev/smoke-ide.sh` 有 10 項檢查。對 M7f-0 dmg 實跑，1～9 PASS，第 10 項（SEVERE）FAIL，正好抓到那兩類舊 SEVERE。
+  - 偏離規格的地方：
+    - 格式化改成真的寫副本再 diff，因為 `format -d` 對 async formatting service 不會真的呼叫 verible。
+    - 需要 `-allowDefaults`。
+    - 退出等待延長到 120 秒。
+    - 「Loaded bundled plugins」那行不含 third-party-plugins，外掛載入改用「jar 存在＋LSP 從隨附路徑啟動」判斷。
+  - 判別力：把 `bad.sv` 修好後診斷那項 FAIL；把未格式化檔換掉後格式化那項 FAIL。
+  - 使用者真實設定目錄的 mtime 不變。
+- 剩下的步驟：
+  1. 第 1 批冷讀。
+  2. 修復輪（修改不要 stage，讓下一批就是 `git diff`）。
+  3. 冷讀收斂後 commit。
+  4. 使用者用 `!` 跑 `bash dev/build-ide.sh`。search_index 是第一次打開，可能失敗。
+  5. 跑 `bash dev/smoke-ide.sh`，預期 10/10 PASS。
+
+**M7f 第 1 批冷讀結果（2026-09-28）：不通過，8 項發現**
+
+| # | 嚴重度 | 發現 | 處置（已決定） |
+|---|---|---|---|
+| A | 🔴 | `RTLumeProperties.kt` 的 `getProductContentDescriptor()` **沒有 `alias()`**（主對話已用 `git show :…` 核對）。implementer 回報有加，最可能是兩個 implementer 同時用 python 改同一檔，後寫的蓋掉了。封裝建置會重新產生 `RTLumePlugin.xml`（`generator.kt` → `XmlUtils.kt:58`），沒有 alias 時 optional depends 靜默失效，SEVERE 1 仍在，但 13 條測試都綠 | 補上 `alias("com.intellij.modules.rtlume")`。preflight 新增 check：`RTLumeProperties.kt` 非註解區的 alias 值、`RTLumePlugin.xml` 的 `<module value>`、`plugin.xml` 的 depends 三者一致。剝註解要用 check 13 的 `strip_kotlin_comments()` |
+| B | 🟠 | check 16 只濾掉 `//` 開頭的行，`/* */` 裡殘留的檔名會誤判 PASS | 改用 check 13 的 `strip_kotlin_comments()`。mutation：把一個檔名從清單移進區塊註解，要 FAIL |
+| C | 🟠 | `smoke-ide.sh:106,316` 用 bundle id 送 `quit`。使用者同時開著 RTLume 時，可能把使用者那份關掉 | 開跑前若已有別的 `dev.rtlume.ide` 程序（不在本次 scratch 掛載路徑下）就 exit 9，請使用者先關掉 |
+| D | 🟡 | check 1 逾時的時候 `APP_PID` 還是空的，cleanup 收不到那個已啟動的 IDE | cleanup 裡 `APP_PID` 為空時，用 `pgrep -f "$APP/Contents/MacOS/"` 再抓一次（路徑每次唯一，安全） |
+| E | 🟡 | `smoke-ide.sh:411-422` 的殘留檢查與真實目錄 mtime 只印出來，不算 FAIL | 改成斷言：真實目錄 mtime 變了、有殘留程序或掛載都算 FAIL |
+| F | 🟢 | verible 可能用 bison/flex 產生 parser/lexer，`rules_bison`/`rules_flex` 不該直接排除 | 查 verible 那個 tag 的 BUILD：有 flex 產生的程式碼就附 flex 授權；bison 產出適用 Bison exception，也在 THIRD-PARTY 註明；有連結 `libfl` 也要附 |
+| G | ⚪ | `licenses/README.md:37-38` 沒寫到 `verible-LICENSE.txt` 還含 `common/util/sha256*` 的 IETF 段落 | 補一句 |
+| H | ⚪ | `smoke-ide.sh:413` 用 BRE 的 `\|` | 改 `grep -E` |
+
+- reviewer 確認沒問題的：
+  - check 15 加 `licenses` 是必要的。
+  - URL class 的簽章合法。wiring 測試改名時會變紅。
+  - `build-ide.sh` 的註解與行為一致。
+  - bash 3.2 空陣列有處理。
+  - 沒有任何地方用名字殺 slang-server。
+  - 格式化的 `OK` 標記屬實（`FileSetCodeStyleProcessor.kt:32`）。
+  - `ProductivityFeaturesRegistry.xml` 的放置路徑正確。
+- **不要**把 `LegacyExternalProductResourceUrls` 加進 `dev/smoke/severe-allowlist.txt`。那樣會把 A 永久遮住。
+- 教訓：平行的 implementer 不能改同一個檔，就算只改不同區段也不行。
+
+**M7f 第 2 批：修 A～H（2026-09-28，未 stage，就是 `git diff`）**
+
+- 三個 implementer 平行做，檔案不重疊：A＋B、C/D/E/H、F＋G。
+- A：`RTLumeProperties.kt` 補 `alias("com.intellij.modules.rtlume")`。工作樹 patch 裡確實有這行。
+- A 的守衛：新增 preflight check 17。`alias()`、`<module value>`、plugin.xml 的 depends 三處必須一致。
+- B：check 16 改用 `strip_kotlin_comments()`。preflight 17/17 PASS。
+- C/D/E/H：
+  - `smoke-ide.sh` 掛載前先檢查有沒有別的 RTLume 在跑，有就 exit 9。
+  - cleanup 在 `APP_PID` 為空時，用 `pgrep -f "$APP/Contents/MacOS/"` 再抓一次。
+  - 殘留檢查改成 check 11～13 三條斷言。
+  - `grep -E`。
+  - 對 M7f-0 dmg 完整跑：13 passed、1 failed。失敗的是 check 10（舊 SEVERE，下次真建置才會消失）。
+- F＋G：查證 verible `v0.0-4126-g2b611e4d` 會用 flex 2.6.4 產生 lexer、用 bison 3.3.2 產生 parser，但沒有連結 libfl（`noyywrap`）。
+  - flex COPYING 與 Bison 例外條款的原文併進 `verible-THIRD-PARTY.txt`，沒有新增檔名。
+  - README 把排除清單改成 6 項，並補上 IETF 段落的說明。
+- 主對話 mutation（副本 `git checkout-index` 加上工作樹 patch）：
+  - A 有 7 條：三處各改值、alias 放進區塊註解、放進行註解、刪掉、多一個不同值。全部 FAIL 17。
+  - B 有 2 條：檔名放進單行區塊註解、放進多行區塊註解。全部 FAIL 16。
+  - C：有假 RTLume 程序時印出 refusing，exit 9，沒有掛載。拿掉守衛的 mutation 會越過守衛，改在 `hdiutil attach` 那步失敗。
+  - D 沒有跑 mutation。要重現得讓 IDE 啟動逾時，成本太高，交給冷讀。
+
+**M7f 第 2 批冷讀結果（2026-09-28）：沒有正確性 bug，6 項發現**
+
+- reviewer 核對過的項目：
+  - flex COPYING、Bison 例外條款跟上游原文逐字相同，bison tarball 的 sha256 也對得上。
+  - 四份 `strip_kotlin_comments()` 逐字相同。
+  - 守衛觸發 exit 9 時，cleanup 的行為正確。
+  - D 的 `EXECUTABLE` 條件不會漏抓：`APP`／`EXECUTABLE` 都在 `open` 之前就設好了。
+  - PLAN.md 的敘述與程式碼一致。
+
+| # | 嚴重度 | 發現 | 處置（已決定） |
+|---|---|---|---|
+| 1 | 🟡 | 守衛只在開頭檢查一次。跑到一半使用者自己開了 RTLume，`osascript … quit` 會打到使用者那份（`smoke-ide.sh:115,344`） | **修**。抽成 `other_rtlume_instances()`，守衛也改用它。兩處 quit 前重新呼叫：有別的實例就只對 `$APP_PID` 送 `kill -TERM`，沒有才用 osascript。刪掉「單一實例所以安全」那三段註解 |
+| 2 | 🟡 | check 11 只比對三個頂層目錄的 mtime。寫進既有子目錄抓不到 | **修**。在 snapshot 之後、`open` 之前 `touch "$SCRATCH/real-dirs.marker"`。check 11 另外對存在的目錄跑 `find "$d" -newer "$MARKER" -print`，有輸出就 FAIL，並印出前 5 筆。保留原本的頂層比對 |
+| 3 | 🟢 | check 13 用 `hdiutil info \| grep -i rtlume`，名稱含 rtlume 的無關卷會誤報 | **修**。改比對 `$(basename "$SCRATCH")`（`rtlume-smoke.XXXXXX`，每次唯一）。**不能用 `$MNT`**：`hdiutil info` 印 `/private/var/folders/…`，`$SCRATCH` 經 `pwd` 後是 `/var/folders/…`，會永遠比對不到而變成假 PASS（主對話 2026-09-28 從實際輸出看到） |
+| 4 | 🟢 | check 17 的 regex 將來可能吃到字串字面值裡的 `alias("…")`。`.iter('module')` 也會吃到其他 `<module>` | 不修：失敗方向是誤報 FAIL，不會放過真錯。現在兩個檔各只有一處 |
+| 5 | 🟢 | 四份 `strip_kotlin_comments()` 靠手動同步，沒有交叉檢查 | 不修：這是既有模式，現在四份逐字相同 |
+| 6 | ⚪ | check 17 的 XML 解析失敗會把 traceback 塞進 FAIL 訊息 | 不修：不影響判定 |
+
+**接手點（2026-09-28 晚，第 2 批冷讀完、未 commit）**
+
+- 第 1、2 批（含本段 PLAN.md）都已 `git add -A`。
+- 下一步：修上表的 1～3，只動 `dev/smoke-ide.sh`。改動量小，可由主對話直接改。**不要 stage**，讓第 3 批就是 `git diff`。
+- 然後主對話驗證：
+  - `bash -n` 和 `/bin/bash -n` 都要過。
+  - 1 的 mutation：用 scratch 假程序（路徑含 `RTLume.app/Contents/MacOS/`）讓 `other_rtlume_instances` 有輸出，確認走 `kill -TERM` 分支。可以把函式抽出來單獨測。
+  - 2 的 mutation：在 scratch 假目錄上測 `-newer` 判斷。**絕對不要去 touch 使用者真實的 `~/Library/…/RTLume`。**
+  - 3：確認 `$(basename "$SCRATCH")` 真的出現在實際的 `hdiutil info` 輸出裡。
+  - 對 M7f-0 dmg 完整跑一次 `timeout 900 bash dev/smoke-ide.sh > logs/…`，預期只有 check 10 FAIL。
+- 再把 `git diff` 交 reviewer 冷讀，做到尾段 diff 為空。收斂後 commit，然後使用者用 `!` 跑真建置與 `dev/smoke-ide.sh`。
+- mutation 用的 scratch 副本在 session 專屬的 scratchpad，新 session 找不到。需要時用 `git checkout-index -a --prefix=<新 scratch>/tree/` 加 `git diff > patch; git apply` 重建。
+
+**M7f 第 3 批：修第 2 批冷讀的 1～3（2026-09-28，未 stage，就是 `git diff`）**
+
+- 只動 `dev/smoke-ide.sh`，主對話自己改。
+- 1：抽出 `other_rtlume_instances()` 與 `request_quit()`。
+  - 守衛改用 `other_rtlume_instances()`。
+  - 兩處 quit 都改呼叫 `request_quit()`：有別的實例就只對 `$APP_PID` 送 `kill -TERM`，沒有才用 osascript。`BUNDLE_ID` 為空時也送 TERM。
+  - 刪掉「單一實例所以安全」那兩段註解。check 7 的 FAIL 訊息不再提 AppleScript。
+- 2：snapshot 之後 `touch "$SCRATCH/real-dirs.marker"`。check 11 另外對存在的目錄跑 `timeout 60 find "$d" -newer <marker>`，有輸出就 FAIL，印前 5 筆。
+- 3：check 13 改比對 `$(basename "$SCRATCH")`。
+- 主對話驗證：
+  - `bash -n`、`/bin/bash -n` 都過。
+  - 1：`ps`、`kill`、`osascript` 換成 stub，純邏輯測試，不起程序。有別的實例 → 只 TERM 自己的 PID；沒有 → osascript。拿掉重新檢查的 mutation → 有別的實例時仍送 osascript，被測試抓到。
+    - 起真的假程序測不穩：沙箱裡背景子程序會提早結束，原因沒追。
+  - 2：在 scratch 假目錄上測。寫進既有子目錄的檔案：新版 FAIL，staged 舊版 PASS。`-newer` 是奈秒精度，同一秒內的寫入也抓得到。
+  - 3：實際掛載 dmg。掛載時 basename 比對得到，卸載後比對不到。
+  - **更正第 2 批表格第 3 列的說法**：`grep -F "$MNT"` 其實也比對得到，因為 `/var/folders/…` 是 `/private/var/folders/…` 的子字串。只有錨定比對才會失敗。basename 仍是較穩的做法，程式碼註解已改成正確理由。
+- 完整 smoke 第 1 次（`logs/smoke-m7f-batch3.log`）：12 passed、2 failed。
+  - check 10：舊 SEVERE，預期中。
+  - **check 11：新判斷抓到真的寫入**：使用者真實的 `~/Library/Application Support/RTLume/discovery` 在跑的期間 mtime 變了，跑完是空目錄。舊版只比頂層 mtime，一直沒發現。
+  - 根因：`DiscoveryService.kt:65` 把 `<pid>.json` 寫到 `PathManager.getCommonDataPath()/discovery`，關閉時刪掉。`getCommonDataPath()`（`PathManager.java:413`）是所有 IDE 共用的目錄，不跟 `idea.config.path`，也沒有屬性可改。只有改 `user.home` 能避開，牽動太大，不採用。
+  - 處置：check 11 的 `find` 結果濾掉 `$REAL_SUPPORT/discovery` 這一行（`grep -v -x -F`）。目錄裡留下任何檔案仍然 FAIL。
+  - 已知限制：全新機器上 `Application Support/RTLume` 不存在時，IDE 會建立它，頂層比對會 FAIL。目前只在這台機器跑，不處理。
+  - 驗證（scratch 假目錄）：`discovery` 用完即刪 → PASS；留下 `1.json` → FAIL；`discovery` 加上其他寫入 → FAIL。
+- 完整 smoke 第 2 次（`logs/smoke-m7f-batch3b.log`）：12 passed、2 failed。check 11 轉綠，但 **check 7 FAIL**（IDE 120 秒內沒關掉），見下方。
+- 追查 check 7：`SMOKE_KEEP_SCRATCH=1` 再跑 3 次（`logs/smoke-m7f-c7-{1,2,3}.log`），3 次都 FAIL 7。check 11、12、13 都 PASS。
+  - 5 次完整 smoke 裡 4 次 FAIL 7，只有第 1 次 PASS。全部走 osascript 分支，沒印 "another RTLume"。
+  - 保留的 idea.log（`$TMPDIR/rtlume-smoke.fW7OH9/logs/idea.log`）：quit 事件送出（約 18:29:12）後 IDE 毫無反應。120 秒後補送的 SIGTERM 讓它 0.07 秒內進入 `IDE SHUTDOWN`，index dispose 正常。
+  - 所以是 AppleEvent quit 被忽略或失敗。osascript 的 stderr 導到 `/dev/null`，錯誤沒看到。TCC log 查 AppleEvents 沒有結果。根因未確認。
+
+**M7f 第 3 批冷讀結果（2026-09-28）：沒有正確性 bug，4 項發現。第 3 批已 `git add -A`。**
+
+- reviewer 判斷 check 7 失敗不是這批造成的（高信心）：`request_quit()` 在沒有別的實例時送的指令與舊版逐字相同，多出的 `ps` 發生在 120 秒倒數之前。
+- reviewer 核對過：自己的程序會被 `grep -v -F "$SCRATCH"` 濾掉（`open --args` 的參數含字面 `$SCRATCH`）；`discovery` 用 `-x` 只濾目錄本身；空白路徑都有引號；pipefail 下不會中止；batch 3 對 `$MNT` 的更正正確；沒有新的 shellcheck 警告。
+
+| # | 嚴重度 | 發現 | 處置（已決定） |
+|---|---|---|---|
+| 1 | 🟡 | PLAN.md 第 2 次 smoke 那行只寫「預期只有 check 10 FAIL」，沒寫實測 | 已修（就是上面那兩行） |
+| 2 | 🟢 | check 11 的 `timeout 60 find` 逾時會靜默截斷，已印出的部分被當成完整結果，可能假 PASS | **修**：`find` 輸出先存變數、檢查結束碼。124（逾時）或其他非 0 都算 FAIL 11，訊息寫明哪個目錄。再用 `grep -v -x -F` 濾 discovery。mutation：把 60 改成 0.001，要 FAIL 11 |
+| 3 | 🔵 | `request_quit()` 的 `BUNDLE_ID` 為空分支目前走不到（211-214 行已先 exit） | 不修：防禦性寫法 |
+| 4 | 🔵 | 三項修法沒有常駐的自動化測試，只有這輪的一次性 harness | 不修：與第 2 批第 5 項同樣取捨 |
+
+**接手點（2026-09-28 晚，第 3 批冷讀完、已 `git add -A`、未 commit）**
+
+- 第 4 批（修改不要 stage，讓它就是 `git diff`）：
+  1. 上表第 2 項。
+  2. check 7：先抓一次 osascript 的錯誤。把 quit 那行的 `>/dev/null 2>&1` 暫時改成寫進 `$LOGS_DIR/osascript.err`，並印出結束碼。跑一次 smoke，看錯誤訊息。
+  3. 不管根因是什麼，都改成一律對 `$APP_PID` 送 `kill -TERM`，拿掉 osascript。
+     - 理由：SIGTERM 會走 IDE 正常的關閉流程（idea.log 可見 index dispose、`IDE SHUTDOWN`），不依賴自動化權限，也順便消除第 2 批第 1 項的 bundle-id 風險。
+     - 改完 `request_quit()` 與 `other_rtlume_instances()` 在 quit 時就不需要了。守衛保留，理由改成「單一實例時 `open` 可能把事件交給使用者那份」。
+     - 同步改 check 7 的訊息和相關註解。
+  4. 跑 2～3 次完整 smoke，預期只有 check 10 FAIL。一次過不算數，要多跑。
+- 然後把 `git diff` 交 reviewer，做到尾段 diff 為空。收斂後 commit，再請使用者用 `!` 跑 `bash dev/build-ide.sh` 與 `dev/smoke-ide.sh`。
+- `$TMPDIR` 底下保留了 3 個 scratch 目錄（`rtlume-smoke.JrsCPi`、`vyfQIQ`、`fW7OH9`），修完 check 7 就可以刪。
+
+**M7f 第 4 批（2026-09-28，未 stage，就是 `git diff`）**
+
+- 只動 `dev/smoke-ide.sh`，主對話自己改。
+- check 7 根因：暫時把 osascript 的輸出導進檔案，跑一次 smoke（`logs/smoke-m7f-c7-diag.log`）。
+  - osascript 結束碼 1，錯誤是 `RTLume發生錯誤：使用者取消操作。 (-128)`。IDE 對 AppleEvent quit 回「取消」。
+  - 這一次 IDE 後來還是關了（PASS 7）。累計 6 次裡 4 次沒關。為什麼回 -128 沒有再追。
+- 修法：
+  - `request_quit()` 只剩對 `$APP_PID` 送 `kill -TERM`。osascript 整段拿掉，診斷用的那行也拿掉了。
+  - 守衛保留，理由改成「使用者自己那份會寫進真實目錄（至少 `discovery/<pid>.json`），check 11 會誤報」。
+  - check 7 的 FAIL 訊息改成「within 120s of SIGTERM」。cleanup 的訊息同步改。
+  - check 11：`find` 輸出先存變數、檢查結束碼。非 0（含 124 逾時）記下目錄與結束碼，FAIL 11。之後才濾 discovery。
+- 主對話驗證：
+  - `bash -n`、`/bin/bash -n` 都過。shellcheck 只有既有的 SC2034（`VERIBLE_FORMAT`）。
+  - check 11 抽出來在 scratch 假目錄上跑：乾淨 → PASS；discovery 用完即刪 → PASS；寫進既有子目錄 → FAIL；讀不到的子目錄 → FAIL（exit 1）。
+  - mutation `60 → 0.001`（3000 個子目錄）→ FAIL 11（exit 124）。再拿掉結束碼檢查 → 假 PASS，證明結束碼那段有作用。
+  - 完整 smoke 連跑 3 次（`logs/smoke-m7f-batch4-{1,2,3}.log`）：3 次都是 13 passed、1 failed。
+    - 3 次 check 7 都 PASS。
+    - 失敗的都是 check 10，只有 `LegacyExternalProductResourceUrls` 一類（5 行）。診斷那次另外多了 `ProductivityFeaturesRegistry.xml not found`。兩類都是 M7f-2 要消掉的舊 SEVERE，下次真建置才會消失。
+    - 跑完沒有殘留程序或掛載。
+  - 舊的 3 個 scratch 目錄（`rtlume-smoke.JrsCPi`、`vyfQIQ`、`fW7OH9`）已刪。
+
+**M7f 第 4 批冷讀結果（2026-09-28）：通過，沒有正確性 bug。第 4 批已 `git add -A`。**
+
+- reviewer 核對過：
+  - 4 份 log 與 PLAN.md 的敘述一致。shellcheck 輸出與第 3 批相同。
+  - SIGTERM 走正常關閉：`ShutDownTracker.java` 用 `Runtime.addShutdownHook` 註冊，`startup.kt:604` 在 shutdown task 裡印 `IDE SHUTDOWN`。預設 vmoptions 沒有 `-Xrs`。
+  - `FIND_RC` 在沒有 `-e` 時正確。空輸出經 `printf | grep -v` 後是空字串。`-x` 只濾 discovery 目錄本身。
+  - `other_rtlume_instances()` 仍被守衛使用，不是死碼。
+- 兩項低嚴重度發現，都不修：
+  1. `BUNDLE_ID` 現在只用來確認 Info.plist 讀得到。不是 bug。
+  2. 改完後 check 7 只跑了 3 次（`batch4-{1,2,3}`）。診斷那次跑的還是 osascript 舊機制，不算在內。舊機制 6 次裡 4 次失敗；若新機制沒有改善，連 3 次全過的機率約 (1/3)³ ≈ 4%。而且根因是整段拿掉，不是繞過。下次真建置後跑 smoke 時再多看幾次 check 7。
+     - 第一個 reviewer 原本寫「4 次」，主對話照抄沒核對，是 PLAN.md 尾段冷讀抓到的。
+
+**接手點（2026-09-28 夜，第 4 批冷讀通過）**
+
+- 這一段 PLAN.md 冷讀過就 commit 第 1～4 批。
+- 然後使用者用 `!` 跑 `bash dev/build-ide.sh`（search_index 第一次打開，可能失敗），再跑 `bash dev/smoke-ide.sh`。預期 14/14 PASS，check 10 的兩類舊 SEVERE 要消失。
 
 **（已完成）接手點（2026-09-28，M7f-0 程式碼完成並 commit）**
 

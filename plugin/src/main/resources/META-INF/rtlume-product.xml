@@ -1,0 +1,13 @@
+<!-- M7f-2 SEVERE 1: pulled in by plugin.xml's optional depends on the com.intellij.modules.rtlume
+     module alias, so this override only takes effect in a real RTLume build (the alias is only
+     declared by RTLumeProperties.getProductContentDescriptor(), see product/resources/META-INF/
+     RTLumePlugin.xml) and never in a plain IntelliJ IDEA / PyCharm build such as verifyPlugin's
+     compatibility checks (build.gradle.kts's `ides { create(...) }`). -->
+<idea-plugin>
+  <extensions defaultExtensionNs="com.intellij">
+    <applicationService
+      serviceInterface="com.intellij.platform.ide.customization.ExternalProductResourceUrls"
+      serviceImplementation="dev.rtlume.customization.RtlumeExternalProductResourceUrls"
+      overrides="true"/>
+  </extensions>
+</idea-plugin>

@@ -10,6 +10,11 @@
 #       slang-server
 #       verible-verilog-format
 #       verible-verilog-lint  <- all three chmod 755, flat, nothing else
+#     licenses/
+#       slang-server-LICENSE.txt        <- copied from licenses/slang-server-LICENSE.txt (MIT)
+#       slang-server-THIRD-PARTY.txt    <- copied from licenses/slang-server-THIRD-PARTY.txt
+#       verible-LICENSE.txt             <- copied from licenses/verible-LICENSE.txt (Apache-2.0)
+#       verible-THIRD-PARTY.txt         <- copied from licenses/verible-THIRD-PARTY.txt
 #     one-dark-theme/
 #       lib/*.jar             <- One Dark Theme release zip's top-level dir, unwrapped
 #       LICENSE.txt           <- copied from licenses/one-dark-theme-LICENSE.txt (ISC)
@@ -199,6 +204,28 @@ for name in slang-server verible-verilog-format verible-verilog-lint; do
   fi
   echo "stage-bundle: verified $name ($FILE_OUT)"
 done
+
+# ---- step 5b: stage slang-server / verible third-party license texts -----------------------
+# Neither release tarball ships a LICENSE or NOTICE file (confirmed by listing the tarball
+# contents), so M7f-1 fetched the upstream license texts by hand into licenses/ (see
+# licenses/README.md for exact sources and commit/tag pins). Staged here, next to
+# bin-macos-arm64/, so RTLumeProperties.kt can copy them into Contents/license/ alongside the
+# platform and One Dark Theme licenses it already copies from there.
+mkdir -p "$DEST/licenses"
+for name in \
+  slang-server-LICENSE.txt \
+  slang-server-THIRD-PARTY.txt \
+  verible-LICENSE.txt \
+  verible-THIRD-PARTY.txt \
+; do
+  SRC="$REPO_ROOT/licenses/$name"
+  if [ ! -s "$SRC" ]; then
+    echo "stage-bundle: ABORT: $SRC not found (or empty)" >&2
+    exit 9
+  fi
+  cp "$SRC" "$DEST/licenses/$name"
+done
+echo "stage-bundle: staged slang-server/verible third-party license texts -> $DEST/licenses/"
 
 # ---- step 6: fetch and stage the One Dark Theme plugin -------------------------------------
 # Ships as a bundled third-party plugin (like plugin/ above) so a fresh install has it available

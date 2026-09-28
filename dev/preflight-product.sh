@@ -617,7 +617,7 @@ def code_lines(path, comment_prefixes):
     return lines
 
 kt_path, sh_path = sys.argv[1], sys.argv[2]
-known_other_names = {"plugin", "bin-macos-arm64"}
+known_other_names = {"plugin", "bin-macos-arm64", "licenses"}
 
 with open(kt_path) as f:
     kt_text = strip_kotlin_comments(f.read())
@@ -650,6 +650,253 @@ if kt_value != sh_value:
           f'"$DEST/{sh_value}" -- the real build would package an IDE without the One Dark Theme plugin')
     sys.exit(1)
 print(f'One Dark Theme staging path "{kt_value}" matches between {kt_path} and {sh_path}')
+PY
+fi
+
+# ---- check 16: third-party license files present and referenced --------------------------
+# M7f-1: slang-server and verible ship no LICENSE/NOTICE in their release tarballs, so their
+# upstream license texts were fetched by hand into licenses/ and must be (a) present and
+# non-empty in the repo, and (b) actually wired into both dev/stage-rtlume-bundle.sh (which
+# copies them into the staging bundle) and RTLumeProperties.kt (which copies them from the
+# staging bundle into Contents/license/) -- otherwise the packaged .dmg silently ships without
+# them even though the files exist in the repo.
+LICENSE_FILES="one-dark-theme-LICENSE.txt slang-server-LICENSE.txt slang-server-THIRD-PARTY.txt verible-LICENSE.txt verible-THIRD-PARTY.txt"
+LICENSE_MISSING=""
+for f in $LICENSE_FILES; do
+  if [ ! -s "$REPO_ROOT/licenses/$f" ]; then
+    LICENSE_MISSING="$LICENSE_MISSING $f"
+  fi
+done
+if [ -n "$LICENSE_MISSING" ]; then
+  fail 16 "missing or empty under $REPO_ROOT/licenses/:$LICENSE_MISSING"
+else
+  # Non-comment-line check: excludes lines whose trimmed content starts with '#' (shell), and for
+  # Kotlin uses the same strip_kotlin_comments() character-level scanner as check 13/15/17 (kept
+  # in sync manually; there is no shared module these standalone check scripts can import from) --
+  # a plain '^[[:space:]]*//' grep only drops line comments and would still PASS on a filename left
+  # only inside a /* ... */ block comment.
+  KT_FILE="$PRODUCT/build/src/RTLumeProperties.kt"
+  STAGE_SH="$REPO_ROOT/dev/stage-rtlume-bundle.sh"
+  if [ ! -e "$KT_FILE" ]; then
+    fail 16 "$KT_FILE does not exist"
+  elif [ ! -e "$STAGE_SH" ]; then
+    fail 16 "$STAGE_SH does not exist"
+  else
+    run_py 16 "third-party license files present and referenced" - "$KT_FILE" "$STAGE_SH" <<'PY'
+import sys
+
+def strip_kotlin_comments(text):
+    # Same character-level scanner as check 13's (kept in sync manually; there is no shared
+    # module these standalone check scripts can import from).
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith('"""', i):
+            j = text.find('"""', i + 3)
+            end = n if j == -1 else j + 3
+            out.append(text[i:end])
+            i = end
+            continue
+        if c == '"' or c == "'":
+            quote = c
+            j = i + 1
+            while j < n and text[j] != '\n':
+                if text[j] == '\\':
+                    j += 2
+                    continue
+                if text[j] == quote:
+                    j += 1
+                    break
+                j += 1
+            out.append(text[i:j])
+            i = j
+            continue
+        if text.startswith('//', i):
+            j = text.find('\n', i)
+            if j == -1:
+                i = n
+            else:
+                out.append('\n')
+                i = j + 1
+            continue
+        if text.startswith('/*', i):
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if text.startswith('/*', j):
+                    depth += 1
+                    j += 2
+                    continue
+                if text.startswith('*/', j):
+                    depth -= 1
+                    j += 2
+                    continue
+                if text[j] == '\n':
+                    out.append('\n')
+                j += 1
+            i = j
+            continue
+        out.append(c)
+        i += 1
+    return ''.join(out)
+
+kt_path, sh_path = sys.argv[1], sys.argv[2]
+names = ["slang-server-LICENSE.txt", "slang-server-THIRD-PARTY.txt", "verible-LICENSE.txt", "verible-THIRD-PARTY.txt"]
+
+with open(kt_path) as f:
+    kt_text = strip_kotlin_comments(f.read())
+
+with open(sh_path) as f:
+    sh_lines = [line for line in f if not line.strip().startswith('#')]
+sh_text = ''.join(sh_lines)
+
+unreferenced = []
+for f in names:
+    if f not in kt_text:
+        unreferenced.append(f'{kt_path}:{f}')
+    if f not in sh_text:
+        unreferenced.append(f'{sh_path}:{f}')
+
+if unreferenced:
+    print('license filename(s) not referenced in non-comment lines: ' + ' '.join(unreferenced))
+    sys.exit(1)
+print(f'all 5 license files present under licenses/ and the 4 slang-server/verible ones are referenced in {kt_path} and {sh_path}')
+PY
+  fi
+fi
+
+# ---- check 17: com.intellij.modules.rtlume alias matches across RTLumeProperties.kt,
+# RTLumePlugin.xml, and plugin.xml ------------------------------------------------------------
+# RTLumeProperties.getProductContentDescriptor() declares the product alias with alias("..."),
+# RTLumePlugin.xml's <module value="..."/> is the dev-mode/documentation mirror of that same
+# call (see the comment at the top of that file), and plugin.xml's optional
+# <depends config-file="rtlume-product.xml">...</depends> gates RtlumeExternalProductResourceUrls
+# so it only applies inside a real RTLume build (M7f-2 SEVERE 1). All three must name the same
+# module or the packaging build silently drops the alias (RTLumeProperties.kt), the dev-mode run
+# and packaging build disagree on the module (RTLumePlugin.xml), or the optional depends never
+# resolves to true in a real build and the override is silently skipped (plugin.xml) -- none of
+# these three failure modes throws, they just make the real build behave differently from what
+# the source says it does.
+KT_FILE="$PRODUCT/build/src/RTLumeProperties.kt"
+PRODUCT_PLUGIN_XML="$PRODUCT/resources/META-INF/RTLumePlugin.xml"
+PLUGIN_XML="$REPO_ROOT/plugin/src/main/resources/META-INF/plugin.xml"
+if [ ! -e "$KT_FILE" ]; then
+  fail 17 "$KT_FILE does not exist"
+elif [ ! -e "$PRODUCT_PLUGIN_XML" ]; then
+  fail 17 "$PRODUCT_PLUGIN_XML does not exist"
+elif [ ! -e "$PLUGIN_XML" ]; then
+  fail 17 "$PLUGIN_XML does not exist"
+else
+  run_py 17 "com.intellij.modules.rtlume alias matches across RTLumeProperties.kt, RTLumePlugin.xml, and plugin.xml" - "$KT_FILE" "$PRODUCT_PLUGIN_XML" "$PLUGIN_XML" <<'PY'
+import re
+import sys
+import xml.etree.ElementTree as ET
+
+def strip_kotlin_comments(text):
+    # Same character-level scanner as check 13's (kept in sync manually; there is no shared
+    # module these standalone check scripts can import from).
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith('"""', i):
+            j = text.find('"""', i + 3)
+            end = n if j == -1 else j + 3
+            out.append(text[i:end])
+            i = end
+            continue
+        if c == '"' or c == "'":
+            quote = c
+            j = i + 1
+            while j < n and text[j] != '\n':
+                if text[j] == '\\':
+                    j += 2
+                    continue
+                if text[j] == quote:
+                    j += 1
+                    break
+                j += 1
+            out.append(text[i:j])
+            i = j
+            continue
+        if text.startswith('//', i):
+            j = text.find('\n', i)
+            if j == -1:
+                i = n
+            else:
+                out.append('\n')
+                i = j + 1
+            continue
+        if text.startswith('/*', i):
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if text.startswith('/*', j):
+                    depth += 1
+                    j += 2
+                    continue
+                if text.startswith('*/', j):
+                    depth -= 1
+                    j += 2
+                    continue
+                if text[j] == '\n':
+                    out.append('\n')
+                j += 1
+            i = j
+            continue
+        out.append(c)
+        i += 1
+    return ''.join(out)
+
+kt_path, product_plugin_xml_path, plugin_xml_path = sys.argv[1], sys.argv[2], sys.argv[3]
+
+with open(kt_path) as f:
+    kt_text = strip_kotlin_comments(f.read())
+kt_values = set(re.findall(r'alias\("([^"]+)"\)', kt_text))
+if not kt_values:
+    print(f'no non-comment alias("...") call found in {kt_path}')
+    sys.exit(1)
+if len(kt_values) > 1:
+    print(f'multiple differing alias("...") literals found in {kt_path}: {sorted(kt_values)}')
+    sys.exit(1)
+kt_value = next(iter(kt_values))
+
+product_tree = ET.parse(product_plugin_xml_path)
+product_modules = [
+    el.get('value')
+    for el in product_tree.getroot().iter('module')
+    if el.get('value')
+]
+if not product_modules:
+    print(f'no <module value="..."/> element found in {product_plugin_xml_path}')
+    sys.exit(1)
+if len(set(product_modules)) > 1:
+    print(f'multiple differing <module value="..."/> elements found in {product_plugin_xml_path}: {sorted(set(product_modules))}')
+    sys.exit(1)
+product_value = product_modules[0]
+
+plugin_tree = ET.parse(plugin_xml_path)
+depends_values = [
+    (el.text or '').strip()
+    for el in plugin_tree.getroot().iter('depends')
+    if el.get('config-file') == 'rtlume-product.xml'
+]
+if not depends_values:
+    print(f'no <depends config-file="rtlume-product.xml">...</depends> element found in {plugin_xml_path}')
+    sys.exit(1)
+if len(set(depends_values)) > 1:
+    print(f'multiple differing <depends config-file="rtlume-product.xml">...</depends> elements found in {plugin_xml_path}: {sorted(set(depends_values))}')
+    sys.exit(1)
+plugin_value = depends_values[0]
+
+if not (kt_value == product_value == plugin_value):
+    print(f'com.intellij.modules.rtlume alias mismatch: {kt_path} alias("{kt_value}"), '
+          f'{product_plugin_xml_path} <module value="{product_value}"/>, '
+          f'{plugin_xml_path} <depends config-file="rtlume-product.xml">{plugin_value}</depends> -- '
+          f'a real build would silently drop the alias or the RtlumeExternalProductResourceUrls override')
+    sys.exit(1)
+print(f'com.intellij.modules.rtlume alias "{kt_value}" matches across {kt_path}, {product_plugin_xml_path}, and {plugin_xml_path}')
 PY
 fi
 

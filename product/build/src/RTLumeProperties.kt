@@ -114,6 +114,8 @@ class RTLumeProperties(private val communityHome: Path) : JetBrainsProductProper
 
     deprecatedInclude("intellij.platform.resources", "META-INF/PlatformLangPlugin.xml")
 
+    alias("com.intellij.modules.rtlume")
+
     bundledPlugins(productLayout.bundledPluginModules)
   }
 
@@ -250,6 +252,31 @@ class RTLumeProperties(private val communityHome: Path) : JetBrainsProductProper
         targetDir.resolve("license/one-dark-theme-LICENSE.txt"),
         StandardCopyOption.REPLACE_EXISTING,
       )
+
+      // slang-server and verible ship no LICENSE/NOTICE in their release tarballs (confirmed:
+      // M7f-1 listed both tarballs' contents), so their upstream license texts were fetched by
+      // hand into licenses/ (see licenses/README.md for exact sources) and staged into
+      // <bundle>/licenses/ by dev/stage-rtlume-bundle.sh, next to bin-macos-arm64/.
+      val bundleLicensesDir = bundle.resolve("licenses")
+      for (name in listOf(
+        "slang-server-LICENSE.txt",
+        "slang-server-THIRD-PARTY.txt",
+        "verible-LICENSE.txt",
+        "verible-THIRD-PARTY.txt",
+      )) {
+        val source = bundleLicensesDir.resolve(name)
+        if (!Files.exists(source)) {
+          error(
+            "$name not found at $source -- " +
+              "run dev/stage-rtlume-bundle.sh first (dev/build-ide.sh does this automatically)."
+          )
+        }
+        Files.copy(
+          source,
+          targetDir.resolve("license/$name"),
+          StandardCopyOption.REPLACE_EXISTING,
+        )
+      }
 
       // Rebrand the macOS "About" / Finder Get Info copyright string. layoutMacApp (called at
       // MacDistributionBuilder.kt:172, before copyAdditionalFiles at :181) has already run

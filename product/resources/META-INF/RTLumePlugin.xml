@@ -11,9 +11,13 @@
      python/ide-common/resources/META-INF/PyCharmCorePlugin.xml. The contents here mirror what
      getProductContentDescriptor() declares, so a dev-mode run (which reads the file instead of
      regenerating it) sees the same platform as a packaged build. Keep the two in sync: the
-     includes below correspond one-for-one to the moduleSet/deprecatedInclude calls there.
+     includes below correspond one-for-one to the moduleSet/deprecatedInclude calls there, and
+     the <module value="..."/> element below corresponds one-for-one to the alias() call there
+     (M7f-2 SEVERE 1: gates RtlumeExternalProductResourceUrls's override so it only applies to a
+     build that actually has this module, see RTLumeProperties.getProductContentDescriptor()).
      bundledPlugins() produces no include of its own. -->
 <idea-plugin xmlns:xi="http://www.w3.org/2001/XInclude">
+  <module value="com.intellij.modules.rtlume"/>
   <xi:include href="/META-INF/PlatformLangPlugin.xml"/>
   <xi:include href="/META-INF/intellij.moduleSets.ide.common.xml"/>
   <xi:include href="/META-INF/intellij.moduleSets.rd.common.xml"/>
