@@ -2387,7 +2387,7 @@ check 13 的 mutation 6 條由主對話在 repo 副本上執行，6/6 符合預�
   - `LegacyExternalProductResourceUrls is deprecated`：來源是 JCEF 外掛，是棄用警告。產品沒提供自己的 `ExternalProductResourceUrls`。
 - 截圖視窗要用 `screencapture -l <CGWindowID>`。ID 用 scratchpad 的 `winid.swift` 查（這台沒有 PyObjC Quartz）。
 
-#### M7e 品牌資產（2026-09-27 開工）
+#### M7e 品牌資產（2026-09-27 開工，2026-09-28 完成）
 
 **設計（主對話畫稿，原稿在 `branding/`）**
 
@@ -2455,13 +2455,27 @@ check 13 的 mutation 6 條由主對話在 repo 副本上執行，6/6 符合預�
   - 不修：check 14 錨定行首，比 check 12 嚴格。寫成 `if (x) { useSplash = true }` 會誤判 FAIL。方向是多擋一次，不是放過壞碼。
   - 已知缺口（記錄不修）：只改 svg、忘了重跑 `dev/make-brand-images.py` 時，沒有任何閘門會擋。check 10 只驗檔案存在。
 
-**接手點（2026-09-28，splash 與 DMG 背景修正已 commit）**
+**M7e 第二次真建置（2026-09-28 08:44，使用者用 `!` 跑）— ✅ M7e 驗收通過**
 
-- 下一步：先 `hdiutil detach` 所有舊的 RTLume 掛載，再請使用者跑 `! bash dev/build-ide.sh`。驗收：
-  - 啟動時出現 splash，Retina 上清楚（連拍 `screencapture -x -m`，每 0.4 秒一張，要包 `timeout`）。
-  - 掛載新 `.dmg`，Finder 裡「Applications」標籤可讀。
-  - 歡迎畫面與 About 的 RL 圖示：要看歡迎畫面得先關掉冒煙專案，或從選單開 About。
-- 之後是 M7f（出貨與閘門）。M7f 之前要先處理兩條授權待辦：`CFBundleGetInfoString` 的 JetBrains copyright、slang-server／verible 缺 LICENSE。
+- exit 0，wall clock 221 秒，`.dmg` 464 MiB，preflight 14/14 PASS。
+- splash：`Contents/Resources/product-info.json` 有 `-Dsplash=true`，idea.log 的 JVM options 也有。
+  連拍截到 splash 畫面。`~/Library/Caches/RTLume/RTLume2026.2/splash/` 寫出 4,096,008 位元組的快取（1280×800×4＋8，就是 `@2x`）。
+  原尺寸裁圖文字邊緣銳利。
+- DMG：淺色背景上「Applications」標籤清楚。箭頭對準兩個圖示。
+- About（從選單用 System Events 打開）：RL 圖示正確。
+- 歡迎畫面沒有目視（IDE 會重開 M7d 冒煙專案）。它和 About 用同一組 `icon svg=`，sha 已核對。
+- 🟡 About 顯示「Copyright © 2026–2026 RTLume」。來源是 `RTLumeApplicationInfo.xml:19` 的 `copyrightStart="2026"`。併入 M7f 的版權項目處理。
+- 註：用 osascript 對 IDE 下 `quit` 會回 -128（使用者取消），但程序確實結束了。
+
+**接手點（2026-09-28，M7e 完成）**
+
+- 下一步是 M7f（出貨與閘門）。開工前先處理授權與版權待辦：
+  - `CFBundleGetInfoString` 還是「Copyright JetBrains s.r.o.」。
+  - About 的「2026–2026」。
+  - slang-server／verible 隨附時缺 LICENSE。
+- 驗收做法已驗證可用：先 `hdiutil detach` 舊掛載；連拍 `screencapture -x -m`（包 `timeout`）；視窗截圖用 `screencapture -l <CGWindowID>`；About 用 System Events 點選單。
+
+**（已完成）接手點（2026-09-28 早上）**：splash 與 DMG 背景修正後的真建置。結果見上方「M7e 第二次真建置」。
 
 **（已完成）接手點（2026-09-27 夜）**：請使用者跑真建置驗收 M7e。結果見上方「M7e 真建置」。
 
