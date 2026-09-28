@@ -525,6 +525,134 @@ else
   fail 14 "no 'useSplash = true' line in $PRODUCT/build/src/RTLumeProperties.kt -- the launcher would never get -Dsplash=true (BuildContextImpl.kt:503-506)"
 fi
 
+# ---- check 15: One Dark Theme staging path literal matches between RTLumeProperties.kt and
+# dev/stage-rtlume-bundle.sh ------------------------------------------------------------------
+# Same drift risk as check 13, one level down: inside the shared "out/rtlume-bundle" root that
+# check 13 already covers, RTLumeProperties.kt reads the bundled One Dark Theme plugin from a
+# hardcoded bundle.resolve("one-dark-theme") literal, and dev/stage-rtlume-bundle.sh must stage
+# it into that same subdirectory name, or the packaged .dmg silently ships without the default
+# dark theme. There is no shared constant for this string across the two files either.
+#
+# Approach: collect every literal directory name each file uses under its staging root (Kotlin:
+# bundle.resolve("...")); shell: "$DEST/..."), subtract the ones already known to be used for the
+# RTLume plugin itself and the native tool binaries, and expect exactly one name left over in
+# each file -- which must then match between the two files. This avoids hardcoding
+# "one-dark-theme" as the expected value, so a coordinated rename in both files still passes.
+KT_FILE="$PRODUCT/build/src/RTLumeProperties.kt"
+STAGE_SH="$REPO_ROOT/dev/stage-rtlume-bundle.sh"
+if [ ! -e "$KT_FILE" ]; then
+  fail 15 "$KT_FILE does not exist"
+elif [ ! -e "$STAGE_SH" ]; then
+  fail 15 "$STAGE_SH does not exist, cannot check it stages into the same subdirectory"
+else
+  run_py 15 "One Dark Theme staging path literal matches between RTLumeProperties.kt and dev/stage-rtlume-bundle.sh" - "$KT_FILE" "$STAGE_SH" <<'PY'
+import re
+import sys
+
+def strip_kotlin_comments(text):
+    # Same character-level scanner as check 13's (kept in sync manually; there is no shared
+    # module these standalone check scripts can import from).
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith('"""', i):
+            j = text.find('"""', i + 3)
+            end = n if j == -1 else j + 3
+            out.append(text[i:end])
+            i = end
+            continue
+        if c == '"' or c == "'":
+            quote = c
+            j = i + 1
+            while j < n and text[j] != '\n':
+                if text[j] == '\\':
+                    j += 2
+                    continue
+                if text[j] == quote:
+                    j += 1
+                    break
+                j += 1
+            out.append(text[i:j])
+            i = j
+            continue
+        if text.startswith('//', i):
+            j = text.find('\n', i)
+            if j == -1:
+                i = n
+            else:
+                out.append('\n')
+                i = j + 1
+            continue
+        if text.startswith('/*', i):
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if text.startswith('/*', j):
+                    depth += 1
+                    j += 2
+                    continue
+                if text.startswith('*/', j):
+                    depth -= 1
+                    j += 2
+                    continue
+                if text[j] == '\n':
+                    out.append('\n')
+                j += 1
+            i = j
+            continue
+        out.append(c)
+        i += 1
+    return ''.join(out)
+
+def code_lines(path, comment_prefixes):
+    with open(path) as f:
+        text = f.read()
+    lines = []
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        if any(stripped.startswith(p) for p in comment_prefixes):
+            continue
+        lines.append(line)
+    return lines
+
+kt_path, sh_path = sys.argv[1], sys.argv[2]
+known_other_names = {"plugin", "bin-macos-arm64"}
+
+with open(kt_path) as f:
+    kt_text = strip_kotlin_comments(f.read())
+kt_all = set(re.findall(r'bundle\.resolve\("([^"]+)"\)', kt_text))
+kt_values = kt_all - known_other_names
+if not kt_values:
+    print(f'no non-comment bundle.resolve("...") literal (other than {sorted(known_other_names)}) found in {kt_path}')
+    sys.exit(1)
+if len(kt_values) > 1:
+    print(f'multiple candidate One Dark Theme bundle.resolve("...") literals found in {kt_path}: {sorted(kt_values)}')
+    sys.exit(1)
+kt_value = next(iter(kt_values))
+
+sh_lines = code_lines(sh_path, ("#",))
+sh_all = set()
+for line in sh_lines:
+    for m in re.finditer(r'"\$DEST/([^"/]+)/?"', line):
+        sh_all.add(m.group(1))
+sh_values = sh_all - known_other_names
+if not sh_values:
+    print(f'no non-comment "$DEST/..." literal (other than {sorted(known_other_names)}) found in {sh_path}')
+    sys.exit(1)
+if len(sh_values) > 1:
+    print(f'multiple candidate One Dark Theme "$DEST/..." literals found in {sh_path}: {sorted(sh_values)}')
+    sys.exit(1)
+sh_value = next(iter(sh_values))
+
+if kt_value != sh_value:
+    print(f'staging path mismatch: {kt_path} resolves "{kt_value}" but {sh_path} stages into '
+          f'"$DEST/{sh_value}" -- the real build would package an IDE without the One Dark Theme plugin')
+    sys.exit(1)
+print(f'One Dark Theme staging path "{kt_value}" matches between {kt_path} and {sh_path}')
+PY
+fi
+
 echo
 echo "preflight-product: $PASS_COUNT passed, $FAIL_COUNT failed, $SKIP_COUNT skipped"
 if [ "$FAIL_COUNT" -gt 0 ]; then

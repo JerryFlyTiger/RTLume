@@ -2464,7 +2464,7 @@ check 13 的 mutation 6 條由主對話在 repo 副本上執行，6/6 符合預�
 - DMG：淺色背景上「Applications」標籤清楚。箭頭對準兩個圖示。
 - About（從選單用 System Events 打開）：RL 圖示正確。
 - 歡迎畫面沒有目視（IDE 會重開 M7d 冒煙專案）。它和 About 用同一組 `icon svg=`，sha 已核對。
-- 🟡 About 顯示「Copyright © 2026–2026 RTLume」。來源是 `RTLumeApplicationInfo.xml:19` 的 `copyrightStart="2026"`。併入 M7f 的版權項目處理。
+- 🟡 About 顯示「Copyright © 2026–2026 RTLume」。來源是 `RTLumeApplicationInfo.xml:19` 的 `copyrightStart="2026"`。併入 M7f 的版權項目處理。（2026-09-28 決定不修，理由見「M7f-0」。）
 - 註：用 osascript 對 IDE 下 `quit` 會回 -128（使用者取消），但程序確實結束了。
 
 **接手點（2026-09-28，M7e 完成）**
@@ -2474,6 +2474,64 @@ check 13 的 mutation 6 條由主對話在 repo 副本上執行，6/6 符合預�
   - About 的「2026–2026」。
   - slang-server／verible 隨附時缺 LICENSE。
 - 驗收做法已驗證可用：先 `hdiutil detach` 舊掛載；連拍 `screencapture -x -m`（包 `timeout`）；視窗截圖用 `screencapture -l <CGWindowID>`；About 用 System Events 點選單。
+
+#### M7f-0 預設字體／配色與版權字串（2026-09-28 使用者要求，實作中）
+
+使用者要求：預設就裝好評價最高的程式字體和配色。一併處理 About 與 `CFBundleGetInfoString` 的版權。
+
+- **字體：不用做。** JBR 已附 JetBrains Mono、Fira Code、Source Code Pro、Inconsolata。
+  `FontPreferences.getDefaultFontName()` 在 JBR 上直接回 JetBrains Mono。
+- **連字：預設打開。** 平台沒有產品層開關（`AppEditorFontOptions` 是 final，`USE_LIGATURES` 預設 false）。
+  做法：外掛在 RTLume 產品、新使用者、第一次啟動時設一次。外掛單獨裝進別的 IDE 時不動使用者設定。
+- **配色：隨附 One Dark Theme 6.2.5，設成預設深色外觀。**
+  - 選它的理由：Marketplace 免費佈景下載最多（約 1,170 萬、評分 4.8）。Material Theme UI 更多但已改付費增值，不隨附。
+  - 授權 ISC。外掛只有資源檔，`since-build=253`，262 相容。
+  - theme id：Islands `71b26d33-3d44-42f4-8166-31b17c762b32`、classic `f92a0fa7-1a98-47cd-b5cb-78ff67e6f4f3`。
+  - 走 `ApplicationInfo` 的 `<default-laf dark=… dark-classic=…>`（clone `ApplicationInfo.xsd:239-244`）。
+  - 放在 `third-party-plugins/one-dark-theme/`，和 rtlume 外掛同一條路。
+  - `.sv` 上色不受影響：`RtlumeHighlighting.kt` 的 key 全都退回 `DefaultLanguageHighlighterColors`。
+- **About「2026–2026」：決定不修。** 樣板寫死在上游 `IdeBundle.properties:318`（`Copyright © {0}–{1}`），
+  `{1}` 是執行當下的年份（`AboutDialog.java:255-257`）。不改 clone 就沒有乾淨的解法，
+  而且 2027-01-01 起自動變成正確的「2026–2027」。不值得為了三個月去 patch 上游。
+- **`CFBundleGetInfoString`：修。** 在 `RTLumeProperties.kt` 的 `copyAdditionalFiles` 改寫 `Info.plist`
+  和 5 個 `InfoPlist.strings`（UTF-8；我原本誤以為是 UTF-16，implementer 用 xxd 查證更正）。這個掛勾點在 `MacDistributionBuilder.kt:181`，晚於 `:172` 的佔位符替換。
+- **授權檔**：app 的 `Contents/license/` 原本沒有 intellij-community 自己的 LICENSE／NOTICE（Apache-2.0 要求附上）。
+  這次一起補上，連同 One Dark 的 ISC 原文（repo 內 `licenses/`）。slang-server／verible 缺 LICENSE 仍是獨立待辦。
+- 分工：建置端（`dev/`、`product/`、`licenses/`）與外掛端（`plugin/`）各派一個 implementer 平行做。
+- 驗收要真建置，使用者用 `!` 跑 `dev/build-ide.sh`。要看：預設外觀是 One Dark Islands、編輯器有連字、
+  `plutil -p Info.plist` 的 `CFBundleGetInfoString`、`Contents/license/`、`third-party-plugins/one-dark-theme/`。
+  預設外觀只在沒有 `laf.xml` 時生效，驗收前要清掉 `~/Library/Application Support/RTLume/RTLume2026.2/options/laf.xml`（或整個設定目錄）。
+- 實作偏離（已接受）：`PlatformUtils`、`InitialConfigImportState`、`ConfigImportHelper` 都是 `@ApiStatus.Internal`，
+  `verifyPlugin` 會擋。外掛改讀它們底層的 system property：`idea.platform.prefix`、`intellij.first.ide.session`、
+  `intellij.config.imported.in.current.session`。reviewer 逐字核對過與平台邏輯一致，且匯入設定與啟動精靈都早於 `appFrameCreated`。
+- One Dark 的 LICENSE 取自 upstream master：repo 的 tag 停在 v5.14.2，沒有 6.2.5 的 tag。內容是通用 ISC 樣板。
+
+**M7f-0 審查紀錄**
+
+- 第 1 批（`git diff --cached`，12 檔）：沒有正確性問題。4 個低嚴重度發現，全修（第 2 批）：
+  - 「只套用一次」的旗標沒有測試守住。
+  - `plugin.xml` 的 `applicationListeners` 接線沒有測試觸發。
+  - stage 守衛用正則解析 One Dark 的 `plugin.xml`，改用 ElementTree。
+  - stage 守衛用 `find -print -quit` 任意取一個 jar，改成要求恰好一個。
+- `RTLumeProperties.kt` 的改寫邏輯沒有自動化測試，只能靠真建置後檢查 `Info.plist`／`InfoPlist.strings`。
+- 主對話在副本上跑 mutation（`git checkout-index` 副本），全部被抓到：
+  `&&`→`||`（5 失敗）、prefix `==`→`!=`（4）、拿掉 config-imported 的 `!`（3）、刪 `setValue(APPLIED_FLAG, true)`（1）、
+  旗標預設值 `false`→`true`（3）。
+- 第 2 批（修正輪）審查：抓到第 2 批自己帶進來的 1 個真 bug，修正放在第 3 批。「恰好一個 jar」守衛在 0 個 jar 時，
+  macOS `/bin/bash` 3.2 的 `set -u` 會讓空陣列 `"${arr[@]}"` 炸掉，蓋掉原本的訊息，exit 1 而不是 9。
+  主對話修成 `[ … -eq 0 ] || printf …`，用 `/bin/bash` 3.2.57 實測 exit 9。
+- 第 2 批其他發現：
+  - 測試對真實全域 `AppLifecycleListener.TOPIC` 發布，可能影響其他測試。不改：完整 `:plugin:test` 全綠（`logs/plugin-test-full-m7f0.log`）。
+  - 「旗標預設值分支沒測到」：其實 `setValue(name, false)` 本來就會移除 key。仍改成 `unsetValue`，意圖較明確。
+- 第 3 批（主對話自己改的兩處：上面的 bash 修正、測試改用 `unsetValue`）：reviewer 冷讀沒有程式問題，
+  0 個與 2 個 jar 都實測 exit 9。唯一發現是本段原本把第 2、3 批的界線寫得模糊，已改寫（第 4 批，只有文件）。
+
+**接手點（2026-09-28，M7f-0 程式碼完成並 commit）**
+
+- 下一步：使用者用 `!` 跑真建置 `dev/build-ide.sh`，然後照上面「驗收」那條逐項看。
+- 驗收前把 `~/Library/Application Support/RTLume/RTLume2026.2` 改名備份（不要刪），才會走「全新安裝」路徑。
+  驗收完改回來。
+- `RTLumeProperties.kt` 的新程式碼（One Dark 複製、授權檔、`CFBundleGetInfoString` 改寫）第一次編譯就是這次真建置。
 
 **（已完成）接手點（2026-09-28 早上）**：splash 與 DMG 背景修正後的真建置。結果見上方「M7e 第二次真建置」。
 

@@ -1,7 +1,7 @@
 #!/bin/bash
-# dev/stage-rtlume-bundle.sh: build the RTLume plugin and fetch the three native tool binaries,
-# then lay them out under <dest-dir> in the staging contract RTLumeProperties.kt reads from at
-# build time:
+# dev/stage-rtlume-bundle.sh: build the RTLume plugin, fetch the three native tool binaries, and
+# fetch the bundled One Dark Theme plugin, then lay them out under <dest-dir> in the staging
+# contract RTLumeProperties.kt reads from at build time:
 #
 #   <dest-dir>/
 #     plugin/                 <- Gradle buildPlugin zip's top-level dir, unwrapped (lib/*.jar
@@ -10,6 +10,9 @@
 #       slang-server
 #       verible-verilog-format
 #       verible-verilog-lint  <- all three chmod 755, flat, nothing else
+#     one-dark-theme/
+#       lib/*.jar             <- One Dark Theme release zip's top-level dir, unwrapped
+#       LICENSE.txt           <- copied from licenses/one-dark-theme-LICENSE.txt (ISC)
 #
 # This contract is shared with RTLumeProperties.kt (a parallel change) and dev/build-ide.sh
 # (which calls this script as a new step before it copies product/ into the clone) -- do not
@@ -196,6 +199,107 @@ for name in slang-server verible-verilog-format verible-verilog-lint; do
   fi
   echo "stage-bundle: verified $name ($FILE_OUT)"
 done
+
+# ---- step 6: fetch and stage the One Dark Theme plugin -------------------------------------
+# Ships as a bundled third-party plugin (like plugin/ above) so a fresh install has it available
+# and RTLumeApplicationInfo.xml's <default-laf> can select its Islands variant as the default
+# dark appearance. Kept in the same "out/rtlume-bundle" root as plugin/ and bin-macos-arm64/, in
+# its own "one-dark-theme" subdirectory -- that literal is checked for staging-path drift against
+# RTLumeProperties.kt by dev/preflight-product.sh's check 15 (parallel to check 13 for the rtlume
+# plugin's own path).
+ONE_DARK_TMP="$TMP/one-dark-theme"
+mkdir -p "$ONE_DARK_TMP"
+ONE_DARK_LOG="$LOG_DIR/stage-bundle-fetch-one-dark-theme.log"
+if ! "$REPO_ROOT/dev/fetch-one-dark-theme.sh" "$ONE_DARK_TMP" > "$ONE_DARK_LOG" 2>&1; then
+  echo "stage-bundle: ABORT: dev/fetch-one-dark-theme.sh failed, tail of $ONE_DARK_LOG:" >&2
+  tail -n 60 "$ONE_DARK_LOG" >&2
+  exit 9
+fi
+ONE_DARK_JARS=()
+while IFS= read -r -d '' jar; do
+  ONE_DARK_JARS+=("$jar")
+done < <(find "$ONE_DARK_TMP/lib" -maxdepth 1 -name '*.jar' -print0 2>/dev/null)
+if [ "${#ONE_DARK_JARS[@]}" -ne 1 ]; then
+  echo "stage-bundle: ABORT: $ONE_DARK_TMP/lib must contain exactly one .jar after fetch-one-dark-theme.sh, found ${#ONE_DARK_JARS[@]}:" >&2
+  [ "${#ONE_DARK_JARS[@]}" -eq 0 ] || printf '%s\n' "${ONE_DARK_JARS[@]}" >&2
+  exit 9
+fi
+ONE_DARK_JAR="${ONE_DARK_JARS[0]}"
+
+ONE_DARK_LICENSE="$REPO_ROOT/licenses/one-dark-theme-LICENSE.txt"
+if [ ! -e "$ONE_DARK_LICENSE" ]; then
+  echo "stage-bundle: ABORT: $ONE_DARK_LICENSE not found" >&2
+  exit 9
+fi
+
+# Guard: every One Dark theme id RTLumeApplicationInfo.xml's <default-laf> names (dark,
+# dark-classic) must actually exist as a <themeProvider id="..."> in the plugin's own
+# META-INF/plugin.xml. Without this, an upstream One Dark version bump that renames/removes a
+# theme id would silently fall back to the platform default at runtime (LafManagerImpl.kt's
+# getDefaultLaf: LOG.error + fallthrough, not a crash) instead of failing loudly here at stage
+# time.
+APPINFO="$REPO_ROOT/product/resources/idea/RTLumeApplicationInfo.xml"
+if [ ! -e "$APPINFO" ]; then
+  echo "stage-bundle: ABORT: $APPINFO not found, cannot verify default-laf theme ids" >&2
+  exit 9
+fi
+PLUGIN_XML_TMP="$TMP/one-dark-plugin.xml"
+if ! unzip -p "$ONE_DARK_JAR" META-INF/plugin.xml > "$PLUGIN_XML_TMP" 2>/dev/null; then
+  echo "stage-bundle: ABORT: could not extract META-INF/plugin.xml from $ONE_DARK_JAR" >&2
+  exit 9
+fi
+if ! python3 - "$APPINFO" "$PLUGIN_XML_TMP" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+
+appinfo_path, plugin_xml_path = sys.argv[1], sys.argv[2]
+
+appinfo_root = ET.parse(appinfo_path).getroot()
+ns = {"a": "http://jetbrains.org/intellij/schema/application-info"}
+default_laf = appinfo_root.find("a:default-laf", ns)
+if default_laf is None:
+    print(f"no <default-laf> element found in {appinfo_path}")
+    sys.exit(1)
+
+wanted_ids = set()
+for attr in ("dark", "dark-classic"):
+    value = default_laf.get(attr)
+    if value:
+        wanted_ids.add(value)
+if not wanted_ids:
+    print(f"<default-laf> in {appinfo_path} has neither dark= nor dark-classic= set")
+    sys.exit(1)
+
+# themeProvider elements can sit anywhere under <extensions> regardless of
+# depth or namespace prefix on the enclosing extension point, so search the
+# whole tree by local (namespace-stripped) tag name instead of a fixed path.
+plugin_root = ET.parse(plugin_xml_path).getroot()
+available_ids = {
+    element.get("id")
+    for element in plugin_root.iter()
+    if element.tag.rsplit("}", 1)[-1] == "themeProvider" and element.get("id")
+}
+
+missing = wanted_ids - available_ids
+if missing:
+    print(
+        f"default-laf theme id(s) {sorted(missing)} from {appinfo_path} not found among "
+        f"themeProvider ids in the One Dark plugin.xml: {sorted(available_ids)}"
+    )
+    sys.exit(1)
+
+print(f"default-laf theme id(s) {sorted(wanted_ids)} all found in the One Dark plugin.xml")
+PY
+then
+  echo "stage-bundle: ABORT: default-laf theme id guard failed (see above)" >&2
+  exit 9
+fi
+echo "stage-bundle: verified default-laf theme ids against the One Dark Theme plugin.xml"
+
+mkdir -p "$DEST/one-dark-theme"
+cp -R "$ONE_DARK_TMP/." "$DEST/one-dark-theme/"
+cp "$ONE_DARK_LICENSE" "$DEST/one-dark-theme/LICENSE.txt"
+echo "stage-bundle: staged One Dark Theme -> $DEST/one-dark-theme/"
 
 # ---- summary --------------------------------------------------------------------------------
 echo "stage-bundle: done, contents of $DEST:"

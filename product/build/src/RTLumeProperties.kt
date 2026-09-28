@@ -19,6 +19,7 @@ import org.jetbrains.intellij.build.productLayout.productModules
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.util.stream.Collectors
 
 /**
  * Skeleton copied from PyCharmCommunityProperties.kt / PyCharmPropertiesBase.kt (M7b).
@@ -200,7 +201,108 @@ class RTLumeProperties(private val communityHome: Path) : JetBrainsProductProper
             "those tools are staged for arm64 only; the plugin must resolve them via PATH on this arch."
         )
       }
+
+      // The bundled default-dark-theme plugin. Pure resources, no native code, so unlike the
+      // native tool binaries above this ships on every arch, not just aarch64. Staging path kept
+      // in sync with dev/stage-rtlume-bundle.sh by dev/preflight-product.sh's check 15 (parallel
+      // to check 13 for the "plugin" path above).
+      val oneDarkThemeDir = bundle.resolve("one-dark-theme")
+      val oneDarkThemeLibDir = oneDarkThemeDir.resolve("lib")
+      val hasOneDarkThemeJars = Files.isDirectory(oneDarkThemeLibDir) &&
+        Files.list(oneDarkThemeLibDir).use { jars -> jars.anyMatch { it.toString().endsWith(".jar") } }
+      if (!hasOneDarkThemeJars) {
+        error(
+          "One Dark Theme plugin bundle not found at $oneDarkThemeDir (or its lib/ has no .jar files) -- " +
+            "run dev/stage-rtlume-bundle.sh first (dev/build-ide.sh does this automatically)."
+        )
+      }
+      copyDirectoryRecursively(oneDarkThemeDir, targetDir.resolve("third-party-plugins/one-dark-theme"))
+
+      // Platform license text: intellij-community's own LICENSE.txt/NOTICE.txt are not copied
+      // into Contents/license/ by any upstream step (confirmed: a real build's Contents/license/
+      // only has third-party notices -- javahelp, javolution, saxon, yourkit, the launcher, plus
+      // third-party-libraries.{html,json} -- nothing naming the Apache-2.0 platform license
+      // itself), so this adds them under names that cannot collide with those.
+      // license/ is already created by layoutMacApp's launcher-third-party-libraries.html copy
+      // (which runs before copyAdditionalFiles, see the comment above this override); created
+      // again here defensively in case that ever stops being true.
+      Files.createDirectories(targetDir.resolve("license"))
+      for (name in listOf("LICENSE.txt", "NOTICE.txt")) {
+        val source = communityHome.resolve(name)
+        if (!Files.exists(source)) {
+          error("intellij-community $name not found at $source")
+        }
+        Files.copy(
+          source,
+          targetDir.resolve("license/intellij-community-$name"),
+          StandardCopyOption.REPLACE_EXISTING,
+        )
+      }
+
+      // The One Dark Theme plugin's own ISC license, fetched into the bundle alongside its jar
+      // by dev/stage-rtlume-bundle.sh from licenses/one-dark-theme-LICENSE.txt.
+      val oneDarkThemeLicense = oneDarkThemeDir.resolve("LICENSE.txt")
+      if (!Files.exists(oneDarkThemeLicense)) {
+        error("One Dark Theme LICENSE.txt not found at $oneDarkThemeLicense")
+      }
+      Files.copy(
+        oneDarkThemeLicense,
+        targetDir.resolve("license/one-dark-theme-LICENSE.txt"),
+        StandardCopyOption.REPLACE_EXISTING,
+      )
+
+      // Rebrand the macOS "About" / Finder Get Info copyright string. layoutMacApp (called at
+      // MacDistributionBuilder.kt:172, before copyAdditionalFiles at :181) has already run
+      // substitutePlaceholdersInInfoPlist (:341) by this point, which writes the final
+      // "Copyright JetBrains s.r.o., (c) 2000-<year>" text into both targetDir/Info.plist and
+      // every targetDir/Resources/*.lproj/InfoPlist.strings -- so targetDir already holds their
+      // final paths and content, and this can do a plain find-and-replace on top.
+      rebrandCopyrightStrings(targetDir)
     }
+  }
+
+  // Matches the exact text substitutePlaceholdersInInfoPlist (MacDistributionBuilder.kt) produces
+  // from the "@@year@@" placeholder in platform/build-scripts/resources/mac/Contents/Info.plist
+  // and .../Resources/*.lproj/InfoPlist.strings -- confirmed against a real built app's
+  // Contents/Info.plist and all five Contents/Resources/*.lproj/InfoPlist.strings (identical
+  // English-only "Copyright JetBrains s.r.o., (c) 2000-<year>" substring in every locale, even
+  // ja/ko/zh which localize the surrounding text but not this clause). 2026 is RTLume's
+  // copyrightStart (see RTLumeApplicationInfo.xml's <company>), written as a fixed year rather
+  // than reusing the platform's dynamic "current year" substitution.
+  private val jetBrainsCopyrightPattern = Regex("""Copyright JetBrains s\.r\.o\., \(c\) 2000-\d{4}""")
+  private val rtlumeCopyrightText = "Copyright © 2026 RTLume"
+
+  // Rewrites targetDir/Info.plist and every targetDir/Resources/*.lproj/InfoPlist.strings in
+  // place, replacing the JetBrains copyright clause with RTLume's. error()s instead of silently
+  // skipping a file that does not contain the expected text, so an upstream template change
+  // (different wording, different placeholder) fails the build loudly instead of shipping an app
+  // that still credits JetBrains.
+  private fun rebrandCopyrightStrings(targetDir: Path) {
+    val infoPlist = targetDir.resolve("Info.plist")
+    rewriteCopyrightIn(infoPlist)
+
+    val resourcesDir = targetDir.resolve("Resources")
+    val stringsFiles = Files.walk(resourcesDir).use { paths ->
+      paths.filter { it.toString().endsWith(".lproj/InfoPlist.strings") }.collect(Collectors.toList())
+    }
+    if (stringsFiles.isEmpty()) {
+      error("no */InfoPlist.strings files found under $resourcesDir")
+    }
+    for (stringsFile in stringsFiles) {
+      rewriteCopyrightIn(stringsFile)
+    }
+  }
+
+  private fun rewriteCopyrightIn(file: Path) {
+    if (!Files.exists(file)) {
+      error("$file not found -- cannot rebrand its copyright string")
+    }
+    val original = Files.readString(file)
+    if (!jetBrainsCopyrightPattern.containsMatchIn(original)) {
+      error("$file does not contain the expected JetBrains copyright text -- cannot rebrand it")
+    }
+    val rebranded = jetBrainsCopyrightPattern.replace(original, rtlumeCopyrightText)
+    Files.writeString(file, rebranded)
   }
 
   // Plain-JDK recursive copy for use from createMacCustomizer(). Deliberately not

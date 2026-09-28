@@ -23,6 +23,23 @@
   <icon svg="/rtlume.svg" svg-small="/rtlume_16.svg"/>
   <names product="RTLume" script="rtlume" motto="RTL IDE for Verilog and SystemVerilog"/>
 
+  <!-- Default dark appearance is the bundled One Dark Theme plugin's Islands variant (fetched by
+       dev/fetch-one-dark-theme.sh, staged by dev/stage-rtlume-bundle.sh, copied into
+       third-party-plugins/one-dark-theme by RTLumeProperties.kt's copyAdditionalFiles). `dark` is
+       read when ExperimentalUI.isNewUI() is true and `dark-classic` otherwise
+       (LafManagerImpl.kt's getDefaultLaf(), clone). Both ids come straight from the plugin's own
+       META-INF/plugin.xml <themeProvider id="..."> entries (One Dark Theme 6.2.5):
+         dark         = "71b26d33-3d44-42f4-8166-31b17c762b32" (One Dark Islands, parentTheme
+                         "Islands Dark", editorScheme /one_dark.xml)
+         dark-classic = "f92a0fa7-1a98-47cd-b5cb-78ff67e6f4f3" (One Dark, classic UI)
+       dev/stage-rtlume-bundle.sh aborts the stage step if either id stops matching the fetched
+       plugin.xml, so an upstream rename fails loudly at stage time instead of silently falling
+       back to the platform default at runtime. `light` / `light-classic` are left unset:
+       default-lafType's XSD (ApplicationInfo.xsd:239-244) makes all four attributes optional, and
+       ApplicationInfoImpl only assigns the ones present (:194-212), so RTLume keeps the
+       platform's own light defaults untouched. -->
+  <default-laf dark="71b26d33-3d44-42f4-8166-31b17c762b32" dark-classic="f92a0fa7-1a98-47cd-b5cb-78ff67e6f4f3"/>
+
   <!-- TODO(M7c): RTLume's own plugin is not bundled yet (see product/build/src/RTLumeProperties.kt), so it is
        not listed as an essential-plugin here. Add its plugin id once M7c decides how it is bundled. -->
   <!-- TODO(M7b): PyCharm's template declares essential-plugin entries required by PythonCore specifically

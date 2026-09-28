@@ -123,6 +123,15 @@
             icon="/icons/rtlume.svg"/>
     </extensions>
 
+    <!-- Only in the RTLume IDE product itself, on a brand-new install, before
+         the first editor is shown: switch the editor font's ligature
+         default on (see RtlumeLigatureDefaultsInitializer). Never fires for
+         this plugin installed into a user's own IntelliJ. -->
+    <applicationListeners>
+        <listener class="dev.rtlume.settings.RtlumeLigatureDefaultsInitializer"
+                   topic="com.intellij.ide.AppLifecycleListener"/>
+    </applicationListeners>
+
     <!-- PLAN.md §4 M5c spec 3: "Open Waveform" on .vcd/.fst files, project view and editor popups. -->
     <actions>
         <action id="dev.rtlume.run.waveform.OpenWaveform"
