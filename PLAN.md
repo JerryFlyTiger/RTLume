@@ -2526,7 +2526,22 @@ check 13 的 mutation 6 條由主對話在 repo 副本上執行，6/6 符合預�
 - 第 3 批（主對話自己改的兩處：上面的 bash 修正、測試改用 `unsetValue`）：reviewer 冷讀沒有程式問題，
   0 個與 2 個 jar 都實測 exit 9。唯一發現是本段原本把第 2、3 批的界線寫得模糊，已改寫（第 4 批，只有文件）。
 
-**接手點（2026-09-28，M7f-0 程式碼完成並 commit）**
+**M7f-0 真建置（2026-09-28 11:43，使用者用 `!` 跑）— ✅ 驗收通過**
+
+- exit 0，wall clock 223 秒，`.dmg` 464 MiB。stage 的 default-laf id 守衛通過。
+- `CFBundleGetInfoString`：`Info.plist` 與 5 個 `InfoPlist.strings` 都是「Copyright © 2026 RTLume」，`JetBrains s.r.o.` 0 處。
+- `Contents/license/` 有 `intellij-community-LICENSE.txt`、`intellij-community-NOTICE.txt`、`one-dark-theme-LICENSE.txt`。
+- `third-party-plugins/one-dark-theme/lib/one-dark-theme-6.2.5.jar` 在。
+- 全新設定目錄啟動（舊目錄先搬到 `RTLume/` 外面，否則會被當成舊版設定匯入）：
+  - idea.log：`reset laf (… One Dark Islands … | One Dark | One Dark)`，外觀與編輯器配色都是 One Dark。
+  - 截圖：`.sv` 的 `>=`、`!=`、`<=` 顯示成連字。
+  - 結束後 `editor-font.xml` 有 `USE_LIGATURES=true`，`other.xml` 有 `dev.rtlume.ligatures.defaultApplied=true`。
+    `laf.xml` 沒寫出來，因為外觀等於預設值時平台不存檔。
+- idea.log 兩個 SEVERE（`LegacyExternalProductResourceUrls` deprecated、`ProductivityFeaturesRegistry.xml not found`）
+  舊 session 就有 22 次，不是這次造成的。留給 M7f 的冒煙測試處理。
+- 驗收後原設定目錄已還原。還原後的舊設定不是新使用者，所以不會自動換成 One Dark 或開連字，要手動在設定裡選。
+
+**（已完成）接手點（2026-09-28，M7f-0 程式碼完成並 commit）**
 
 - 下一步：使用者用 `!` 跑真建置 `dev/build-ide.sh`，然後照上面「驗收」那條逐項看。
 - 驗收前把 `~/Library/Application Support/RTLume/RTLume2026.2` 改名備份（不要刪），才會走「全新安裝」路徑。
