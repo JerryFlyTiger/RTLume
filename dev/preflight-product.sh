@@ -513,6 +513,18 @@ print(f'staging path "{kt_value}" matches between {kt_path} and {sh_path}')
 PY
 fi
 
+# ---- check 14: useSplash is turned on ----------------------------------------------------
+# ProductProperties.kt:127 defaults useSplash to false, and BuildContextImpl.kt:503-506 only adds
+# -Dsplash=true when it is set; without the flag CommandLineArgs.isSplashNeeded returns false and the
+# splash in RTLumeApplicationInfo.xml is packaged but never shown (M7e real build, 2026-09-28).
+# WEAK check like 12: the line must start with the assignment, so a `//` comment does not count, but
+# a line inside a /* ... */ block still would.
+if grep -Eq '^[[:space:]]*useSplash[[:space:]]*=[[:space:]]*true([^[:alnum:]_]|$)' "$PRODUCT/build/src/RTLumeProperties.kt" 2>/dev/null; then
+  pass 14 "useSplash = true found in $PRODUCT/build/src/RTLumeProperties.kt (ProductProperties.kt:127 defaults to false; grep only, not proof it executes)"
+else
+  fail 14 "no 'useSplash = true' line in $PRODUCT/build/src/RTLumeProperties.kt -- the launcher would never get -Dsplash=true (BuildContextImpl.kt:503-506)"
+fi
+
 echo
 echo "preflight-product: $PASS_COUNT passed, $FAIL_COUNT failed, $SKIP_COUNT skipped"
 if [ "$FAIL_COUNT" -gt 0 ]; then

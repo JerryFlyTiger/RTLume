@@ -50,6 +50,9 @@ class RTLumeProperties(private val communityHome: Path) : JetBrainsProductProper
     customJvmMemoryOptions = persistentMapOf("-Xms" to "256m", "-Xmx" to "1500m")
     scrambleMainJar = false
     buildSourcesArchive = true
+    // ProductProperties.useSplash defaults to false; without it the launcher never gets -Dsplash=true
+    // (BuildContextImpl.kt:503-506) and the packaged splash is never shown. PyCharm and IDEA both set it.
+    useSplash = true
 
     imagesDirectoryPath = communityHome.resolve("rtlume-ide/images")
 

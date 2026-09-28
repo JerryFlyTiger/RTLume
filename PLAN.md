@@ -2434,14 +2434,36 @@ check 13 的 mutation 6 條由主對話在 repo 副本上執行，6/6 符合預�
   - 本段 mutation 計數原本寫成 6 組，已更正。
   - 已查證安全：屬性值含 `>`、單引號 width、`<svg:svg>`、換行分隔屬性，都是正確處理或 ABORT。
 
-**接手點（2026-09-27 夜，M7e 程式碼完成、已 commit）**
+**M7e 真建置（2026-09-28 08:08，使用者用 `!` 跑）**
 
-- 下一步：請使用者跑 `! bash dev/build-ide.sh`，驗收：
-  - Finder 與 Dock 裡的 `RTLume.app` 圖示是新圖。
-  - 啟動時的 splash 是新圖，Retina 螢幕上清楚。
-  - About 對話框與歡迎畫面的圖示是 RL。
-  - 掛載 `.dmg` 後，視窗背景的箭頭對準 App 與 Applications 兩個圖示。
+- exit 0，wall clock 142 秒，`.dmg` 464 MiB，preflight 13/13 PASS。
+- 靜態核對（掛載 `.dmg` 後比對 sha）：`.icns`、DMG 背景、`rtlume_logo.png`／`@2x`、`rtlume.svg`、`rtlume_16.svg` 都和 `product/` 裡的原檔逐位元組相同。
+- 目視：Dock 與 DMG 裡的 App 圖示是新的 RL＋方波。DMG 背景箭頭對準兩個圖示。
+- ❌ **splash 沒顯示。** 根因：`ProductProperties.useSplash` 預設 false（clone `ProductProperties.kt:127`）。
+  `BuildContextImpl.kt:503-506` 只有它為 true 才加 `-Dsplash=true`。`CommandLineArgs.kt:12-23` 沒這個屬性就不顯示。
+  PyCharm（`PyCharmPropertiesBase.kt:25`）與 IDEA（`IdeaCommunityProperties.kt:50`）都有設，我們抄骨架時漏了。
+  修法：`RTLumeProperties.kt` 加 `useSplash = true`；`dev/preflight-product.sh` 加 check 14（弱檢查，只 grep）。
+- ❌ **DMG 的「Applications」標籤看不清。** Finder 在 DMG 背景圖上一律畫黑字，DMG 沒辦法指定顏色。
+  修法：`branding/rtlume-dmg-background.svg` 改淺色（`#F7FAFF → #E4ECFA`，深色字，藍箭頭與方波不變）。
+- 驗收時踩到的坑：`/Volumes/RTLume` 還掛著昨天 15:09 的舊 `.dmg`，新的掛成 `RTLume 1`。
+  Finder 用磁碟區名稱找背景圖，結果顯示了舊掛載裡的舊預設圖（純藍）。
+  **驗收前先 `hdiutil detach` 所有舊的 RTLume 掛載。**
+- 啟動時 App 直接重開 M7d 的冒煙專案，沒經過歡迎畫面。歡迎畫面與 About 圖示這次沒有目視到（sha 已核對一致）。
+- check 14 的 mutation（scratch 副本）8 條全部符合預期：刪行、`//` 註解、`= false`、`= trueish`、不在行首 都 FAIL；`useSplash=true`、行尾註解 都 PASS。
+- 冷讀（reviewer，只審這批）：沒有要改的程式碼，冷讀迴圈收斂。
+  - 已查證：`useSplash` 在整個 clone 只出現 4 處，沒有別的 splash 設定要跟著設。沒有 vmoptions 設 `nosplash`。tiff 確實是新 svg 產生的（逐點比對）。副標對比約 6.2:1。
+  - 不修：check 14 錨定行首，比 check 12 嚴格。寫成 `if (x) { useSplash = true }` 會誤判 FAIL。方向是多擋一次，不是放過壞碼。
+  - 已知缺口（記錄不修）：只改 svg、忘了重跑 `dev/make-brand-images.py` 時，沒有任何閘門會擋。check 10 只驗檔案存在。
+
+**接手點（2026-09-28，splash 與 DMG 背景修正已 commit）**
+
+- 下一步：先 `hdiutil detach` 所有舊的 RTLume 掛載，再請使用者跑 `! bash dev/build-ide.sh`。驗收：
+  - 啟動時出現 splash，Retina 上清楚（連拍 `screencapture -x -m`，每 0.4 秒一張，要包 `timeout`）。
+  - 掛載新 `.dmg`，Finder 裡「Applications」標籤可讀。
+  - 歡迎畫面與 About 的 RL 圖示：要看歡迎畫面得先關掉冒煙專案，或從選單開 About。
 - 之後是 M7f（出貨與閘門）。M7f 之前要先處理兩條授權待辦：`CFBundleGetInfoString` 的 JetBrains copyright、slang-server／verible 缺 LICENSE。
+
+**（已完成）接手點（2026-09-27 夜）**：請使用者跑真建置驗收 M7e。結果見上方「M7e 真建置」。
 
 **（已完成）舊接手點（2026-09-27 下午）**
 
