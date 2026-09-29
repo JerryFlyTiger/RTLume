@@ -93,6 +93,16 @@ class RTLumeProperties(private val communityHome: Path) : JetBrainsProductProper
 
     productLayout.skipUnresolvedContentModules = true
 
+    // provided_modules_list is not skipped (M7f-1), and with buildAllCompatiblePlugins left at its
+    // default `true` that step also builds every marketplace plugin compatible with RTLume
+    // (BuildTasksImpl.kt:438-440), which died on intellij.android.plugin.descriptor. RTLume publishes
+    // no plugins. The two flags go together: checkProductLayout() (BuildTasksImpl.kt:655-662) throws
+    // when prepareCustomPluginRepositoryForPublishedPlugins is true, pluginModulesToPublish is empty
+    // and buildAllCompatiblePlugins is false. MPS sets both (MPSProperties.kt:97-98). Guarded by
+    // dev/preflight-product.sh check 19. RL-builtinModules.json is still produced.
+    productLayout.prepareCustomPluginRepositoryForPublishedPlugins = false
+    productLayout.buildAllCompatiblePlugins = false
+
     mavenArtifacts.forIdeModules = true
   }
 

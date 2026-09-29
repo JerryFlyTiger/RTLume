@@ -976,6 +976,100 @@ print(f'{consents_path} exists and has {len(data)} entrie(s), all deleted')
 PY
 fi
 
+# ---- check 19: RTLumeProperties.kt turns off both "publish compatible plugins" flags together ----
+# M7f-1 stopped skipping provided_modules_list. With that step on, BuildTasksImpl.kt:438-440 puts
+# every marketplace plugin compatible with RTLume into pluginsToPublish when
+# productLayout.buildAllCompatiblePlugins is true (its default, ProductModulesLayout.kt:132), and the
+# non_bundled_plugins step then builds them -- the M7f third real build died there on
+# intellij.android.plugin.descriptor. RTLume publishes no plugins, so it sets that flag to false.
+# But checkProductLayout() (BuildTasksImpl.kt:655-662) throws at the start of the build when
+# prepareCustomPluginRepositoryForPublishedPlugins is true (its default, ProductModulesLayout.kt:125),
+# pluginModulesToPublish is empty and buildAllCompatiblePlugins is false. So both flags have to be
+# false together, as MPSProperties.kt:97-98 does. Neither mistake shows up anywhere before a real
+# build: product/build/src/ is not compiled by Gradle and no test reads these flags.
+KT_FILE="$PRODUCT/build/src/RTLumeProperties.kt"
+if [ ! -e "$KT_FILE" ]; then
+  fail 19 "$KT_FILE does not exist"
+else
+  run_py 19 "RTLumeProperties.kt sets both compatible-plugin flags to false" - "$KT_FILE" <<'PY'
+import re
+import sys
+
+def strip_kotlin_comments(text):
+    # Same character-level scanner as check 13's (kept in sync manually; there is no shared
+    # module these standalone check scripts can import from).
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith('"""', i):
+            j = text.find('"""', i + 3)
+            end = n if j == -1 else j + 3
+            out.append(text[i:end])
+            i = end
+            continue
+        if c == '"' or c == "'":
+            quote = c
+            j = i + 1
+            while j < n and text[j] != '\n':
+                if text[j] == '\\':
+                    j += 2
+                    continue
+                if text[j] == quote:
+                    j += 1
+                    break
+                j += 1
+            out.append(text[i:j])
+            i = j
+            continue
+        if text.startswith('//', i):
+            j = text.find('\n', i)
+            if j == -1:
+                i = n
+            else:
+                out.append('\n')
+                i = j + 1
+            continue
+        if text.startswith('/*', i):
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if text.startswith('/*', j):
+                    depth += 1
+                    j += 2
+                    continue
+                if text.startswith('*/', j):
+                    depth -= 1
+                    j += 2
+                    continue
+                if text[j] == '\n':
+                    out.append('\n')
+                j += 1
+            i = j
+            continue
+        out.append(c)
+        i += 1
+    return ''.join(out)
+
+kt_path = sys.argv[1]
+with open(kt_path) as f:
+    kt_text = strip_kotlin_comments(f.read())
+
+problems = []
+for flag in ('buildAllCompatiblePlugins', 'prepareCustomPluginRepositoryForPublishedPlugins'):
+    values = re.findall(r'productLayout\.' + flag + r'\s*=\s*(\w+)', kt_text)
+    if not values:
+        problems.append(f'no non-comment "productLayout.{flag} = false" (upstream default is true)')
+    elif any(v != 'false' for v in values):
+        problems.append(f'productLayout.{flag} is assigned {values}, every assignment must be false')
+
+if problems:
+    print(f'{kt_path}: ' + '; '.join(problems))
+    sys.exit(1)
+print(f'{kt_path} sets buildAllCompatiblePlugins and prepareCustomPluginRepositoryForPublishedPlugins to false')
+PY
+fi
+
 echo
 echo "preflight-product: $PASS_COUNT passed, $FAIL_COUNT failed, $SKIP_COUNT skipped"
 if [ "$FAIL_COUNT" -gt 0 ]; then

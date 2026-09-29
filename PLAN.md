@@ -2967,6 +2967,83 @@ jpsModelToBazel 會產出 `src/**/*.kt` glob；相依與 `idea/customization/bas
 - 做法 1 若在真建置編譯失敗（相依不足），先補相依，不要退回做法 2。
 - search_index 仍可能卡在別的設定頁（`TraverseUIStarter.kt:456-511` 沒有 catch）。照同樣方式查 log 裡的 `Caused by`。
 
+**M7f 第三次真建置（2026-09-29 12:43，使用者用 `!` 跑）：❌ 約 3 分鐘失敗在 non_bundled_plugins**
+
+- search_index 這次過了（log 1473：traverseUI 跑完，17 秒）。M7f-3 的修法有效。
+- 新錯誤：`logs/m7b/m7a-build.log:2876-2878`。
+  - `'non_bundled_plugins' build step failed`。
+  - `Could not patch descriptor (module=intellij.android.plugin.descriptor)`。
+  - `Caused by`：找不到 `META-INF/screenshot-testing-gradle.xml`。這是 android 外掛自己的問題，與 RTLume 無關。
+- 根因：M7f-1 把 `provided_modules_list` 從跳過清單拿掉。
+  - 這一步不跳過時，`BuildTasksImpl.kt:438-440` 會在 `buildAllCompatiblePlugins`（預設 `true`，`ProductModulesLayout.kt:132`）時
+    把所有相容的市集外掛都放進 `pluginsToPublish`，再由 non_bundled_plugins 一個個建。log 1376 有 `collecting compatible plugins`。
+  - 以前跳過 `provided_modules_list`，走 `:409` 的提早 return，`pluginsToPublish` 是空的，所以沒事。
+  - **更正第 2011 行的說法**：`provided_modules_list` 不是「只影響 `builtinModules.json`」。
+    在 `buildAllCompatiblePlugins` 為 `true` 時，它還決定要建哪些非隨附外掛。
+- 修法（M7f-5）：`RTLumeProperties.kt` 設 `productLayout.buildAllCompatiblePlugins = false`。**這行不夠，見下方「M7f-5 第 1 批冷讀結果」F1。**
+  - 上游 MPS 也這樣設（`MPSProperties.kt:98`）。
+  - RTLume 不發布任何市集外掛。`pluginModulesToPublish` 沒設，所以 `pluginsToPublish` 會是空的，
+    `nonBundledPluginBuilder.kt:102` 直接 return。
+  - `provided_modules_list` 照跑，`RL-builtinModules.json` 照樣產出。
+  - 不選「把 `non_bundled_plugins` 加進跳過清單」：錯誤訊息明講不要 mute。而且那樣仍會花時間收集相容外掛。
+  - 不選「跳回 `provided_modules_list`」：M7f 偵察決定要 `builtinModules.json`。
+  - 不加 preflight 守衛：設錯時真建置會在 3 分鐘內大聲失敗，不是靜默錯誤。
+- 驗證：preflight 18/18 PASS（`logs/preflight-m7f5.log`）。`dev/gate.sh` 綠（`logs/gate-m7f5.log`）。
+  `product/build/src/` 不在 Gradle 編譯範圍內，第一次真的編譯是下次真建置。
+
+**M7f-5 第 1 批冷讀結果（2026-09-29）：❌ 不通過，1 個 blocker。第 1 批已 `git add -A`。**
+
+| # | 嚴重度 | 發現 | 處置 |
+|---|---|---|---|
+| F1 | 🔴 | 只設 `buildAllCompatiblePlugins = false` 會讓建置在開頭就 throw。`BuildTasksImpl.kt:655-662` 的 `checkProductLayout()` 要求：`prepareCustomPluginRepositoryForPublishedPlugins`（預設 `true`，`ProductModulesLayout.kt:125`）為 true 且 `pluginModulesToPublish` 為空時，`buildAllCompatiblePlugins` 必須是 true。MPS 兩個都設（`MPSProperties.kt:97-98`），第 1 批只抄了第 98 行。主對話已核對上游原文 | **修**：加 `prepareCustomPluginRepositoryForPublishedPlugins = false` |
+| F2 | 🟢 | 程式碼註解與上面那段 PLAN 寫「MPS 也這樣設（`:98`）」，會讓人以為一行就夠 | **修**：註解改寫；上面那段保留原樣當紀錄，更正寫在這裡 |
+| F3 | 🟡 | 沒有任何自動化防線看這兩個旗標。`product/build/src/` 不在 Gradle 編譯範圍，wiring 測試與 preflight 都不讀它們。上面「不加 preflight 守衛」的理由被 F1 推翻：這類旗標組合錯誤讀碼就查得到，不必花一次真建置 | **修**：新增 preflight check 19 |
+| F4 | ⚪ | `provided_modules_list` 打開後，`generateProductInfoJson(builtinModules = …)` 等後段步驟第一次在 `builtinModules` 有值時跑。reviewer 讀碼沒看到會炸的路徑 | 不修。真建置後驗收加一項：`product-info.json` 有 `bundledPlugins` 與 `layout` |
+
+- reviewer 核對過的：
+  - log:1222 的 stepsToSkip 含 `provided_modules_list`，但那是 `run BundledPluginsLister` 裡建立的 dev-mode context（`IdeBuilder.kt:577-583` 會替它追加這幾項）。外層沒有跳過，根因成立。
+  - F1 修好後 `pluginsToPublish` 是空的：`pluginModulesToPublish` 預設空集合，繼承鏈沒有地方寫入它。
+  - `createPlatformLayout` 兩個分支在 `pluginsToPublish` 為空時等價。隨附外掛與 `third-party-plugins/` 不受影響。`RL-builtinModules.json` 在 `:415-436` 產出，早於這個分支。
+  - `prepareCustomPluginRepositoryForPublishedPlugins = false` 沒有副作用：RTLume 的 `artifactsServer` 是 null，相關分支本來就走不到。
+
+**M7f-5 第 2 批（2026-09-29，主對話，未 stage，就是 `git diff`）**
+
+- `RTLumeProperties.kt`：加 `productLayout.prepareCustomPluginRepositoryForPublishedPlugins = false`，註解改寫成兩個旗標必須成對，並指向 check 19。
+- `dev/preflight-product.sh` check 19：剝掉 Kotlin 註解後，兩個旗標都要有賦值，而且每個賦值都必須是 `false`。
+  掃描器逐字複製 check 17 那份。
+  - 第一次寫的時候切片錯了（`s.index` 先比對到 check 16 的掃描器，把 check 16～17 整段抄進 check 19）。preflight 在第 1 批沒有改動，已從 git index 還原後重做。
+- 驗證：
+  - preflight 19/19 PASS（`logs/preflight-m7f5b.log`）。`dev/gate.sh` 綠（`logs/gate-m7f5b.log`）。
+  - mutation（scratch 副本，`git checkout-index` 加工作樹 patch）。每條都只有 check 19 變化，其他 check 沒有 FAIL：
+    - 應 FAIL，實際都 FAIL：刪 buildAll 那行、刪 prepare 那行、buildAll 改成 `//` 註解、prepare 放進 `/* */`、prepare 改 `true`、buildAll 改 `true`、buildAll 後面再多一行 `= true`。
+    - 已知的漏網情況：旗標只出現在字串字面值裡（`val s = "productLayout.buildAllCompatiblePlugins = false"`）仍然 PASS。掃描器保留字串內容，與 check 17 的限制相同。不修，實際上不會這樣寫。
+
+**M7f-5 第 2 批冷讀結果（2026-09-29）：沒有阻擋級問題。第 2 批已 `git add -A`。**
+
+- reviewer 核對過：兩個旗標都 false 後 `checkProductLayout()`（`BuildTasksImpl.kt:629-670`）全部通過；
+  這兩個旗標的其他消費者都要求 `artifactsServer != null`，RTLume 是 null；check 19 的掃描器與 check 15～17 逐字相同；
+  PLAN 的 file:line 全對；兩份 log 對應目前的程式碼。
+- 另外指出：`dev/gate.sh` 不跑 preflight。check 19 擋在真建置前面，靠的是 `dev/build-ide.sh:168` 執行 preflight。
+
+| # | 嚴重度 | 發現 | 處置 |
+|---|---|---|---|
+| 1 | 🟢 | check 19 沿用 check 17 設的 `KT_FILE`。以後搬動會在 `set -u` 下中止（大聲失敗，不是假 PASS） | **修**（第 3 批）：check 19 開頭自己設 |
+| 2 | 🟢 | regex 只取 `=` 後第一個字：`= false \|\| true`、`= false.not()`、別名改回 true、`apply { … = true }`、死碼裡的 `= false`、raw string 都會假 PASS | 不修：都不是實際會寫的樣子；收緊 regex 會帶來新的誤報風險 |
+| 3 | ⚪ | `productLayout` 換行接 `.buildAllCompatiblePlugins` 會誤報 FAIL | 不修：失敗方向是 FAIL |
+| 4 | ⚪ | 接手點寫「count 是 0」，但 `pluginsToPublish` 為空時那行 event 根本不印 | 第 3 批照這個改寫，**但這項發現本身是錯的**：第 3 批冷讀指出它把 `:135` 的 event 和 `:76` 的 span 搞混了，span 會印 `count=0`。驗收項已改回檢查 `count=0` |
+| 5 | ⚪ | 第 1 批那段「修法（M7f-5）」只寫一個旗標；`preflight-product.sh:674` 同步清單沒列 16、19 | 前者**修**（加「見 F1」）。後者不修：只是註解 |
+
+**M7f-5 第 3 批（2026-09-29，主對話，未 stage，就是 `git diff`）**：上表 1、4、5 前半。
+
+**接手點（2026-09-29，M7f-5）**
+
+- 第 3 批冷讀（2026-09-29）：沒有阻擋級問題。唯一的事實錯誤就是上表第 4 列，已更正。之後只改了 PLAN.md，照本專案慣例不再開冷讀。
+- 第 1～3 批 commit 後，使用者重跑 `! bash dev/build-ide.sh`。
+- 真建置後另外確認：log 沒有 `prepareCustomPluginRepositoryForPublishedPlugins option is enabled`；`build non-bundled plugins (…, count=0)` 那行出現，而且沒有 N>0 的 `count=N`。span 在 `nonBundledPluginBuilder.kt:76` 開，比 `:102` 的提早 return 早，所以 count=0 照樣會印；`:102` 只讓 `:135` 的 per-OS event 不出現；
+  `RL-builtinModules.json` 還在；`product-info.json` 有 `bundledPlugins` 與 `layout`。
+- 建置成功後主對話跑 `dev/smoke-ide.sh` 至少 3 次。預期 14/14 PASS。
+  check 10（SEVERE）確認沒有 `LegacyExternalProductResourceUrls`。check 7 要多看幾次。
+
 **（已完成）接手點（2026-09-28，M7f-0 程式碼完成並 commit）**
 
 - 下一步：使用者用 `!` 跑真建置 `dev/build-ide.sh`，然後照上面「驗收」那條逐項看。
