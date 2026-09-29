@@ -3035,7 +3035,7 @@ jpsModelToBazel 會產出 `src/**/*.kt` glob；相依與 `idea/customization/bas
 
 **M7f-5 第 3 批（2026-09-29，主對話，未 stage，就是 `git diff`）**：上表 1、4、5 前半。
 
-**接手點（2026-09-29，M7f-5）**
+**（已完成）接手點（2026-09-29，M7f-5）**
 
 - 第 3 批冷讀（2026-09-29）：沒有阻擋級問題。唯一的事實錯誤就是上表第 4 列，已更正。之後只改了 PLAN.md，照本專案慣例不再開冷讀。
 - 第 1～3 批 commit 後，使用者重跑 `! bash dev/build-ide.sh`。
@@ -3043,6 +3043,25 @@ jpsModelToBazel 會產出 `src/**/*.kt` glob；相依與 `idea/customization/bas
   `RL-builtinModules.json` 還在；`product-info.json` 有 `bundledPlugins` 與 `layout`。
 - 建置成功後主對話跑 `dev/smoke-ide.sh` 至少 3 次。預期 14/14 PASS。
   check 10（SEVERE）確認沒有 `LegacyExternalProductResourceUrls`。check 7 要多看幾次。
+
+**M7f 第四次真建置（2026-09-29 13:41，使用者用 `!` 跑）：✅ 成功，M7f 出口條件達成**
+
+- 產出 `out/rtlume/artifacts/rtlume-262.10968.SNAPSHOT-aarch64.dmg`（464.0 MiB）。
+- M7f-5 的驗收項：
+  - `logs/m7b/m7a-build.log:1495`：`build non-bundled plugins (duration=0 ms, …, count=0)`。沒有 count>0 的行。
+  - log 沒有 `prepareCustomPluginRepositoryForPublishedPlugins option is enabled`，沒有 `build step failed`。
+  - `RL-builtinModules.json` 在 artifacts。
+  - `product-info.json`：`bundledPlugins` 24 項，`layout` 498 項，`modules` 30 項。
+- `dev/smoke-ide.sh` 連跑 3 次（`logs/smoke-m7f5-{1,2,3}.log`）：3 次都是 14 passed、0 failed。
+  - check 10：SEVERE 0 筆。`LegacyExternalProductResourceUrls` 與 `ProductivityFeaturesRegistry.xml not found` 兩類舊 SEVERE 都消失了。
+  - check 7：3 次都 PASS。加上第 4 批的 3 次，SIGTERM 機制累計 6/6。
+  - 跑完沒有殘留程序或掛載。
+- M7f 四項（授權、啟動 SEVERE、search_index、冒煙測試）全部完成。
+
+**接手點（2026-09-29，M7f 完成）**
+
+- 下一個子里程碑是 M7g（Linux，Windows 再議），見子里程碑清單。還沒開工，也還沒偵察。
+- M7g 開工前要先決定範圍：只做 `linux-x64`，還是連 Windows 資產一起查。
 
 **（已完成）接手點（2026-09-28，M7f-0 程式碼完成並 commit）**
 
