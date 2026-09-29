@@ -6,5 +6,6 @@
 # Deliberately empty of allowances right now (M7f-4): against the M7f-0 .dmg this makes the
 # SEVERE check FAIL, catching exactly the two known-noisy classes logged at IDE startup
 # (LegacyExternalProductResourceUrls, ProductivityFeaturesRegistry.xml not found -- see
-# PLAN.md M7f-2). Add a line here only once a SEVERE has been identified as harmless
-# platform noise that M7f-2 (or a later milestone) is not expected to remove.
+# PLAN.md M7f-2; the URL override now lives in the product module, dev.rtlume.ide.
+# RtlumeExternalProductResourceUrls, since M7f-3). Add a line here only once a SEVERE has
+# been identified as harmless platform noise that M7f-2 (or a later milestone) is not expected to remove.

@@ -1,4 +1,4 @@
-package dev.rtlume.customization
+package dev.rtlume.ide
 
 import com.intellij.platform.ide.customization.ExternalProductResourceUrls
 import com.intellij.util.Url
@@ -7,11 +7,12 @@ import com.intellij.util.Urls
 /**
  * RTLume's [ExternalProductResourceUrls]. The platform's default implementation
  * (`LegacyExternalProductResourceUrls`) logs a `Logger.error` on every startup unless a product
- * overrides this service (M7f-2 SEVERE 1) -- see this class's registration in
- * `rtlume-product.xml`, which is only pulled in via `plugin.xml`'s optional depends on the
- * `com.intellij.modules.rtlume` module alias (declared by
- * `RTLumeProperties.getProductContentDescriptor()`), so this override never applies outside a
- * real RTLume build (e.g. not during `verifyPlugin`'s IntelliJ IDEA / PyCharm checks).
+ * overrides this service (M7f-2 SEVERE 1), and traverseUI (the search_index build step) fails on it
+ * too. traverseUI's classpath has the product module's jar but not the plugin, so the override
+ * lives here rather than in the plugin. It is registered in
+ * `META-INF/rtlume-customization.xml`, pulled in by
+ * `RTLumeProperties.getProductContentDescriptor()`'s `deprecatedInclude` and mirrored by an
+ * xi:include in `RTLumePlugin.xml` for dev-mode.
  *
  * RTLume has no update server, issue tracker, or support form of its own beyond its GitHub
  * repository, so every member not backed by a GitHub URL is left at the interface's `null`

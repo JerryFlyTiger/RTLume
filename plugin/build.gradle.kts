@@ -92,6 +92,19 @@ sourceSets {
     main {
         java.srcDir(generateLexer.map { generatedLexerDir.get() })
     }
+    test {
+        // The product module (dev.rtlume.ide) has no test infrastructure of its own, so its value
+        // tests run on the plugin's test classpath. Test source set only, never main.
+        kotlin.srcDir("../product/src")
+    }
+}
+
+// RtlumeExternalProductResourceUrlsWiringTest reads these product files by relative path. Declare them
+// as inputs, otherwise editing only them leaves :plugin:test UP-TO-DATE and the wiring check skipped.
+tasks.test {
+    inputs.files(fileTree("../product/resources"), file("../product/build/src/RTLumeProperties.kt"))
+        .withPropertyName("productWiringFiles")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 intellijPlatform {

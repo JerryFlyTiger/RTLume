@@ -766,29 +766,27 @@ PY
   fi
 fi
 
-# ---- check 17: com.intellij.modules.rtlume alias matches across RTLumeProperties.kt,
-# RTLumePlugin.xml, and plugin.xml ------------------------------------------------------------
+# ---- check 17: com.intellij.modules.rtlume alias matches across RTLumeProperties.kt and
+# RTLumePlugin.xml ---------------------------------------------------------------------------
 # RTLumeProperties.getProductContentDescriptor() declares the product alias with alias("..."),
 # RTLumePlugin.xml's <module value="..."/> is the dev-mode/documentation mirror of that same
-# call (see the comment at the top of that file), and plugin.xml's optional
-# <depends config-file="rtlume-product.xml">...</depends> gates RtlumeExternalProductResourceUrls
-# so it only applies inside a real RTLume build (M7f-2 SEVERE 1). All three must name the same
-# module or the packaging build silently drops the alias (RTLumeProperties.kt), the dev-mode run
-# and packaging build disagree on the module (RTLumePlugin.xml), or the optional depends never
-# resolves to true in a real build and the override is silently skipped (plugin.xml) -- none of
-# these three failure modes throws, they just make the real build behave differently from what
-# the source says it does.
+# call (see the comment at the top of that file). Both must name the same module or the
+# packaging build and the dev-mode run disagree on it, and neither throws -- the real build just
+# behaves differently from what the source says it does.
+# Only two parties are compared since M7f-3: plugin.xml used to carry an optional
+# <depends config-file="rtlume-product.xml"> on this alias to gate the
+# ExternalProductResourceUrls override, but that override now lives in the product module
+# (dev.rtlume.ide.RtlumeExternalProductResourceUrls, registered by rtlume-customization.xml), so
+# the plugin no longer depends on the alias. The alias itself is kept for future plugins to
+# depend on. The override wiring is guarded by RtlumeExternalProductResourceUrlsWiringTest.
 KT_FILE="$PRODUCT/build/src/RTLumeProperties.kt"
 PRODUCT_PLUGIN_XML="$PRODUCT/resources/META-INF/RTLumePlugin.xml"
-PLUGIN_XML="$REPO_ROOT/plugin/src/main/resources/META-INF/plugin.xml"
 if [ ! -e "$KT_FILE" ]; then
   fail 17 "$KT_FILE does not exist"
 elif [ ! -e "$PRODUCT_PLUGIN_XML" ]; then
   fail 17 "$PRODUCT_PLUGIN_XML does not exist"
-elif [ ! -e "$PLUGIN_XML" ]; then
-  fail 17 "$PLUGIN_XML does not exist"
 else
-  run_py 17 "com.intellij.modules.rtlume alias matches across RTLumeProperties.kt, RTLumePlugin.xml, and plugin.xml" - "$KT_FILE" "$PRODUCT_PLUGIN_XML" "$PLUGIN_XML" <<'PY'
+  run_py 17 "com.intellij.modules.rtlume alias matches across RTLumeProperties.kt and RTLumePlugin.xml" - "$KT_FILE" "$PRODUCT_PLUGIN_XML" <<'PY'
 import re
 import sys
 import xml.etree.ElementTree as ET
@@ -849,7 +847,7 @@ def strip_kotlin_comments(text):
         i += 1
     return ''.join(out)
 
-kt_path, product_plugin_xml_path, plugin_xml_path = sys.argv[1], sys.argv[2], sys.argv[3]
+kt_path, product_plugin_xml_path = sys.argv[1], sys.argv[2]
 
 with open(kt_path) as f:
     kt_text = strip_kotlin_comments(f.read())
@@ -876,27 +874,12 @@ if len(set(product_modules)) > 1:
     sys.exit(1)
 product_value = product_modules[0]
 
-plugin_tree = ET.parse(plugin_xml_path)
-depends_values = [
-    (el.text or '').strip()
-    for el in plugin_tree.getroot().iter('depends')
-    if el.get('config-file') == 'rtlume-product.xml'
-]
-if not depends_values:
-    print(f'no <depends config-file="rtlume-product.xml">...</depends> element found in {plugin_xml_path}')
-    sys.exit(1)
-if len(set(depends_values)) > 1:
-    print(f'multiple differing <depends config-file="rtlume-product.xml">...</depends> elements found in {plugin_xml_path}: {sorted(set(depends_values))}')
-    sys.exit(1)
-plugin_value = depends_values[0]
-
-if not (kt_value == product_value == plugin_value):
+if kt_value != product_value:
     print(f'com.intellij.modules.rtlume alias mismatch: {kt_path} alias("{kt_value}"), '
-          f'{product_plugin_xml_path} <module value="{product_value}"/>, '
-          f'{plugin_xml_path} <depends config-file="rtlume-product.xml">{plugin_value}</depends> -- '
-          f'a real build would silently drop the alias or the RtlumeExternalProductResourceUrls override')
+          f'{product_plugin_xml_path} <module value="{product_value}"/> -- '
+          f'a real build would silently drop the alias or disagree with the dev-mode run')
     sys.exit(1)
-print(f'com.intellij.modules.rtlume alias "{kt_value}" matches across {kt_path}, {product_plugin_xml_path}, and {plugin_xml_path}')
+print(f'com.intellij.modules.rtlume alias "{kt_value}" matches across {kt_path} and {product_plugin_xml_path}')
 PY
 fi
 

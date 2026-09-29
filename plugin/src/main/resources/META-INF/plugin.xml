@@ -14,14 +14,6 @@
          part of com.intellij.modules.lang). PyCharm and independent IDEs built
          from intellij-community (M7) both have this platform language layer. -->
     <depends>com.intellij.modules.lang</depends>
-    <!-- M7f-2 SEVERE 1: com.intellij.modules.rtlume is a product plugin alias declared only by
-         RTLumeProperties.getProductContentDescriptor() (product/resources/META-INF/
-         RTLumePlugin.xml's `<module value="com.intellij.modules.rtlume"/>`), so this optional
-         depends resolves to true, and rtlume-product.xml's ExternalProductResourceUrls override
-         applies, only inside a real RTLume build. It does not apply during `verifyPlugin`'s
-         IntelliJ IDEA / PyCharm compatibility checks, nor if this plugin is ever loaded
-         standalone in another IDE. -->
-    <depends optional="true" config-file="rtlume-product.xml">com.intellij.modules.rtlume</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <fileType

@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   Skeleton copied from python/intellij.pycharm.community.iml (M7b), trimmed down: PyCharm's
-  resource module also carries a real `ide-common/src` production source root (it bundles code, not
-  just resources), so its deps cover that code. dev.rtlume.ide has no sources of its own - it only
-  provides brandingResourcePaths and is RTLumeProperties.applicationInfoModule - so it keeps only the
-  resources content root plus the two order entries every JPS module needs (inheritedJdk,
-  sourceFolder). See product/README.md and PLAN.md decision D7/M7b.
+  resource module also carries a real `ide-common/src` production source root. dev.rtlume.ide has
+  one small source file (M7f-3: RtlumeExternalProductResourceUrls, which must live in the product
+  module because traverseUI's classpath has this jar but not the plugin), so it keeps the resources
+  and src roots plus the deps that class needs (dependency lines follow
+  idea/customization/base/intellij.idea.customization.base.iml). It is also
+  RTLumeProperties.applicationInfoModule and provides brandingResourcePaths. See product/README.md and
+  PLAN.md decision D7/M7b.
 -->
 <module type="JAVA_MODULE" version="4">
   <component name="NewModuleRootManager" inherit-compiler-output="true">
@@ -13,7 +15,13 @@
     <content url="file://$MODULE_DIR$/resources">
       <sourceFolder url="file://$MODULE_DIR$/resources" type="java-resource" />
     </content>
+    <content url="file://$MODULE_DIR$/src">
+      <sourceFolder url="file://$MODULE_DIR$/src" isTestSource="false" />
+    </content>
     <orderEntry type="inheritedJdk" />
     <orderEntry type="sourceFolder" forTests="false" />
+    <orderEntry type="library" name="kotlin-stdlib" level="project" />
+    <orderEntry type="module" module-name="intellij.platform.ide.impl" />
+    <orderEntry type="module" module-name="intellij.platform.ide.util.io" />
   </component>
 </module>

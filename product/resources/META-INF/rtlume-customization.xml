@@ -1,0 +1,10 @@
+<idea-plugin>
+  <!-- M7f-3: included by RTLumeProperties.getProductContentDescriptor()'s deprecatedInclude and
+       mirrored in RTLumePlugin.xml. Lives in the product module so traverseUI's classpath sees it. -->
+  <extensions defaultExtensionNs="com.intellij">
+    <applicationService
+      serviceInterface="com.intellij.platform.ide.customization.ExternalProductResourceUrls"
+      serviceImplementation="dev.rtlume.ide.RtlumeExternalProductResourceUrls"
+      overrides="true"/>
+  </extensions>
+</idea-plugin>

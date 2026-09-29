@@ -113,6 +113,9 @@ class RTLumeProperties(private val communityHome: Path) : JetBrainsProductProper
     moduleSet(CommunityModuleSets.rdCommon())
 
     deprecatedInclude("intellij.platform.resources", "META-INF/PlatformLangPlugin.xml")
+    // M7f-3: ExternalProductResourceUrls override; must stay mirrored by an xi:include in
+    // product/resources/META-INF/RTLumePlugin.xml (dev-mode reads that file instead of this spec).
+    deprecatedInclude("dev.rtlume.ide", "META-INF/rtlume-customization.xml")
 
     alias("com.intellij.modules.rtlume")
 

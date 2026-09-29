@@ -8,10 +8,12 @@
 
 跟 PyCharm Community 一樣拆成資源模組＋建置程式模組：
 
-- `product/dev.rtlume.ide.iml`：模組 `dev.rtlume.ide`，只有 `resources/` 一個 `java-resource`
-  content root，沒有原始碼。這是 `RTLumeProperties.kt` 的 `applicationInfoModule`，也在
+- `product/dev.rtlume.ide.iml`：模組 `dev.rtlume.ide`，有 `resources/`（`java-resource`）與 `src/`
+  兩個 content root。`src/` 放 `RtlumeExternalProductResourceUrls`；相依與
+  `idea/customization/base` 相同（kotlin-stdlib、`intellij.platform.ide.impl`、
+  `intellij.platform.ide.util.io`）。這是 `RTLumeProperties.kt` 的 `applicationInfoModule`，也在
   `productImplementationModules` 裡。對應 PyCharm 的 `python/intellij.pycharm.community.iml`
-  （PyCharm 那個還多帶了 `ide-common/src` 真正的程式碼，我們沒有，所以更精簡）。
+  （PyCharm 的 `ide-common/src` 程式碼量遠大於我們）。
 - `product/build/dev.rtlume.ide.build.iml`：模組 `dev.rtlume.ide.build`，`src/` 是原始碼根。
   對應 PyCharm 的 `python/build/intellij.pycharm.community.build.iml`，依賴清單是那份減掉
   Python 專屬與 TEST scope 的項目。
@@ -97,6 +99,12 @@ bash dev/build-ide.sh
   verible-verilog-lint）複製到 `.../rtlume/bin/` 並加上 `extraExecutables` 讓它們保有執行權限。
   `dev/preflight-product.sh` 的 check 13 確保 `out/rtlume-bundle` 這個路徑字面值在
   `RTLumeProperties.kt` 與 `dev/build-ide.sh` 兩邊一致。
+- **ExternalProductResourceUrls 覆寫**—— M7f-3 起放在產品模組，不在外掛裡：
+  類別是 `product/src/dev/rtlume/ide/RtlumeExternalProductResourceUrls`，註冊檔是
+  `product/resources/META-INF/rtlume-customization.xml`，由 `RTLumeProperties.kt` 的
+  `deprecatedInclude("dev.rtlume.ide", "META-INF/rtlume-customization.xml")` 帶進產品 descriptor
+  （`RTLumePlugin.xml` 有鏡像 xi:include）。外掛不再 optional depends
+  `com.intellij.modules.rtlume`，`rtlume-product.xml` 已刪除；alias 保留給未來外掛用。
 - **Linux / Windows 客製化**（file associations、安裝程式外觀等）—— M7g，
   `RTLumeProperties.kt` 裡的 `createWindowsCustomizer` / `createLinuxCustomizer`
   先留最小實作。

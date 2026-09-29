@@ -2852,11 +2852,120 @@ check 13 的 mutation 6 條由主對話在 repo 副本上執行，6/6 符合預�
      `showConsentsAgreementIfNeeded`、`ExceptionAutoReportUtil`、`ConsentUsagesCollector`、`DefaultUpdateRequestParametersProvider`，
      本檔寫的是 reviewer 做了什麼，不是主對話核對過。
 
-**接手點（2026-09-29，第 4 批冷讀中）**
+**M7f 第二次真建置（2026-09-29 11:23，使用者用 `!` 跑）：❌ 142 秒失敗在 search_index，換了原因**
 
-- 第 2 批冷讀收斂後 commit，再請使用者重跑 `! bash dev/build-ide.sh`。
-- ⚠️ 若又失敗在 search_index 的別的設定頁，是預期內的可能（上表第 2 項），不代表這次修法失敗。照同樣方式查 log 裡的 `Caused by`。
-- 建置成功後主對話跑 `dev/smoke-ide.sh` 至少 3 次。預期 14/14 PASS，同時多看幾次 check 7。
+- consents 修法有效：這次沒有再死在 Data Sharing。
+- 新錯誤：`logs/m7b/m7a-build.log:1498`，`LegacyExternalProductResourceUrls is deprecated`。
+- 根因：
+  - `LegacyExternalProductResourceUrls.kt:9-18` 的 `init` 直接 `LOG.error`，traverseUI 把子程序的 error 當成失敗。
+  - 平台預設註冊的就是 Legacy（`PlatformExtensions.xml:510-511`）。
+  - RTLume 的覆寫在外掛裡（`plugin/src/main/resources/META-INF/rtlume-product.xml:9-10`）。search_index 跑的時候外掛還沒複製進 `third-party-plugins/`
+    （M7f 偵察時就知道），所以 traverseUI 裡沒有覆寫。
+  - 真的 IDE 會載入外掛，不受影響。這只擋建置。
+- 可行的做法：
+  1. **（建議）把 `ExternalProductResourceUrls` 的實作搬到產品模組 `dev.rtlume.ide`。**
+     - 產品 URL 本來就屬於產品，不屬於外掛。
+     - `dev.rtlume.ide.jar` 在 `lib/`、在 traverseUI 的 classpath 上（consents 第 1 批 reviewer 核對過）。
+     - 要做的：`product/dev.rtlume.ide.iml` 加 Kotlin source root 與相依（`intellij.platform.ide`／`platform-api` 之類，照上游 `python/ide-common` 或 `idea/customization/base` 的寫法）；
+       `RTLumePlugin.xml` 註冊 service override；外掛拿掉 `rtlume-product.xml` 與 optional depends；preflight check 17 跟著改。
+     - M7f 偵察當初不選它，理由是「要動 `.iml` 與 Bazel」。但 `build-ide.sh` 第 7 步會跑 `jpsModelToBazelCommunityOnly.cmd` 從 `.iml` 產生 Bazel，
+       所以 Bazel 端可能不用手改。這點要先查證。
+  2. 把 `search_index` 加回 `M7A_SKIP_STEPS`。成本最低，但失去設定頁內選項文字的搜尋索引。外掛自己的 searchableOptions jar 不受影響。
+- 修完 1 之後，search_index 仍可能再卡在別的設定頁（`TraverseUIStarter.kt:456-511` 沒有 catch）。
+
+**M7f-3：URL service 搬進產品模組（2026-09-29 開工，採做法 1）**
+
+surveyor 偵察結論（證據是讀碼，沒實跑）：
+- Bazel 不用手改。`jpsModelToBazel` 走訪 clone 的整個 JPS 專案，`rtlume-ide` 被當成 community 模組。
+  只覆寫 `BUILD.bazel` 的 auto-generated 區段（`BazelBuildFileGenerator.kt:385-406,459-466,1017-1061`）。
+  上次建置產出的 `<clone>/rtlume-ide/BUILD.bazel` 印證這點。
+- traverseUI 的 classpath 有 `dev.rtlume.ide.jar`：`logs/m7b/m7a-build.log:1662-1663`。
+- 陷阱：只改 `RTLumePlugin.xml` 沒用，建置會用 `getProductContentDescriptor()` 重新產生它。
+  要在 `RTLumeProperties.kt` 加 `deprecatedInclude("dev.rtlume.ide", "META-INF/<檔>.xml")`（PyCharm 的做法：`PyCharmCommunityProperties.kt:80`）。
+- 相依照 `idea/customization/base` 抄：`kotlin-stdlib`、`intellij.platform.ide.impl`、`intellij.platform.ide.util.io`。沒編譯驗證。
+
+決定：
+- 類別改放 `product/src/dev/rtlume/ide/RtlumeExternalProductResourceUrls.kt`，註冊檔 `product/resources/META-INF/rtlume-customization.xml`。
+- `RTLumePlugin.xml` 加鏡像 `xi:include`，照 PyCharm 慣例。
+- alias `com.intellij.modules.rtlume` 保留。check 17 縮成兩方一致：alias ↔ `<module value>`。
+- 11 條值測試保留：plugin 的 Gradle test source set 加 `../product/src`。
+- 2 條 wiring 測試改寫成 4 條，檢查產品端的接線，放在 Gradle 測試。
+- 拆兩個 implementer，檔案不重疊：A 做產品模組、外掛、Gradle 測試；B 做 preflight check 17 與說明文字。
+
+**M7f-3 實作結果**
+
+- implementer A（產品模組、外掛、Gradle 測試）與 B（check 17、說明文字）完成。
+- `dev/gate.sh` 綠。主對話用 init script 印出每條測試：15 條全 SUCCESS（11 值 + 4 wiring）。
+- preflight 18 passed。
+
+**M7f-3 第 1 輪冷讀（reviewer）**
+
+| # | 嚴重度 | 發現 | 處置 |
+|---|---|---|---|
+| F1 | 中 | wiring 測試讀的 `product/` 檔不在 Gradle inputs，只改它們時 `:plugin:test` UP-TO-DATE 跳過 | 修：`tasks.test` 宣告 inputs |
+| F2 | 低-中 | `// deprecatedInclude(...)` 仍讓測試通過（原文 contains） | 修：比對前剝 Kotlin 註解 |
+| F3 | 低 | `product/README.md:11-14` 仍寫「沒有原始碼」 | 修 |
+| F4 | 低 | preflight 不查 `.iml` 的 src 根與相依 | 不修：相依缺失會在真建置的 Kotlin 編譯期失敗；src 根缺失不會編譯失敗（`.kt` 根本不編），產品 jar 少了類別，IDE 啟動時 class-not-found，由 `dev/smoke-ide.sh` 的 SEVERE 檢查抓（allowlist 為空）。兩者都不是靜默錯誤，但後者要等新 dmg 才看得到（第 2 輪 N5 更正） |
+| F5 | 低 | include 順序未守；`plugin.xml` 原文比對遇註解會誤報 | 不修：順序只影響 dev-mode（真建置用產生的內容）；誤報方向是 FAIL，不會放過真錯 |
+| F6 | 資訊 | PLAN 測試條數與接手點過時 | 已更新 |
+
+reviewer 讀碼確認（未實跑）：不會重複註冊（`productModuleLayout.kt:40-59,99-104` 只用產生內容）；`findFileInModuleSources` 找得到新 xml；
+jpsModelToBazel 會產出 `src/**/*.kt` glob；相依與 `idea/customization/base` 一致；模組不會被 scramble（`productModuleLayout.kt:236-250`）。
+端到端的守門是 `dev/smoke-ide.sh` 的 SEVERE 檢查，要等新的 dmg。
+
+**M7f-3 mutation（主對話執行，修復輪 1 之後）：17/17 符合預期**
+
+- W1、W1a、W1b（`//` 註解）、W1c（`/* */` 註解）、W2-W5a、W6、W7：各自只讓預期那條 wiring 測試 FAIL。
+- 全部不帶 `--rerun` 執行，每條都實際跑了 4 條測試。但失敗之後接的 run 本來就會重跑，只有 W1（接在綠的基線後）證明 `RTLumeProperties.kt` 在 inputs 裡；`fileTree` 那一半與「F1 前提成立」要另跑 M1 對照組（第 2 輪 N3）。
+- C6（改名 `RTLumePlugin.xml`）刻意沒跑：check 8 也會 FAIL，無法歸因給 check 17。
+- C1-C5：各自只讓 check 17 FAIL（17 passed, 1 failed），訊息對應正確。C7（`plugin.xml` 加指向別的 alias 的 depends）check 17 仍 PASS，證明 check 17 已不讀 `plugin.xml`。
+- runner：scratchpad 的 `mutate.py`，原檔從 git index 取、`cp` 寫回、finally 與 signal handler 還原；跑完 `git diff --name-only` 與跑前相同。
+
+**M7f-3 第 2 輪冷讀（修復輪 1 + PLAN）**
+
+| # | 嚴重度 | 發現 | 處置 |
+|---|---|---|---|
+| N1 | 中 | `tasks.test {}` 被插進 `repositories {}` 裡，`intellijPlatform {` 縮排掉到第 0 欄 | 修：移到頂層 `sourceSets` 之後，`repositories` 還原 |
+| N2 | 中 | PLAN.md 兩個標題被截壞（主對話先算 index 再做 replace，字串長度變了） | 修 |
+| N3 | 中 | 「F1 生效」只有 W1 有鑑別力（失敗後接的 run 本來就會重跑） | 補 M1 對照組，見下 |
+| N4 | 低 | `stripKotlinComments` 先剝 block 再剝 line：`//` 註解裡的 `/*` 會一路吃到字串裡的 `*/`（`RTLumeProperties.kt` 151-319 行） | 修：單次掃描 regex，字串字面值保留 |
+| N5 | 低 | F4 不修理由只對一半 | 更正理由（見 F4 列） |
+| N6 | 低 | `plugin.xml` 若 xi:include `rtlume-customization.xml` 不會被抓 | 修：加 assert |
+| N7 | 資訊 | mutation 沒有 C6 | 註明刻意不跑 |
+
+**M7f-3 修復輪 2 驗證（主對話執行）**
+
+- mutation：W1b、W1c 仍 FAIL；W6、W7 仍 FAIL；M3（`deprecatedInclude` 搬到檔尾）PASS——但第 3 輪指出 M3 沒有鑑別力（舊寫法也 PASS），改由下面的 M3' 證明 N4；M5（`plugin.xml` 加 xi:include）FAIL，N6 修好。
+- M1（每步前先回到綠且 UP-TO-DATE 的基線，`--console=plain` 看 `:plugin:test` 狀態）：
+
+  | 只改這個檔 | 有 inputs 宣告 | 對照：拿掉 `tasks.test` 區塊 |
+  |---|---|---|
+  | `RTLumeProperties.kt` | EXECUTED | UP-TO-DATE |
+  | `rtlume-customization.xml` | EXECUTED | EXECUTED |
+  | `RTLumePlugin.xml` | EXECUTED | EXECUTED |
+
+  - F1 前提對 `RTLumeProperties.kt` 成立，修法有效。
+  - 兩個 XML 沒宣告也會重跑，機制沒查（`build.gradle.kts` 裡沒有其他 `product` 引用）。保留明確宣告，不依賴查不出來的機制。
+- runner：scratchpad 的 `mutate.py`、`m1.py`；跑完 `git diff --name-only` 與跑前相同，沒有 `*_LIVE` marker。
+
+**M7f-3 第 3 輪冷讀（修復輪 2 + PLAN）：沒有程式碼問題，兩個證據缺口，已補實驗**
+
+- 發現 1：M3 對 N4 沒有鑑別力。補 M3'：`deprecatedInclude` 插在 `RTLumeProperties.kt:157`（`extraExecutables +=` 之後，被舊寫法吃掉的區域內）。
+  - 目前 helper：15 條全 PASS。
+  - 把 helper 暫時還原成舊的兩段式（先 block 再 line）：只有 `testRtlumePropertiesDeprecatedIncludesCustomizationXml` FAIL。N4 修法有鑑別力。
+- 發現 2：fileTree 那一半沒被證明（兩個 XML 沒宣告也會重跑）。補 M4：只改非 XML 的 `product/resources/consents-RTLume.json`。
+  - 有宣告：EXECUTED。對照（拿掉 `tasks.test`）：UP-TO-DATE。fileTree 那一半有效。
+- 第 2 輪的 `prepareTest` 疑點已排除：`prepareTest` 每次都跑，但 base-again 的 `:plugin:test` 都是 UP-TO-DATE。
+- 不修：`plugin/build.gradle.kts` 的註解說「只改這些檔時 UP-TO-DATE」，對兩個 XML 不完全成立（它們另有機制觸發重跑，沒查）。宣告本身正確且必要，只為了註解措辭再開一輪不划算。
+- runner：scratchpad 的 `m3p.py`、`m4.py`；跑完工作樹與跑前相同。
+- 第 3 輪之後只改了 PLAN.md（本段），沒有產品程式碼或測試，所以不再開第 4 輪冷讀。
+
+**（已完成）接手點（2026-09-29，M7f-3 已 commit）**
+
+- 下一步：使用者重跑 `! bash dev/build-ide.sh`。
+- 建置成功後主對話跑 `dev/smoke-ide.sh` 至少 3 次。預期 14/14 PASS，check 10（SEVERE）確認沒有 `LegacyExternalProductResourceUrls`。
+- 做法 1 若在真建置編譯失敗（相依不足），先補相依，不要退回做法 2。
+- search_index 仍可能卡在別的設定頁（`TraverseUIStarter.kt:456-511` 沒有 catch）。照同樣方式查 log 裡的 `Caused by`。
 
 **（已完成）接手點（2026-09-28，M7f-0 程式碼完成並 commit）**
 

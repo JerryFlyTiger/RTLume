@@ -1,5 +1,6 @@
 package dev.rtlume.customization
 
+import dev.rtlume.ide.RtlumeExternalProductResourceUrls
 import junit.framework.TestCase
 
 /**
