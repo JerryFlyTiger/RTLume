@@ -2781,6 +2781,83 @@ check 13 的 mutation 6 條由主對話在 repo 副本上執行，6/6 符合預�
 - 這一段 PLAN.md 冷讀過就 commit 第 1～4 批。
 - 然後使用者用 `!` 跑 `bash dev/build-ide.sh`（search_index 第一次打開，可能失敗），再跑 `bash dev/smoke-ide.sh`。預期 14/14 PASS，check 10 的兩類舊 SEVERE 要消失。
 
+**M7f 第一次真建置（2026-09-29 10:16，使用者用 `!` 跑）：❌ 62 秒失敗在 search_index**
+
+- log：`logs/m7b/m7a-build.log:1073-1150`。
+- 錯誤：traverseUI 建立 `ConsentConfigurable`（Settings › Data Sharing）時丟 `UnsupportedOperationException`。
+- 根因是上游 bug，不是 traverseUI 專屬，真的 IDE 點開 Data Sharing 也會發生：
+  - `ConsentOptions.java:163-170`：非 JetBrains vendor 讀 `consents-<shortCompanyName>.json`。RTLume 沒有這個檔。
+  - `ConsentOptions.java:391-392`：預設 consent 為空時回傳不可變的 `List.of()`。
+  - `AppUIUtil.kt:377-403`：`loadConsentsForEditing()` 直接對它 `removeIf` → 例外。
+- 修法（已決定）：`product/resources/consents-RTLume.json` 只放一筆 `"deleted": true` 的佔位 consent（id 用 RTLume 專屬的）。
+  - 預設不為空 → 走 `ConsentOptions.java:394-410` 的 `ArrayList` 分支。deleted 的會在 `:401` 被跳過，回傳可變的空清單。
+  - Data Sharing 頁收到空清單會顯示「no options」面板（`ConsentSettingsUi.java:63-77`），不會出現任何勾選項。
+  - `needReconfirm()`（`:467-472`）也跳過 deleted，所以這筆不會多出同意對話框。原本就不會跳：使用統計的對話框看的是 `rsch.send.usage.stat`，RTLume 沒有這筆。
+  - 不選「關回 search_index」：Data Sharing 頁的例外在真 IDE 裡仍在。
+  - 不選放真的 consent（例如使用統計）：RTLume 沒有收集任何資料，放勾選項是誤導。
+- `shortCompanyName`：`<company name="RTLume">` 沒有 `shortName`，`ApplicationInfoImpl.java:130,573-577` 只去掉 ` s.r.o.`／` Inc.`，所以是 `RTLume`。
+- 資源由 `ConsentOptions.class.getClassLoader()` 讀，產品模組的 resources 根要在核心 classpath 上（與 `idea/RTLumeApplicationInfo.xml` 同一處）。
+
+**consents 修法第 1 批（2026-09-29，implementer）**
+
+- 新增 `product/resources/consents-RTLume.json`：一筆 `rtlume.no.data.collection`，`accepted: false`、`deleted: true`。
+- preflight check 18：從 `<company>` 推出 shortCompanyName（`shortName` 優先，否則照 `shortenCompanyName()`）。
+  要求 `consents-<它>.json` 存在、是合法 JSON、是非空陣列，每筆都有 `consentId` 且 `deleted` 為 `true`。18/18 PASS。
+- 打包：失敗建置留下的 `out/rtlume/temp/dev-run/RTLume/lib/dev.rtlume.ide.jar` 裡，`product/resources/` 的檔案 1:1 在 jar 根。
+  這個 jar 在核心 classloader 上。consents 檔放在同一層，會落在 jar 根。
+
+**第 1 批冷讀結果（2026-09-29）：沒有正確性 bug，4 項發現。第 1 批已 `git add -A`。**
+
+- reviewer 核對過：
+  - `List.of()` 的 `removeIf` 即使清單是空的也會丟例外（jshell 實測）。修法後走可變 `ArrayList`，不再丟。
+  - `zh_TW` 找不到在地化檔時 `fromJson(null)` 回空清單，沒影響。
+  - 統計、錯誤回報都用特定 id 查表，不會因為這筆佔位 consent 被啟用。`LocalConsentOptions` 走另一條路徑，不受影響。
+  - `version: "1.0"` 能被 `Version.fromString` 正確解析。
+
+| # | 嚴重度 | 發現 | 處置 |
+|---|---|---|---|
+| 1 | 🟢 | check 18 的「同一個 resources 根」比較恆真：兩邊都從 `$PRODUCT` 推出來，而且被前面的存在檢查吸收 | **修**：拿掉那段，檔頭註解改寫打包的理由 |
+| 2 | 🟡 | `TraverseUIStarter.kt:456-511` 對每個 configurable 只有 `try/finally`，沒有 catch。下一次真建置仍可能死在別的設定頁 | 不修：只能靠真建置發現。記在下面的接手點 |
+| 3 | ⚪ | PLAN.md 行號 `:165-170`、`:394-409` 各差 1～2 行 | **修**：改成 `:163-170`、`:394-410` |
+| 4 | ⚪ | PLAN.md 寫得像是修法讓同意對話框不跳，其實原本就不會跳 | **修**：改寫那句 |
+
+**consents 修法第 2 批（2026-09-29，主對話自己改，未 stage，就是 `git diff`）**
+
+- 上表 1、3、4。只動 `dev/preflight-product.sh` 的 check 18 與本檔。
+- 主對話核對過 `ConsentSettingsUi.java:63-77` 的空清單分支（上面引用的行號是 reviewer 給的）。
+- 主對話 mutation（工作樹複製到 scratch，每條還原後再做下一條）。其他 check 全程沒有 FAIL：
+  - 應 FAIL 18，實際都 FAIL：刪檔、`deleted: false`、`consentId` 空字串、刪掉 `consentId`、JSON 語法壞、頂層改 `{}`、改 `[]`、
+    檔案移到 `idea/`、`<company>` 加 `shortName="Foo"`、`deleted: "true"`（字串）、多一筆沒有 deleted 的 `rsch.send.usage.stat`。
+  - 應 PASS，實際 PASS：`<company name="RTLume Inc.">`（shortenCompanyName 去掉 ` Inc.`，檔名不變）。
+
+**第 2 批冷讀結果（2026-09-29）：通過，沒有正確性 bug。第 2 批已 `git add -A`。**
+
+- reviewer 在上游逐一核對了新註解與 PLAN.md 的 file:line，也核對了 `dev.rtlume.ide.jar` 的內容。
+  它另外查了所有正式程式碼裡的 `getConsents(filter)` 呼叫點，全都用特定 id 的 predicate。
+- 3 項低嚴重度發現：
+  1. `consents-RTLume.json` 的 `text` 還引用舊行號（`:391-409`、`:467-472`、`:316`）。**修**（第 3 批）：拿掉行號，改成指向 preflight check 18。
+  2. mutation 沒涵蓋 `$APPINFO` 不存在的分支、` s.r.o.` 分支、`<company>` 無命名空間的 fallback。不修：都是與已測分支同構的角落。
+  3. `entrie(s)` 文法。不修：純美觀。
+
+**consents 修法第 3 批（2026-09-29，主對話，未 stage，就是 `git diff`）**
+
+- 只改 `consents-RTLume.json` 的 `text` 與本段。preflight 仍要 18/18 PASS。
+
+**第 3 批冷讀結果（2026-09-29）：沒有正確性 bug，2 項發現。第 3 批已 `git add -A`。**
+
+- reviewer 核對過：JSON 只有 `text` 變動；preflight 18/18 PASS；沒有別處依賴舊的 `text`。
+- 發現：
+  1. 上面第 2 批第 1 項漏列 `:467-472`。**修**（第 4 批，就是那一行）。
+  2. 「reviewer 查了所有 `getConsents(filter)` 呼叫點」無法從 repo 驗證。不修：第 2 批 reviewer 的回報列出了
+     `showConsentsAgreementIfNeeded`、`ExceptionAutoReportUtil`、`ConsentUsagesCollector`、`DefaultUpdateRequestParametersProvider`，
+     本檔寫的是 reviewer 做了什麼，不是主對話核對過。
+
+**接手點（2026-09-29，第 4 批冷讀中）**
+
+- 第 2 批冷讀收斂後 commit，再請使用者重跑 `! bash dev/build-ide.sh`。
+- ⚠️ 若又失敗在 search_index 的別的設定頁，是預期內的可能（上表第 2 項），不代表這次修法失敗。照同樣方式查 log 裡的 `Caused by`。
+- 建置成功後主對話跑 `dev/smoke-ide.sh` 至少 3 次。預期 14/14 PASS，同時多看幾次 check 7。
+
 **（已完成）接手點（2026-09-28，M7f-0 程式碼完成並 commit）**
 
 - 下一步：使用者用 `!` 跑真建置 `dev/build-ide.sh`，然後照上面「驗收」那條逐項看。

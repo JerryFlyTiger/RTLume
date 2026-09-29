@@ -900,6 +900,99 @@ print(f'com.intellij.modules.rtlume alias "{kt_value}" matches across {kt_path},
 PY
 fi
 
+# ---- check 18: consents-<shortCompanyName>.json exists and only contains deleted placeholders --
+# M7f: non-JetBrains vendors read "consents-" + ApplicationInfoImpl.getShortCompanyName() + ".json"
+# off the classpath (ConsentOptions.java InstanceHolder.getBundledResourcePath(), :163-170). When
+# that resource is missing there are no default consents, getConsents() returns an immutable
+# List.of() (ConsentOptions.java:391-392), and AppUIUtil.kt's loadConsentsForEditing() (:377-403)
+# calls removeIf() on it, throwing UnsupportedOperationException the moment Settings > Data Sharing
+# is created -- this is what killed the M7f real build in its search_index step (PLAN.md "M7f
+# 第一次真建置"). The fix is to ship a placeholder consent with "deleted": true: getConsents() then
+# takes the mutable ArrayList branch (:394-410) and skips the placeholder (:401), and
+# needReconfirm() (:467-472) ignores it too -- so this check fails loudly if the file goes missing
+# again, or if someone flips deleted to false and ships a real, user-visible consent checkbox.
+#
+# The file must sit directly in product/resources/: dev.rtlume.ide.iml maps that directory as the
+# resource root of lib/dev.rtlume.ide.jar (the same jar as idea/RTLumeApplicationInfo.xml), which
+# is on the core classloader ConsentOptions reads from. The existence check below looks exactly
+# there.
+#
+# shortCompanyName mirrors ApplicationInfoImpl.java's parsing (:130 for the shortName attribute
+# override, :572-577 for shortenCompanyName()'s " s.r.o."/" Inc." suffix strip): <company
+# shortName="..."> wins if present, otherwise fall back to shortenCompanyName(<company name="...">).
+if [ ! -e "$APPINFO" ]; then
+  fail 18 "$APPINFO does not exist, cannot derive shortCompanyName"
+else
+  run_py 18 "consents-<shortCompanyName>.json exists, is valid JSON, and only contains deleted placeholders" - "$APPINFO" "$PRODUCT/resources" <<'PY'
+import json
+import os
+import sys
+import xml.etree.ElementTree as ET
+
+appinfo_path, resources_root = sys.argv[1], sys.argv[2]
+
+def shorten_company_name(name):
+    # copy of ApplicationInfoImpl.java:573-577 shortenCompanyName()
+    if name.endswith(" s.r.o."):
+        name = name[: -len(" s.r.o.")]
+    if name.endswith(" Inc."):
+        name = name[: -len(" Inc.")]
+    return name
+
+tree = ET.parse(appinfo_path)
+root = tree.getroot()
+ns = {"a": "http://jetbrains.org/intellij/schema/application-info"}
+company = root.find("a:company", ns)
+if company is None:
+    company = root.find("company")
+if company is None:
+    print(f'no <company> element found in {appinfo_path}')
+    sys.exit(1)
+
+short_name = company.get("shortName")
+if short_name:
+    short_company_name = short_name
+else:
+    name = company.get("name")
+    if not name:
+        print(f'<company> in {appinfo_path} has neither shortName nor name')
+        sys.exit(1)
+    short_company_name = shorten_company_name(name)
+
+consents_path = os.path.join(resources_root, f"consents-{short_company_name}.json")
+if not os.path.exists(consents_path):
+    print(f'{consents_path} does not exist (derived shortCompanyName="{short_company_name}" from {appinfo_path})')
+    sys.exit(1)
+
+with open(consents_path) as f:
+    raw = f.read()
+try:
+    data = json.loads(raw)
+except json.JSONDecodeError as e:
+    print(f'{consents_path} is not valid JSON: {e}')
+    sys.exit(1)
+
+if not isinstance(data, list) or len(data) == 0:
+    print(f'{consents_path} must decode to a non-empty JSON array, got: {type(data).__name__}')
+    sys.exit(1)
+
+bad = []
+for i, entry in enumerate(data):
+    if not isinstance(entry, dict) or not entry.get("consentId"):
+        bad.append(f'entry {i} has no consentId')
+        continue
+    if entry.get("deleted") is not True:
+        bad.append(f'entry {i} (consentId="{entry.get("consentId")}") has deleted={entry.get("deleted")!r}, must be true -- '
+                    f'a non-deleted entry here would show a real, user-visible consent checkbox')
+
+if bad:
+    print(f'{consents_path}: ' + '; '.join(bad))
+    sys.exit(1)
+
+print(f'{consents_path} exists and has {len(data)} entrie(s), all deleted')
+PY
+fi
+
 echo
 echo "preflight-product: $PASS_COUNT passed, $FAIL_COUNT failed, $SKIP_COUNT skipped"
 if [ "$FAIL_COUNT" -gt 0 ]; then

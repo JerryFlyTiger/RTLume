@@ -1,0 +1,10 @@
+[
+  {
+    "consentId": "rtlume.no.data.collection",
+    "version": "1.0",
+    "printableName": "RTLume does not collect usage data",
+    "text": "RTLume does not collect usage statistics, error reports, or any other data. This entry is a placeholder so the platform's default consent list is never empty; it is marked deleted, so the platform filters it out and it never shows a checkbox or a confirmation dialog. See dev/preflight-product.sh check 18 for why the file is needed.",
+    "accepted": false,
+    "deleted": true
+  }
+]
