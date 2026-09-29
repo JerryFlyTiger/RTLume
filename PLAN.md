@@ -3060,8 +3060,194 @@ jpsModelToBazel 會產出 `src/**/*.kt` glob；相依與 `idea/customization/bas
 
 **接手點（2026-09-29，M7f 完成）**
 
-- 下一個子里程碑是 M7g（Linux，Windows 再議），見子里程碑清單。還沒開工，也還沒偵察。
-- M7g 開工前要先決定範圍：只做 `linux-x64`，還是連 Windows 資產一起查。
+- 下一個子里程碑是 M7g（Linux，Windows 再議），見子里程碑清單。
+- **M7g 範圍（2026-09-29 決定）**：只做 `linux-x64`。Windows 只查上游資產有無，記錄在案，不實作。
+  理由：本機沒有 docker／colima／podman／orb／lima，Linux 產物的冒煙測試環境本身就是待解問題。
+- 2026-09-29 開工，兩個 surveyor 偵察完成，結論見下方「M7g 偵察結論」。
+
+#### M7g 偵察結論（2026-09-29，兩個 surveyor）
+
+- **交叉建置可行**：macOS arm64 上傳 `-Dintellij.build.target.os=linux -Dintellij.build.target.arch=x64` 即可建 linux-x64 tar.gz
+  （`BuildOptions.kt:539-551`；arm64 上 `current` 是 aarch64，x64 必須明傳）。
+  - snap 要 Docker，但我們 `snaps` 空、`buildUnixSnaps` 預設 false（`BuildOptions.kt:410`），不會跑。repair utility 永遠跳過（`:569`）。
+  - launcher、restarter 的快取已含 `Linux-X86_64`；clone 內有 `bin/linux/amd64/fsnotifier`。
+  - 新下載：`jbr-25.0.4-linux-x64-b508.27.tar.gz`（大小未查）。tar 用 JVM 內的 commons-compress。
+  - 產物：`out/rtlume/artifacts/rtlume-<buildNumber>.tar.gz`（x64 無後綴，`OsSpecificDistributionBuilder.kt:36`），根目錄 `rtlume/`。
+- **擋路的四處**：
+  1. `dev/m7a-validate-toolchain.sh:345-346` 寫死 `target.os/arch=current`；`:39,400-415` 只認 `.dmg`。
+  2. `dev/build-ide.sh:289` 寫死 `M7A_REQUIRE_DMG=1`；`:310-312` 註解說 `linux_artifacts` 是 no-op，target.os=linux 時不成立。
+  3. `dev/stage-rtlume-bundle.sh:158-207` 只抓 `macos-arm64`，並在本機跑 `--version`（Linux ELF 不能在 mac 跑）。
+  4. `RTLumeProperties.kt:367-371` Linux customizer 是空殼：**現在建出來的 tar.gz 沒有外掛、執行檔、授權、One Dark**。
+     Mac 端邏輯在 `:156-302`；只有 `:203-218`（arch 分支）和 `:300`（`rebrandCopyrightStrings`，改 Info.plist）是 Mac 專屬。
+     Linux `copyAdditionalFiles(targetDir, arch, context)` 參數順序與 Mac 不同（`LinuxDistributionCustomizer.kt:255`）。
+     Linux 的 `targetDir` 就是 home：`<targetDir>/third-party-plugins/`、`<targetDir>/license/`（沒有 `Contents/`）。
+- **preflight**：`dev/preflight-product.sh:620` check 15 的 `known_other_names` 要加 `bin-linux-x64`（Kotlin 與 sh 兩邊），否則 FAIL。
+- **不用改**：兩支 fetch 腳本已支援 linux-x64 且鎖 sha256；外掛端找執行檔的程式碼不分 OS，而且 gate.yml 已在 ubuntu 上跑過真 slang-server／verible／iverilog。
+- **slang-server linux-x64**：ELF 動態連結，最高 `GLIBC_2.27`，libstdc++ 看起來靜態連結（字串推斷）。verible 是 linux-static。
+- **Linux 冒煙測試**：本機有 qemu（x86_64 純模擬，太慢）和 VMware Fusion（只能跑 arm64 guest），都不驗 x64 那份 tar。
+  **決定：做法 B**——本機建 tar.gz → 傳到 GitHub prerelease → `workflow_dispatch` job 在 `ubuntu-24.04` 用 `xvfb-run` 跑冒煙。
+  上傳 release 是對外動作，到那一步再請使用者確認。
+- **Windows（只查不做）**：slang-server v0.3.0 有 `slang-server-windows-x64.zip`（zip 根目錄 `slang-server.exe`）；
+  verible 鎖定版有 `verible-v0.0-4126-g2b611e4d-win64.zip`（子目錄內 `.exe`）。兩支 fetch 腳本用 `tar xzf`、`find -name` 不含 `.exe`，都解不了。
+  外掛端：`findBundled` 不補 `.exe`；`PtyCommandLine` 沒實測；`createWindowsCustomizer` 空殼；安裝程式缺 4 個圖檔；測試碼用 `/bin/ls`。
+- 磁碟：本機剩約 38 GiB（92% 已用），Linux 建置前要確認空間。
+
+#### M7g 拆解（2026-09-29）
+
+四個 implementer 平行，檔案互不重疊：
+
+| 批 | 內容 | 檔案 |
+|---|---|---|
+| M7g-1 | Linux customizer：抽出共用複製邏輯，Linux 端複製外掛、`bin-linux-x64`、授權、One Dark，加 `extraExecutables` | `product/build/src/RTLumeProperties.kt`（用 git show → scratch → cp 繞 deny） |
+| M7g-2 | stage 同時產出 `bin-macos-arm64` 與 `bin-linux-x64`（Linux 用 `file` 驗 ELF x86-64，不執行）；preflight 認得新目錄名 | `dev/stage-rtlume-bundle.sh`、`dev/preflight-product.sh`、`product/README.md` |
+| M7g-3 | `RTLUME_TARGET=linux` 讓建置傳 linux/x64、驗收 tar.gz，並呼叫 M7g-4 的靜態檢查 | `dev/build-ide.sh`、`dev/m7a-validate-toolchain.sh` |
+| M7g-4 | `dev/check-linux-tarball.sh`（mac 上可跑的靜態檢查）、`dev/smoke-ide-linux.sh`（Linux + xvfb）、`.github/workflows/smoke-linux.yml` | 三個新檔 |
+
+之後：主對話跑 preflight 與 gate → reviewer 冷讀 → 使用者 `! RTLUME_TARGET=linux bash dev/build-ide.sh` → 上傳 prerelease（先確認）→ CI 冒煙。
+
+**M7g 第 1 批冷讀（2026-09-29）**：四批實作已 `git add -A`，preflight 19/19、tarball 自測 9/9。11 項發現，全部要修：
+
+| # | 嚴重度 | 發現 | 處置 |
+|---|---|---|---|
+| F1 | 🔴 | 上游 `cleanOutDir` 預設 true（`BuildOptions.kt:54`，`CompilationContextImpl.kt:273-277,441-477`），每次建置清空 `out/rtlume/`：linux 建置刪 `.dmg`，mac 建置刪 tar.gz | build-ide.sh 開建前把現有產物搬到 `out/rtlume-kept/` |
+| F2 | 🟡 | `smoke-ide-linux.sh` check 11：乾淨 runner 上 `~/.local/share/RTLume` 本身是新建的，`find -newer` 會印它 → 誤判 FAIL | 排除 `$REAL_DATA` 本身 |
+| F3 | 🟡 | m7a 的鎖依 `M7A_OUT_DIR` 分成兩份，mac 與 linux 建置不再互斥 | 兩平台共用同一把 m7a 鎖 |
+| F4 | 🟡 | preflight 不驗 Linux customizer 接線（`"bin-linux-x64"`、`copyRtlumeFiles(` 呼叫、`extraExecutables`） | 新增 preflight check |
+| F5 | ⚪ | README／build-ide.sh 頭註過期 | 更新 |
+| F6 | ⚪ | apt 少 `libxinerama1`、`libgl1`（上游 `jewel-checks.yml:329-342`，dlopen 缺了不報錯） | 補上 |
+| F7 | ⚪ | draft release 用 `contents: read` 讀不到 | workflow 頭註明 |
+| F8 | ⚪ | 新腳本 INT/TERM trap 清理後不 exit | 新檔修；mac `smoke-ide.sh` 同樣寫法不動（只記錄） |
+| F9 | ⚪ | print-only 鉤子與真正 export 脫鉤 | 共用同一份計算 |
+| F10 | ⚪ | tarball 自測漏 fsnotifier／jbr ELF、launcherPath、bundledPlugins、mac 殘留、缺 jar | 補 fixture，接進 `dev/gate.sh` |
+| F11 | ⚪ | 殘留 `M7A_*` 環境變數外洩 | build-ide.sh 開頭清掉 |
+
+reviewer 確認不是問題：Kotlin 可編譯（約 85%）；Mac 行為逐字不變；check 15 原本就不比對 bin 目錄名（參數化沒削弱它）；訊號轉發在 bash 3.2 實測正常；tarball 檢查路徑與上游真產物一致；smoke 的 XDG 路徑、廠商名 `RTLume`、`$!` 即 JVM pid 都對。
+待執行的 mutation（主對話跑）：M1/M2（拿掉 known_other_names）、F4 新 check 的打錯字與刪呼叫、F10 新 fixture 各自對應的 checker 改壞、M12/M13（build-ide 乾跑）。
+
+**第 1 輪修復（2026-09-29，三個 implementer，未 stage）**：F1–F11 全部已修。
+- build-ide.sh：`keep_artifacts()`（約 :190）開建前把 `*.dmg`/`*.tar.gz` 與同名旁檔 `mv` 到 `<clone>/out/rtlume-kept/`；`BUILD_IDE_DRY_RUN=1` 時不搬（偏離規格，理由：乾跑不建置）。
+  `TARGET_ENV` 陣列同時給 print-only 與 step 9 用（F9）；開頭 unset `M7A_TARGET_OS/ARCH/REQUIRE_DMG/REQUIRE_TARGZ/OUT_DIR/LOCK_FILE`（F11）。
+- m7a：`LOCK="${M7A_LOCK_FILE:-$OUT/m7a.lock}"`，build-ide 兩平台都傳 `logs/m7b/m7a.lock`（F3，實測第二個實例 exit 10）；`TARGET_ARGS` 陣列（F9）。
+- preflight：新 check 20（`copyRtlumeFiles` 呼叫的 arch↔bin 目錄對照、與 stage 腳本雙向比對、`extraExecutables` 在 Mac/Linux 區段各一）。
+- smoke-ide-linux：check 11 排除 `$REAL_DATA` 本身（F2）；三個新腳本 INT→130、TERM→143（F8）。
+- workflow：apt 加 `libxinerama1 libgl1`；檔頭註明不可 draft（F6/F7）。
+- tarball 自測 9→18 個 case，每個斷言訊息與 FAIL 數；checker 新增 `lib/*.jar`；接進 `dev/gate.sh`（F10）。
+- README：Linux 建置小節、check 數 20、`out/rtlume-kept/`（F5）。
+
+**mutation 結果（2026-09-29，主對話與 implementer 跑）**：全部如預期轉紅。
+- preflight（implementer C，在 checkout-index 副本上）：Linux 目錄名打錯、刪 Linux `copyRtlumeFiles` 呼叫、刪 Linux `extraExecutables`、Linux arch 改 aarch64、stage 目錄改名 → check 20 FAIL；`known_other_names` 拿掉任一 bin 名 → check 15 FAIL。
+- tarball checker（主對話）：拿掉 fsnotifier ELF 檢查、launcherPath 恆真、bundledPlugins 恆 PASS、mac 殘留恆 PASS、`lib/*.jar` 恆 PASS → 自測各 17/18（1 failed）。
+- F3 鎖（implementer A，m7a 兩實例乾跑）：第二個 exit 10。
+- 沒跑：M12/M13（build-ide 整合乾跑要過真 stage＋gradle）。
+- 修後閘門：preflight 20/20、tarball 自測 18/18、`dev/*.sh` 全 `bash -n` 通過。
+
+**M7g 第 2 批冷讀（2026-09-29）：無 🔴，3 🟡、8 ⚪。**
+
+| # | 嚴重度 | 發現 | 處置 |
+|---|---|---|---|
+| 1 | 🟡 | F3 只在 step 9 生效：第二個實例在被 m7a 擋下前已搬檔、stage、`rm -rf rtlume-ide`，Ctrl-C 還會 `bazel shutdown` 第一個建置 | 修：build-ide 拿到自己的鎖後、動 clone 前先查 `m7a.lock`，存在就 exit 10 |
+| 2 | 🟡 | `keep_artifacts` 在 xmllint/preflight/stage 之前，早期 abort 白搬 `.dmg`，`smoke-ide.sh` 之後找不到 | 修：移到乾跑 exit 之後、m7a 之前；乾跑特例隨之消失；README 與 `smoke-ide.sh` usage 註明 kept 路徑 |
+| 3 | 🟡 | `keep_artifacts` 無自動化覆蓋，第一次跑就是對唯一的好 `.dmg` | 修：抽到 `dev/lib/keep-artifacts.sh`，新增 `dev/build-ide.test.sh` 接進 gate；真建置前主對話另以 `cp -Rc` 備份 `.dmg` 家族 |
+| 4 | ⚪ | `mv -f` 會用殘缺新檔蓋掉 kept 裡的同名好檔；頭註「Nothing is deleted」不實 | 修：同名時舊檔先改名 `.prev`（保留一代）；頭註改正 |
+| 5 | ⚪ | F11 漏 unset `M7A_PRINT_ARGS_ONLY`、`M7A_BUILD_CMD` | 修 |
+| 6 | ⚪ | print-only 印的是陣列不是有效環境，刪掉 unset 也看不出來；驗收第 5 項空洞 | 修：print-only 印 export 後的 `env | grep ^M7A_`；test 覆蓋外洩情境 |
+| 7 | ⚪ | check 20 純文字切段：Linux 區段無上界、`if (false)` 會誤 PASS | 不修：純文字檢查的固有限制，機率低；在 check 20 註解列出已知漏洞 |
+| 8 | ⚪ | tarball checker 的 ELF missing、`rtlume.sh` 執行位元、空授權檔三處沒有 fixture | 修：補三個 case |
+| 9 | ⚪ | workflow 頭註 `gh release create` 範例路徑少 `<clone>/…/artifacts` | 修 |
+| 10 | ⚪ | m7a 因鎖 exit 10 時 build-ide 指向過期的 metrics log | 修：rc=10 專屬訊息 |
+| 11 | ⚪ | gate 新自測在 ubuntu 的 `file` 輸出未驗 | 不改碼：push 後看 gate.yml 那次 run |
+
+**第 3 批（第 2 批冷讀的修復，2026-09-29）**
+- `keep_artifacts` 抽到 `dev/lib/keep-artifacts.sh`，改在乾跑 exit 後、m7a 前呼叫，同名保留 `.prev`。
+- 新增 `dev/build-ide.test.sh`（14 case），已接進 gate。
+- build-ide 拿鎖後查 `m7a.lock`，存在就 exit 10；unset 補兩個；print-only 印有效環境；linux rc=10 給專屬訊息。
+  mac 路徑是 `exec`，rc=10 由 m7a 自己印訊息。
+- tarball 自測 18→21；workflow 頭註路徑；check 20 註解列已知漏洞；README、`smoke-ide.sh` usage 說明 kept 路徑。
+- 驗證：gate 全綠（tarball 21/21、build-ide 14/14、gradle 成功）。implementer 的 mutation 7 條都轉紅；主對話另跑「刪整條 unset」→ 外洩 case 紅。
+- 現有 mac 產物（10 個檔，含通過冒煙 3/3 的 `.dmg`，sha256 `e3aff1d7…`）已 APFS clone 備份到 `~/Developer/rtlume-dmg-backup-20260929/`。M7g 收尾再刪。
+
+**M7g 第 3 批冷讀（2026-09-29）：1 🟡、8 ⚪。**
+
+| # | 嚴重度 | 發現 | 處置 |
+|---|---|---|---|
+| F1 | 🟡 | `m7a.lock` 檢查在 `mkdir build-ide.lock` 後、`trap cleanup` 前，exit 10 漏刪 `build-ide.lock`（已重現） | 修：檢查移到 trap 之後 |
+| F2 | ⚪ | `build-ide.test.sh` 沒有 case 走主流程；「要真 clone」的前提不成立，stub `git` + 假 clone 即可 | 修：加 harness case（m7a.lock、xmllint abort 不搬檔） |
+| F3 | ⚪ | m7a 自己的參數驗證（`M7A_TIMEOUT_S=08` 等）在 keep 之後才 abort，`.dmg` 白搬 | 修：keep 前先 `M7A_PRINT_ARGS_ONLY=1` 跑一次 m7a 驗參數 |
+| F4 | ⚪ | print-only 不含 step 9 才 export 的 `M7A_IC_ROOT`/`TARGET`/`LABEL`/`SKIP_STEPS` | 修註解，不改行為 |
+| F5 | ⚪ | 外洩 case 只驗 3 個名字，`TARGET_ARCH`/`REQUIRE_TARGZ`/`REQUIRE_DMG` 刪 unset 不會紅 | 修：外洩 case 涵蓋所有可觀測的 unset 名單 |
+| F6 | ⚪ | `.prev` 只一代，連續兩次殘缺建置會擠掉最後好檔 | 不修：已知取捨，文件已寫；另有手動備份 |
+| F7 | ⚪ | 上游建置本身回 10 會被誤標成鎖衝突 | 不修：機率低，訊息已寫「see the m7a message above」 |
+| F8 | ⚪ | PLAN 接手點自相矛盾；test 檔 644；gate 無標題；`source` 失敗不 abort；workflow 頭註沒提 kept | 修（PLAN 由主對話修） |
+| F9 | ⚪ | 乾跑也被 `m7a.lock` 擋 | 不修：擋對的 |
+
+**接手點（2026-09-29，第 3 批已冷讀並 `git add -A`；第 4 批 = 上表修復）**
+
+- index（`git diff --cached`）= 第 1–3 批，都已冷讀。工作樹（`git diff`）= 第 4 批，**還沒冷讀**。
+- 第 4 批完成：F1 檢查移到 trap 後；F3 keep 前先以 `M7A_PRINT_ARGS_ONLY=1` 跑 m7a 驗參；F4 註解；F5 外洩 case 拆 mac/linux 並補斷言；
+  F2 新增假 REPO_ROOT＋stub git 的主流程 Case A（m7a.lock）、B（壞 XML）、C（m7a 拒參數），無 `timeout`/`gtimeout` 時整組 SKIP、無 xmllint 時 Case B SKIP；F8 小項。
+  gate 全綠（tarball 21/21、build-ide 19/19、無 SKIP）。implementer mutation a–e 皆轉紅；主對話另跑「驗參失敗不 exit」→ Case C 紅。
+- 第 4 批已冷讀並 `git add -A`。冷讀結果：程式碼無錯，1 🟡 測試缺口、8 ⚪，全部修（F4 只改註解）→ 第 5 批 = `git diff`：
+  1. 🟡 驗參拿掉 `M7A_PRINT_ARGS_ONLY=1` 或 `TARGET_ENV` 仍全綠 → 新增 Case D：stub m7a 記錄每次呼叫的 `M7A_*` 環境，斷言第一次帶旗標、與 step 9 那次除旗標外逐行相同。
+  2. Case B 補斷言 `malformed XML`（刪 XML abort 原本仍綠）。
+  3. Case C 補斷言 m7a 自己的 stderr 訊息。
+  4. 驗參移到 `m7a.lock` 檢查之後、step 2 之前（stage/JPS 前就失敗）；keep 位置不動。
+  5. `CI` 有值時 SKIP 算 FAIL，總結行印 SKIP 數（gate.yml 沒裝 xmllint，避免 CI 假綠）。
+  6. 測試檔過期註解；PLAN 的 SKIP 條件（無 timeout 也會 SKIP）。
+  7. F8 `source` 失敗補 case；m7a print-only 出口旁加註「build-ide 依賴所有參數驗證在此行之前」。
+  8. `WORK=$(mktemp …) || exit 1`。
+  9. F4 註解補「呼叫者設的 `M7A_TARGET`/`LABEL` 會被 step 9 覆寫」。
+- **接手點（2026-09-29 晚，context 到 150K 停在這裡）**：index = 第 1–4 批，全部已冷讀。工作樹（`git diff`）目前只有 PLAN.md 這段第 5 批清單。
+  第 5 批 2026-09-29 已派工（新 session），PLAN 的第 6 項由主對話改完。原規格：派一個 implementer 做上面 1–9，只准動 `dev/build-ide.sh`、`dev/build-ide.test.sh`、`dev/m7a-validate-toolchain.sh`（只加註解），不准 stage。
+  實作後主對話要跑的 mutation（第 4 批冷讀設計，當時實測都還是綠的）：
+  - 拿掉驗參的 `M7A_PRINT_ARGS_ONLY=1` → Case D 紅。
+  - 拿掉驗參環境的 `"${TARGET_ENV[@]}"` → Case D 紅。
+  - 刪 `XML_BAD` abort → Case B 紅。
+  - 驗參 `>/dev/null` 改 `>/dev/null 2>&1` → Case C 紅。
+  - 拿掉 `source` 的 `|| exit 9` → 新 source case 紅。
+  - `CI=1` 且 PATH 拿掉 xmllint → 總結行 FAIL。
+- 第 5 批完成（2026-09-29）：自測 21/21、0 skipped；`CI=1` 無 xmllint → rc 1；gate rc 0；mutation 五條皆紅（主對話另重跑 a、e）。
+- **第 5 批已冷讀並 `git add -A`。** 程式碼無 bug（驗參前移後變數都已定義、失敗時鎖有釋放、不碰 clone）。7 項發現，處置：
+
+  | # | 嚴重度 | 發現 | 處置 |
+  |---|---|---|---|
+  | 1 | 🟡 | 驗參位置與鎖釋放無斷言：搬回 keep 前、搬到 trap 前都仍 21/21；Case C 註解說「every step passes」已過期；Case C 不需 xmllint 卻在 xmllint 守衛內 | 修：Case C 斷言 `$FCLONE/rtlume-ide` 不存在、`build-ide.lock` 已釋放；移出 xmllint 守衛；改註解 |
+  | 2 | 🟡 | Case E 只刪 `exit 9`（保留 echo）仍全綠，後面別處巧合回 9 | 修：斷言輸出沒有 `build-ide: clone at` |
+  | 3 | 🟡 | gate.yml 沒裝 xmllint，`CI=true` 下 SKIP 算 FAIL → gate 可能紅（約 50%） | 修：gate.yml 裝 `libxml2-utils` |
+  | 4 | ⚪ | 乾跑現在也跑驗參：壞 `M7A_*` 讓乾跑 rc 9，未文件化 | 修：build-ide.sh 頭註與 README 註明（只改文件） |
+  | 5 | ⚪ | Case D 沒驗「值」，`${M7A_SKIP_STEPS-` 改 `:-` 仍綠 | 修：Case D2，呼叫者設 `M7A_SKIP_STEPS=`，兩次呼叫都要有 `M7A_SKIP_STEPS=` 空值行 |
+  | 6 | ⚪ | m7a 其他兩個 `require_int`（`SAMPLE_EVERY_S`、`KILL_GRACE_S`）搬到 print-only 之後不會紅 | 不修：已有註解守則，嚴重度極低，逐一加 case 成本高於價值 |
+  | 7 | ⚪ | `build-ide.test.sh:289` `tr ... < "$REC" 2>/dev/null` 重導順序，檔案不存在時錯誤漏出 | 修 |
+
+  第 6 批 = 上表修復，mutation（第 5 批冷讀設計）：驗參搬回 keep 前 → C 紅；搬到 trap 前 → C 紅；:61（source 那行）只刪 `exit 9` → E 紅；驗參 `${M7A_SKIP_STEPS-` 改 `:-` → D2 紅。
+- 第 6 批完成：自測 22/22；無 xmllint 時只有 B/D/D2 SKIP，`CI=1` → rc 1；gate rc 0；9 條 mutation 皆紅（主對話另重跑「只刪 `exit 9`」）。
+- **第 6 批已冷讀並 `git add -A`。** 程式碼無 bug。4 項發現：
+
+  | # | 嚴重度 | 發現 | 處置 |
+  |---|---|---|---|
+  | 1 | 🟡 | preflight/stage stub 不留痕跡，驗參搬到 stage 之後、copy 之前仍 22/22；Case C 註解宣稱的保護不成立 | 修：stub 寫 `$WORK/preflighted`、`$WORK/staged` marker，Case C 斷言不存在；Case D 斷言存在（正向控制）；註解改寫 |
+  | 2 | ⚪ | 預設 `M7A_SKIP_STEPS` 值沒被釘住，加 `mac_dmg` 仍綠 | 修：Case D 斷言 step 9 那次正好是 `sources_archive,maven_artifacts` |
+  | 3 | ⚪ | PLAN 行號 `:59` 過期（實為 `:61`） | 修 |
+  | 4 | ⚪ | 無 timeout 的環境裡 Case E 新斷言是惰性的 | 不修：本機與 CI 都有 timeout，且無 timeout 時 A–D2 本來就整組 SKIP |
+
+- 第 7 批 = 上表 #1、#2（只動 `dev/build-ide.test.sh`，主對話自己改）與 PLAN。自測 22/22。
+  mutation（主對話跑，全部紅）：驗參搬到 preflight 後 → C（preflight-ran）；搬到 stage 後 → C（preflight-ran stage-ran）；
+  step 9 預設加 `mac_dmg` → D；兩處預設都加 `mac_dmg` → D（default-SKIP_STEPS-changed）；stage stub 不寫 marker → D（stage-marker-missing）。
+- **第 7 批已冷讀：通過，無需修改。** reviewer 在副本重跑 mutation 全部吻合；`$WORK` 含空白、`%` 仍 22/22（含 `"`、`$`、反引號會壞，但既有程式同樣會壞，且 `mktemp -d` 產生不出這些字元）。2 項 ⚪ 只記錄：
+  1. 有 timeout、沒有 xmllint 的本機上，D 被 SKIP，C 的 marker 失去正向控制。不修：CI 有 xmllint 且 SKIP 算 FAIL。
+  2. `full_fake_setup` 開頭的 `rm -f` marker 黑箱不可觀測（只在 C 已紅時保護 D）。不修：多餘防禦，無害。
+- 冷讀迴圈收斂（尾段無程式碼改動），第 1–7 批一起 commit。
+- commit 後請使用者 `! RTLUME_TARGET=linux bash dev/build-ide.sh`。
+- 之後：上傳 prerelease → `gh workflow run smoke-linux.yml -f release_tag=…`。
+  **使用者 2026-09-29 已同意上傳 prerelease，到那一步直接做，不再問。** 條件：tag 用 `smoke-linux-<YYYYMMDD>`；
+  保留到 M7g 收尾再 `gh release delete <tag> --cleanup-tag`（repo 為 private、0 watcher；公開前務必刪，內含第三方執行檔）。
+- M12/M13（build-ide 整合乾跑）不另做，由 Linux 真建置代驗。真建置後逐項對：
+  1. F1：原有 `.dmg`（與旁檔）出現在 `<clone>/out/rtlume-kept/`，沒被清掉。
+  2. M7g-3：`<clone>/out/rtlume/artifacts/` 有 `rtlume-*.tar.gz`。
+  3. M7g-4：建置流程有呼叫 `check-linux-tarball.sh` 且全過。
+  4. F3：m7a 用的鎖是 `logs/m7b/m7a.lock`。
+  5. F11：已改由 `build-ide.test.sh` 的 print-only 外洩 case 自動覆蓋，真建置不必再看。
+- CI 結果看 artifact 的 test-results，不只看 run log。push 後也要看 gate.yml：新自測在 ubuntu 的 `file` 輸出是第一次跑。
+- M7g 收尾清單：刪 smoke release、刪 `~/Developer/rtlume-dmg-backup-20260929/`。
 
 **（已完成）接手點（2026-09-28，M7f-0 程式碼完成並 commit）**
 

@@ -13,7 +13,8 @@
 # Usage: dev/smoke-ide.sh [path-to.dmg]
 #   With no argument, uses the single *.dmg under
 #   ${M7A_IC_ROOT:-$HOME/Developer/intellij-community}/out/rtlume/artifacts/ -- exits 9 if
-#   there isn't exactly one.
+#   there isn't exactly one. After a dev/build-ide.sh run the .dmg may have been moved to
+#   <clone>/out/rtlume-kept/; in that case pass its path as the argument.
 #
 # Env vars:
 #   M7A_IC_ROOT        clone root, only used to find the default .dmg (same variable

@@ -67,6 +67,12 @@ fi
 
 cd "$REPO_ROOT"
 
+# M7g-4: self-test of the linux tarball checker (fake tarballs, no downloads, a few seconds).
+echo "== check-linux-tarball self-test =="
+bash dev/check-linux-tarball.test.sh
+echo "== build-ide self-test =="
+bash dev/build-ide.test.sh
+
 echo "== JAVA_HOME=$JAVA_HOME =="
 
 ./gradlew check verifyPlugin buildPlugin --stacktrace

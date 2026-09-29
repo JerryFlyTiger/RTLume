@@ -71,15 +71,22 @@ jobs:
 
       # Must run before the first ./gradlew call, same reasoning as slang-server
       # and verible above (PLAN.md §4 M5a spec 4).
-      - name: Install iverilog
+      # libxml2-utils provides xmllint: dev/build-ide.test.sh counts a SKIP as a FAIL when CI is
+      # set, and skips cases B/D/D2 without xmllint, so a missing xmllint turns the gate red.
+      - name: Install iverilog and xmllint
         run: |
           sudo apt-get update
-          sudo apt-get install -y iverilog
+          sudo apt-get install -y iverilog libxml2-utils
 
       - name: Check iverilog runs
         run: |
           command -v iverilog
           iverilog -V
+
+      - name: Check xmllint runs
+        run: |
+          command -v xmllint
+          xmllint --version
 
       - name: Gate
         run: dev/gate.sh

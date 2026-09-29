@@ -48,12 +48,14 @@ bash dev/build-ide.sh
 1. preflight（clone 存在、tag 對、`android/` 對、有 GNU timeout）。
 2. `xmllint` 驗 `product/` 底下每個 `.iml`/`.xml`/`.svg` 的格式（SVG 也是 XML，同樣不能踩到
    `--` in-comment 的雷）。
-3. `dev/preflight-product.sh`：13 條靜態檢查，把上游建置會驗的條件（appinfo 必填欄位、
+3. `dev/preflight-product.sh`：20 條靜態檢查，把上游建置會驗的條件（appinfo 必填欄位、
    版本號對 clone 的 `build.txt`、產品 plugin descriptor、`.iml` 的 source root、
    四張品牌圖）在真建置前一次驗完。FAIL 就 abort（exit 9）。
 4. `dev/stage-rtlume-bundle.sh`：跑 `./gradlew :plugin:buildPlugin` 建置 RTLume 外掛，
-   抓 slang-server、verible-verilog-format、verible-verilog-lint 的 macos-arm64 執行檔，
-   staging 到 `<clone>/out/rtlume-bundle/{plugin,bin-macos-arm64}`（M7c）。
+   抓 slang-server、verible-verilog-format、verible-verilog-lint 的 macos-arm64 與 linux-x64 執行檔，
+   staging 到 `<clone>/out/rtlume-bundle/{plugin,bin-macos-arm64,bin-linux-x64}`（M7c、M7g）。
+   兩個平台每次都一起產出。macos-arm64 的三個檔在本機跑 `--version` 驗證；
+   linux-x64 的檔不能在 mac 執行，只用 `file` 驗是 ELF 64-bit x86-64 並檢查執行權限位。
 5. `rm -rf <clone>/rtlume-ide && cp -R product <clone>/rtlume-ide`
    （先刪再複製，是冪等的；`cp -R` 在目的地已存在時會變成「放進去」而不是「取代」，
    第二次執行就會變成 `rtlume-ide/product/`，所以一定要先 `rm -rf`）。
@@ -65,8 +67,32 @@ bash dev/build-ide.sh
    跑下去，出口要求 `.dmg` 存在（`M7A_REQUIRE_DMG=1`）。預設跳過 `search_index` 等 5 個
    建置步驟，用 `M7A_SKIP_STEPS` 覆寫（設成空字串就一個都不跳）。
 
+### Linux 建置（M7g）
+
+```bash
+RTLUME_TARGET=linux bash dev/build-ide.sh   # 由使用者用 `!` 跑
+```
+
+- 前面的步驟相同，只是最後產出 linux-x64 的 tarball。log 在 `logs/m7b-linux/`。
+- 產物是 `out/rtlume/artifacts/rtlume-<build>.tar.gz`。
+- 建置後自動跑 `dev/check-linux-tarball.sh`，檢查 tarball 的內容（外掛、`bin-linux-x64`
+  三個執行檔、授權檔、One Dark Theme 等）。
+- Linux 冒煙測試在 CI：`.github/workflows/smoke-linux.yml`（`workflow_dispatch`）。
+  要先把 tar.gz 傳成 GitHub release 的 prerelease（不可以是 draft），再手動觸發 workflow。
+- 上游每次建置都會清空 `out/rtlume/`（`cleanOutDir` 預設 true），所以 linux 建置會刪掉
+  上一次的 `.dmg`，mac 建置會刪掉 tar.gz。`dev/build-ide.sh` 的真建置在交給上游之前，
+  會把 `<clone>/out/rtlume/artifacts/` 裡的 `.dmg` / `.tar.gz`，連同同 basename 的旁檔
+  （`.sit`、`.sha256` 等）搬到 `<clone>/out/rtlume-kept/`，要找舊產物去那裡。
+  - `out/rtlume-kept/` 已有同名檔時，舊的改名成 `.prev`，只保留一代。
+  - 乾跑（`BUILD_IDE_DRY_RUN=1`）不搬。xmllint／preflight／stage 失敗等早期 abort 也不會搬。
+  - 其他報告檔（`content-report.zip` 等）會被上游清空，不保留。
+  - 跑過 build-ide 之後 `.dmg` 可能已經在 `out/rtlume-kept/`，這時
+    `dev/smoke-ide.sh` 要把路徑當參數傳入。
+
 `BUILD_IDE_DRY_RUN=1` 可以在不碰真 clone、不跑 jps/bazel 的情況下把前面幾步跑一遍，
 用來驗證腳本本身的邏輯（見腳本內註解）。
+注意：`M7A_*` 參數驗證在乾跑出口之前，所以乾跑時壞的 `M7A_*` 值也會 rc 9，
+而且乾跑同樣需要 `dev/m7a-validate-toolchain.sh` 存在。
 
 ## clone 內部的規矩：改完要跑 jpsModelToBazelCommunityOnly.cmd
 
@@ -105,9 +131,13 @@ bash dev/build-ide.sh
   `deprecatedInclude("dev.rtlume.ide", "META-INF/rtlume-customization.xml")` 帶進產品 descriptor
   （`RTLumePlugin.xml` 有鏡像 xi:include）。外掛不再 optional depends
   `com.intellij.modules.rtlume`，`rtlume-product.xml` 已刪除；alias 保留給未來外掛用。
-- **Linux / Windows 客製化**（file associations、安裝程式外觀等）—— M7g，
-  `RTLumeProperties.kt` 裡的 `createWindowsCustomizer` / `createLinuxCustomizer`
-  先留最小實作。
+- **Linux 客製化**—— M7g 已完成。`createLinuxCustomizer` 用和 Mac 共用的
+  `copyRtlumeFiles` 複製外掛整棵、`bin-linux-x64/`、授權檔與 One Dark Theme，
+  並加 `extraExecutables`（`third-party-plugins/rtlume/bin/*`）保留執行權限。
+  `dev/preflight-product.sh` 的 check 20 檢查兩個 customizer 的呼叫與
+  `dev/stage-rtlume-bundle.sh` 的 `bin-*` 目錄對得上。
+- **Windows 客製化**（file associations、安裝程式外觀等）—— 還沒做，
+  `createWindowsCustomizer` 仍是最小實作。
 - **簽章與公證**——決策 D9：M7 只出未簽章的 `.dmg`，簽章另開議題。
 - **`### auto-generated section`**（見上一節）——要接進 clone 並跑過同步腳本之後才產生。
 

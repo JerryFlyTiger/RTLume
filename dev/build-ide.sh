@@ -14,7 +14,7 @@
 #      a real build
 #   4. dev/stage-rtlume-bundle.sh: build the RTLume plugin and fetch the three native tool
 #      binaries into <clone>/out/rtlume-bundle/, the staging directory RTLumeProperties.kt
-#      reads from at build time (plugin/ + bin-macos-arm64/*)
+#      reads from at build time (plugin/ + bin-macos-arm64/* and bin-linux-x64/*)
 #   5. rm -rf <clone>/rtlume-ide && cp -R product <clone>/rtlume-ide
 #   6. idempotently register both product/*.iml files in <clone>/.idea/modules.xml
 #   7. run ./build/jpsModelToBazelCommunityOnly.cmd from inside the clone (NOT
@@ -30,9 +30,26 @@
 # execs (replaces this process) into a script that already runs its own multi-hour build
 # under `timeout -k`, so there is nothing left here to wait on.
 #
+# M7g: RTLUME_TARGET=linux (default mac) builds linux/x64 from macOS instead and requires a
+# tar.gz, then runs dev/check-linux-tarball.sh on it. Step 9 is then not exec'd (the check runs
+# after the build), and dev/m7a-validate-toolchain.sh writes into logs/m7b-linux/ so it does not
+# overwrite the mac run's logs/m7b/m7a-* files. BUILD_IDE_PRINT_TARGET_ONLY=1 prints the resolved
+# target settings and exits before touching anything.
+#
+# Upstream cleanOutDir defaults to true: every build empties <clone>/out/rtlume/ first, so a linux
+# build would delete the last mac .dmg and a mac build the last linux tar.gz. Just before handing
+# off to the build (real builds only, after the dry-run exit) this script therefore MOVES the
+# .dmg/.tar.gz in <clone>/out/rtlume/artifacts/ (plus same-basename sidecars such as .sit, .sha256,
+# .product-info.json) to <clone>/out/rtlume-kept/, which the build does not clean. A same-named
+# file already there is kept one generation as <name>.prev. Other report files there
+# (content-report.zip and the like) are not moved and are cleaned by the upstream build.
+# The function lives in dev/lib/keep-artifacts.sh so dev/build-ide.test.sh can call it directly.
+#
 # BUILD_IDE_DRY_RUN=1 stops after step 6 and skips jps/bazel entirely, so the copy and the
 # modules.xml edit -- the two things this script does that dev/m7a-validate-toolchain.sh does
 # not already cover -- can be exercised against a throwaway fake clone. See product/README.md.
+# The M7A_* argument validation (just before step 2) sits before the dry-run exit, so a bad M7A_* value gives
+# rc 9 in a dry run too, and a dry run also needs dev/m7a-validate-toolchain.sh to exist.
 # (It does not skip step 4, dev/stage-rtlume-bundle.sh, which has no fake-clone equivalent and
 # always builds the real plugin and fetches the real binaries.)
 set -u -o pipefail
@@ -40,7 +57,48 @@ set -u -o pipefail
 ROOT="${M7A_IC_ROOT:-$HOME/Developer/intellij-community}"
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$REPO_ROOT/logs/m7b"
+# shellcheck source=dev/lib/keep-artifacts.sh
+. "$REPO_ROOT/dev/lib/keep-artifacts.sh" || { echo "build-ide: ABORT: cannot source $REPO_ROOT/dev/lib/keep-artifacts.sh" >&2; exit 9; }
 DRY_RUN="${BUILD_IDE_DRY_RUN:-0}"
+# M7g: RTLUME_TARGET picks the platform. Unset or "mac" is the M7b behaviour (mac/current,
+# requires a .dmg); "linux" builds linux/x64 (cross-build from macOS) and requires a tar.gz.
+RTLUME_TARGET="${RTLUME_TARGET:-mac}"
+case "$RTLUME_TARGET" in
+  mac|linux) ;;
+  *) echo "build-ide: ABORT: RTLUME_TARGET must be mac or linux, got '$RTLUME_TARGET'" >&2; exit 9 ;;
+esac
+# Target settings are computed once, here, and both the print-only exit below and step 9 use this
+# same TARGET_ENV. Anything the caller's shell left in these names is dropped first, so only what
+# is computed here reaches dev/m7a-validate-toolchain.sh (nothing legitimate passes them in from
+# outside; M7A_IC_ROOT, M7A_SKIP_STEPS and the other M7A_* knobs are still honoured). M7A_BUILD_CMD
+# and M7A_PRINT_ARGS_ONLY are dropped too: the first swaps out the real build, the second makes m7a
+# print its arguments and stop.
+unset M7A_TARGET_OS M7A_TARGET_ARCH M7A_REQUIRE_DMG M7A_REQUIRE_TARGZ M7A_OUT_DIR M7A_LOCK_FILE \
+  M7A_PRINT_ARGS_ONLY M7A_BUILD_CMD
+# The m7a lock is shared by both targets (both write the same clone), so it stays in $OUT even
+# though M7A_OUT_DIR differs. A linux run gets its own M7A_OUT_DIR for m7a's metrics/build log/
+# stamp so it never overwrites the m7a-* files of the last mac run (logs/m7b). The modules.xml
+# backup, jps log and build-ide lock stay in $OUT.
+if [ "$RTLUME_TARGET" = linux ]; then
+  M7A_OUT="$REPO_ROOT/logs/m7b-linux"
+  # x64 must be passed explicitly: on an arm64 Mac "current" would mean aarch64
+  # (BuildOptions.kt:551), and leaving it unset builds every architecture.
+  TARGET_ENV=("M7A_TARGET_OS=linux" "M7A_TARGET_ARCH=x64" "M7A_REQUIRE_TARGZ=1")
+else
+  M7A_OUT="$OUT"
+  TARGET_ENV=("M7A_REQUIRE_DMG=1")
+fi
+TARGET_ENV+=("M7A_OUT_DIR=$M7A_OUT" "M7A_LOCK_FILE=$OUT/m7a.lock")
+# Static-check exit: print what the handoff would export, before any slow or clone-touching step.
+if [ "${BUILD_IDE_PRINT_TARGET_ONLY:-0}" = 1 ]; then
+  echo "RTLUME_TARGET=$RTLUME_TARGET"
+  # The M7A_* variables that survived the unset above plus TARGET_ENV (deliberately honoured ones
+  # such as M7A_IC_ROOT are present, unset ones are absent). It does NOT include what step 9 exports
+  # later (M7A_IC_ROOT from $ROOT, M7A_TARGET, M7A_LABEL, M7A_SKIP_STEPS). A caller-set M7A_TARGET or
+  # M7A_LABEL survives the unset above but is overwritten by step 9, so it is not what m7a will see.
+  (export "${TARGET_ENV[@]}"; env | grep '^M7A_' | LC_ALL=C sort)
+  exit 0
+fi
 
 TIMEOUT_BIN="$(command -v timeout || command -v gtimeout || true)"
 if [ -z "$TIMEOUT_BIN" ]; then
@@ -139,6 +197,27 @@ cleanup() {
   exit "$rc"
 }
 trap cleanup EXIT INT TERM
+
+# m7a's own lock (a mkdir lock, so a directory) is shared by both targets. Check it now, before
+# anything is moved, staged or copied into the clone, rather than after minutes of work. This sits
+# after the trap on purpose: an exit 10 here must still remove build-ide.lock (NEEDS_BAZEL_SHUTDOWN
+# is 0 at this point, so cleanup only rmdirs this script's own lock). m7a.lock is never touched here.
+if [ -e "$OUT/m7a.lock" ]; then
+  echo "build-ide: ABORT: $OUT/m7a.lock exists -- another build is in its m7a stage, or a previous one died there. If nothing is running, remove it (rmdir \"$OUT/m7a.lock\") and retry." >&2
+  exit 10
+fi
+
+# Validate m7a's arguments now, before anything is staged, copied or moved: same environment step 9
+# will export, through m7a's own print-only exit (after all argument checks, before any
+# mkdir/lock/clone access). keep_artifacts moves files, so a bad M7A_* value must abort long before
+# it. After the trap on purpose (an exit 9 here still releases build-ide.lock). m7a's stderr is left
+# visible so its own rejection message reaches the user; only its printed -D flags are discarded.
+if ! env M7A_IC_ROOT="$ROOT" M7A_TARGET="//rtlume-ide/build:i_build_target" M7A_LABEL="RTLume IDE" \
+     M7A_SKIP_STEPS="${M7A_SKIP_STEPS-sources_archive,maven_artifacts}" "${TARGET_ENV[@]}" \
+     M7A_PRINT_ARGS_ONLY=1 /bin/bash "$REPO_ROOT/dev/m7a-validate-toolchain.sh" >/dev/null; then
+  echo "build-ide: ABORT: dev/m7a-validate-toolchain.sh rejected its arguments (see above); nothing was staged or moved" >&2
+  exit 9
+fi
 
 # ---- step 2: well-formedness of every XML under product/ ---------------------------------
 # The JPS loader rejects a malformed .iml only after bazel has started and the sync has run for
@@ -276,6 +355,15 @@ if ! grep -q 'name = "build"' "$ROOT/rtlume-ide/build/BUILD.bazel" 2>/dev/null; 
 fi
 echo "build-ide: rtlume-ide/build/BUILD.bazel has a build target"
 
+# ---- keep the other platform's artifacts out of the build's clean-out ---------------------
+# See the header. Placed after the dry-run exit and every abort-prone step so a failed preflight
+# never shuffles files. Move, never delete. (m7a's arguments are validated much earlier, right after
+# the m7a.lock check.)
+if ! keep_artifacts "$ROOT/out/rtlume/artifacts" "$ROOT/out/rtlume-kept"; then
+  echo "build-ide: ABORT: could not move existing artifacts out of $ROOT/out/rtlume/artifacts" >&2
+  exit 9
+fi
+
 # ---- step 9: hand off to the M7a-validated build+measure script --------------------------
 # From here on dev/m7a-validate-toolchain.sh owns the Bazel server and does its own locking;
 # drop this script's trap and lock explicitly (exec would drop the trap anyway, but being
@@ -285,8 +373,7 @@ rmdir "$LOCK" 2>/dev/null
 export M7A_IC_ROOT="$ROOT"
 export M7A_TARGET="//rtlume-ide/build:i_build_target"
 export M7A_LABEL="RTLume IDE"
-export M7A_OUT_DIR="$OUT"
-export M7A_REQUIRE_DMG=1
+export "${TARGET_ENV[@]}"
 # Steps worth skipping, verified one by one against BuildOptions.kt rather than guessed. M7b
 # skipped all five of these for a fast local dev-mode build; M7f-3 turns three of them back on
 # because a release build needs what they produce:
@@ -308,8 +395,12 @@ export M7A_REQUIRE_DMG=1
 #                      depend on; RTLume is an end-user IDE, not a library other builds consume.
 # Deliberately NOT listed, because they are already skipped or are no-ops:
 #   windows_artifacts/linux_artifacts  shouldBuildDistributionForOS (BuildTasksImpl.kt:332-343)
-#                                      filters non-mac out before the step is reached, because
-#                                      dev/m7a-validate-toolchain.sh passes target.os=current
+#                                      filters by target.os/arch. mac target (target.os=current
+#                                      on macOS): non-mac is filtered out, so these are no-ops.
+#                                      linux target (RTLUME_TARGET=linux, os=linux arch=x64):
+#                                      linux_artifacts DOES run (it makes the tar.gz) and mac is
+#                                      the one filtered out. Never put linux_artifacts in
+#                                      M7A_SKIP_STEPS for a linux run.
 #   mac_sign/windows_sign/cross_platform_dist/windows_zip_archive
 #                                      hard-coded in RTLumeInstallersBuildTarget.kt:21-26
 #   mac_sign/mac_notarize              also auto-skipped in development mode
@@ -317,9 +408,64 @@ export M7A_REQUIRE_DMG=1
 #   repair_utility_bundle_step/lib_url_check/fus_metadata_bundle_step
 #                                      always skipped regardless of mode (BuildOptions.kt:569-573)
 # NEVER add os_specific_distributions, mac_artifacts or mac_dmg: those produce the .dmg this
-# script exists to get.
+# script exists to get (and os_specific_distributions/linux_artifacts the Linux tar.gz).
 # Overridable from the environment so a different-shaped run needs no edit here. The expansion is
 # ${VAR-default}, not ${VAR:-default}, so `M7A_SKIP_STEPS= bash dev/build-ide.sh` really does skip
 # nothing instead of silently falling back to this default list.
 export M7A_SKIP_STEPS="${M7A_SKIP_STEPS-sources_archive,maven_artifacts}"
-exec /bin/bash "$REPO_ROOT/dev/m7a-validate-toolchain.sh"
+if [ "$RTLUME_TARGET" != linux ]; then
+  exec /bin/bash "$REPO_ROOT/dev/m7a-validate-toolchain.sh"
+fi
+
+# ---- linux: run the build, then statically check the tar.gz it produced -------------------
+# Not exec'd, because the check has to run afterwards. The build runs in the background and is
+# waited on so a TERM aimed at this script reaches the forward-and-wait handler at once (bash
+# defers handlers while a foreground child runs); dev/m7a-validate-toolchain.sh has its own
+# trap that shuts Bazel down when it receives the forwarded TERM.
+M7A_PID=""
+forward_term() {
+  trap - INT TERM
+  [ -n "$M7A_PID" ] && kill -TERM "$M7A_PID" 2>/dev/null && wait "$M7A_PID" 2>/dev/null
+  exit 143
+}
+trap forward_term INT TERM
+/bin/bash "$REPO_ROOT/dev/m7a-validate-toolchain.sh" &
+M7A_PID=$!
+wait "$M7A_PID"
+M7A_RC=$?
+M7A_PID=""
+trap - INT TERM
+if [ "$M7A_RC" = 10 ]; then
+  echo "build-ide: ABORT: m7a lock conflict (rc=10): another m7a run is active or left $OUT/m7a.lock behind; see the m7a message above" >&2
+  exit 10
+fi
+if [ "$M7A_RC" != 0 ]; then
+  echo "build-ide: linux build failed or produced no fresh .tar.gz (rc=$M7A_RC, see $M7A_OUT/m7a-metrics.txt)" >&2
+  exit "$M7A_RC"
+fi
+
+# Newest-than-this-run's-stamp, bundled-runtime tar.gz only ("-no-jbr" variants are not what
+# we ship). The stamp is the one dev/m7a-validate-toolchain.sh wrote right before the build.
+STAMP="$M7A_OUT/m7a-build-stamp"
+TARBALLS=()
+while IFS= read -r t; do
+  [ -n "$t" ] && TARBALLS+=("$t")
+done < <(find "$ROOT"/out/*/artifacts -maxdepth 1 -type f -name 'rtlume-*.tar.gz' ! -name '*-no-jbr*' -newer "$STAMP" 2>/dev/null)
+if [ "${#TARBALLS[@]}" != 1 ]; then
+  echo "build-ide: ABORT: expected exactly one fresh rtlume-*.tar.gz under $ROOT/out/*/artifacts, found ${#TARBALLS[@]}: ${TARBALLS[*]-}" >&2
+  exit 13
+fi
+TARBALL="${TARBALLS[0]}"
+echo "build-ide: linux tar.gz: $TARBALL"
+
+CHECK="$REPO_ROOT/dev/check-linux-tarball.sh"
+if [ ! -f "$CHECK" ]; then
+  echo "build-ide: ABORT: $CHECK does not exist; the linux tar.gz was built but NOT checked" >&2
+  exit 14
+fi
+if ! /bin/bash "$CHECK" "$TARBALL"; then
+  echo "build-ide: ABORT: dev/check-linux-tarball.sh rejected $TARBALL" >&2
+  exit 15
+fi
+echo "build-ide: linux tar.gz passed dev/check-linux-tarball.sh: $TARBALL"
+exit 0

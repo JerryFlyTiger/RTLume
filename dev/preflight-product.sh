@@ -617,7 +617,7 @@ def code_lines(path, comment_prefixes):
     return lines
 
 kt_path, sh_path = sys.argv[1], sys.argv[2]
-known_other_names = {"plugin", "bin-macos-arm64", "licenses"}
+known_other_names = {"plugin", "bin-macos-arm64", "bin-linux-x64", "licenses"}
 
 with open(kt_path) as f:
     kt_text = strip_kotlin_comments(f.read())
@@ -1067,6 +1067,180 @@ if problems:
     print(f'{kt_path}: ' + '; '.join(problems))
     sys.exit(1)
 print(f'{kt_path} sets buildAllCompatiblePlugins and prepareCustomPluginRepositoryForPublishedPlugins to false')
+PY
+fi
+
+# ---- check 20: Linux/Mac customizers are wired to the native-binary staging dirs -----------------
+# M7g F4: RTLumeProperties.kt's shared copyRtlumeFiles(homeDir, arch, context, nativeArch,
+# nativeBinDirName, nativeArchLabel) is called once per customizer with a hardcoded bin directory
+# name, and dev/stage-rtlume-bundle.sh must stage exactly those directories under "$DEST/<name>".
+# A typo on either side (or a deleted Linux call) would silently ship a tarball without the
+# language-server binaries. Checks, all on comment-stripped source:
+#   (a) every copyRtlumeFiles( CALL (the `fun` definition excluded) has the literal shape
+#       (x, x, x, JvmArchitecture.<arch>, "<bin-dir>", "<label>"), and its <bin-dir> is one of the
+#       "$DEST/bin-*" directories stage-rtlume-bundle.sh creates; and every such stage directory is
+#       used by some call. bin-macos-arm64 and bin-linux-x64 must both be called.
+#   (b) the arch <-> dir pairing is a hardcoded table: aarch64<->bin-macos-arm64, x64<->bin-linux-x64.
+#   (c) `extraExecutables += listOf("third-party-plugins/rtlume/bin/*")` appears in both customizers.
+#       Regions are cut by the text positions of `createMacCustomizer(` / `createLinuxCustomizer(`:
+#       the Mac region is [createMacCustomizer, createLinuxCustomizer) and the Linux region is
+#       [createLinuxCustomizer, EOF). LIMITATION: the region cut is textual, so a customizer moved
+#       after another, or a new member added at the end of the class, would be attributed to the wrong
+#       region; the call in (a) is also required to sit in the region matching its pairing.
+# KNOWN FALSE PASSES (not fixed; this is a plain-text check, not a Kotlin parse):
+#   - The Linux region has no upper bound (createLinuxCustomizer to EOF), so a decoy
+#     `extraExecutables += listOf("third-party-plugins/rtlume/bin/*")` placed at the end of the
+#     file satisfies (c) even if the real Linux customizer lost it.
+#   - `if (false) copyRtlumeFiles(...)` (or a call in dead/commented-out-by-logic code) still
+#     counts as a call.
+#   - A call moved into the Linux customizer but outside its copyAdditionalFiles override is not
+#     detected; only the text position inside the region is checked.
+# KNOWN FALSE FAIL (safe direction): a ktlint-style multi-line call with a trailing comma after the
+#   last argument does not match shape_re and is reported as a shape mismatch.
+KT_FILE="$PRODUCT/build/src/RTLumeProperties.kt"
+STAGE_SH="$REPO_ROOT/dev/stage-rtlume-bundle.sh"
+if [ ! -e "$KT_FILE" ]; then
+  fail 20 "$KT_FILE does not exist"
+elif [ ! -e "$STAGE_SH" ]; then
+  fail 20 "$STAGE_SH does not exist, cannot check the bin-* directories it stages"
+else
+  run_py 20 "Mac/Linux customizers call copyRtlumeFiles with staged bin directories and set extraExecutables" - "$KT_FILE" "$STAGE_SH" <<'PY'
+import re
+import sys
+
+def strip_kotlin_comments(text):
+    # Character-level scanner: preserves raw strings ("""..."""), regular strings
+    # ("...", terminated same-line), and char literals ('...', terminated same-line)
+    # verbatim, so substrings inside them (e.g. "MacOS/*") are never mistaken for
+    # the start of a block comment. Drops // to end of line and /* ... */ (which
+    # nest in Kotlin) entirely, but keeps any newlines inside a block comment so
+    # line numbers of the surrounding code are unaffected.
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith('"""', i):
+            j = text.find('"""', i + 3)
+            end = n if j == -1 else j + 3
+            out.append(text[i:end])
+            i = end
+            continue
+        if c == '"' or c == "'":
+            quote = c
+            j = i + 1
+            while j < n and text[j] != '\n':
+                if text[j] == '\\':
+                    j += 2
+                    continue
+                if text[j] == quote:
+                    j += 1
+                    break
+                j += 1
+            out.append(text[i:j])
+            i = j
+            continue
+        if text.startswith('//', i):
+            j = text.find('\n', i)
+            if j == -1:
+                i = n
+            else:
+                out.append('\n')
+                i = j + 1
+            continue
+        if text.startswith('/*', i):
+            depth = 1
+            j = i + 2
+            while j < n and depth > 0:
+                if text.startswith('/*', j):
+                    depth += 1
+                    j += 2
+                    continue
+                if text.startswith('*/', j):
+                    depth -= 1
+                    j += 2
+                    continue
+                if text[j] == '\n':
+                    out.append('\n')
+                j += 1
+            i = j
+            continue
+        out.append(c)
+        i += 1
+    return ''.join(out)
+
+kt_path, sh_path = sys.argv[1], sys.argv[2]
+PAIRING = {"aarch64": "bin-macos-arm64", "x64": "bin-linux-x64"}
+REQUIRED_DIRS = {"bin-macos-arm64", "bin-linux-x64"}
+
+with open(kt_path) as f:
+    kt_text = strip_kotlin_comments(f.read())
+
+mac_at = kt_text.find('createMacCustomizer(')
+lin_at = kt_text.find('createLinuxCustomizer(')
+if mac_at == -1 or lin_at == -1 or lin_at < mac_at:
+    print(f'{kt_path}: cannot locate createMacCustomizer( followed by createLinuxCustomizer( '
+          f'(mac at {mac_at}, linux at {lin_at})')
+    sys.exit(1)
+regions = {"mac": (mac_at, lin_at), "linux": (lin_at, len(kt_text))}
+expected_region = {"aarch64": "mac", "x64": "linux"}
+
+problems = []
+
+# every call, definition excluded
+call_re = re.compile(r'(?<!fun )(?<![\w.])copyRtlumeFiles\s*\(')
+shape_re = re.compile(
+    r'copyRtlumeFiles\s*\(\s*[^,()]+,[^,()]+,[^,()]+,\s*JvmArchitecture\.(\w+)\s*,\s*"([^"]+)"\s*,\s*"[^"]*"\s*\)')
+calls = []
+n_calls = 0
+for m in call_re.finditer(kt_text):
+    n_calls += 1
+    s = shape_re.match(kt_text, m.start())
+    if not s:
+        problems.append(f'copyRtlumeFiles( call at offset {m.start()} does not match '
+                        f'(_, _, _, JvmArchitecture.<arch>, "<bin-dir>", "<label>")')
+        continue
+    calls.append((m.start(), s.group(1), s.group(2)))
+
+# stage-script directories
+sh_dirs = set()
+with open(sh_path) as f:
+    for line in f:
+        if line.strip().startswith('#'):
+            continue
+        for m in re.finditer(r'"\$DEST/(bin-[^"/]+)/?"', line):
+            sh_dirs.add(m.group(1))
+
+called_dirs = {d for _, _, d in calls}
+for d in sorted(called_dirs - sh_dirs):
+    problems.append(f'copyRtlumeFiles is called with "{d}" but {sh_path} never stages "$DEST/{d}"')
+for d in sorted(sh_dirs - called_dirs):
+    problems.append(f'{sh_path} stages "$DEST/{d}" but no copyRtlumeFiles( call uses it')
+for d in sorted(REQUIRED_DIRS - called_dirs):
+    problems.append(f'no copyRtlumeFiles( call uses required bin directory "{d}"')
+
+for pos, arch, d in calls:
+    want = PAIRING.get(arch)
+    if want is None:
+        problems.append(f'copyRtlumeFiles call passes unknown JvmArchitecture.{arch}, expected one of {sorted(PAIRING)}')
+    elif want != d:
+        problems.append(f'copyRtlumeFiles call passes JvmArchitecture.{arch} with "{d}", expected "{want}"')
+    region = expected_region.get(arch)
+    if region and not (regions[region][0] <= pos < regions[region][1]):
+        problems.append(f'copyRtlumeFiles call (JvmArchitecture.{arch}, "{d}") is not inside the {region} customizer')
+for arch in PAIRING:
+    if not any(a == arch for _, a, _ in calls):
+        problems.append(f'no copyRtlumeFiles( call with JvmArchitecture.{arch}')
+
+exe_re = re.compile(r'extraExecutables\s*\+=\s*listOf\([^)]*"third-party-plugins/rtlume/bin/\*"')
+for name, (a, b) in regions.items():
+    if not exe_re.search(kt_text, a, b):
+        problems.append(f'no extraExecutables += listOf("third-party-plugins/rtlume/bin/*") in the {name} customizer')
+
+if problems:
+    print(f'{kt_path} vs {sh_path}: ' + '; '.join(problems))
+    sys.exit(1)
+print(f'{len(calls)} copyRtlumeFiles call(s) pair aarch64/x64 with staged {sorted(called_dirs)}; '
+      f'extraExecutables set in both customizers (textual region cut)')
 PY
 fi
 

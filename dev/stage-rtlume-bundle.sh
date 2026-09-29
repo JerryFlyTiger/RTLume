@@ -1,5 +1,5 @@
 #!/bin/bash
-# dev/stage-rtlume-bundle.sh: build the RTLume plugin, fetch the three native tool binaries, and
+# dev/stage-rtlume-bundle.sh: build the RTLume plugin, fetch the three native tool binaries for macos-arm64 and linux-x64, and
 # fetch the bundled One Dark Theme plugin, then lay them out under <dest-dir> in the staging
 # contract RTLumeProperties.kt reads from at build time:
 #
@@ -10,6 +10,8 @@
 #       slang-server
 #       verible-verilog-format
 #       verible-verilog-lint  <- all three chmod 755, flat, nothing else
+#     bin-linux-x64/          <- same three names, linux-x64 ELF (verified with file(1), never
+#                                executed: this script runs on macOS arm64), chmod 755
 #     licenses/
 #       slang-server-LICENSE.txt        <- copied from licenses/slang-server-LICENSE.txt (MIT)
 #       slang-server-THIRD-PARTY.txt    <- copied from licenses/slang-server-THIRD-PARTY.txt
@@ -32,7 +34,7 @@
 # $HOME// (whose final component isn't literally "rtlume-bundle"), not on every path outside
 # our control.
 #
-# Only runs on macOS arm64: the three native binaries fetched here are macos-arm64 only.
+# Only runs on macOS arm64 (host check): the macos-arm64 binaries are run here, the linux-x64 ones are only inspected.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -75,7 +77,7 @@ if [ "$(basename "$DEST")" != "rtlume-bundle" ]; then
 fi
 
 if [ "$(uname -s)" != "Darwin" ] || [ "$(uname -m)" != "arm64" ]; then
-  echo "stage-bundle: ABORT: this script only runs on macOS arm64 (native binaries fetched here are macos-arm64 only); got $(uname -s)/$(uname -m)" >&2
+  echo "stage-bundle: ABORT: this script only runs on macOS arm64 (host check; the macos-arm64 binaries are executed here to verify them, linux-x64 ones are only inspected); got $(uname -s)/$(uname -m)" >&2
   exit 9
 fi
 
@@ -203,6 +205,58 @@ for name in slang-server verible-verilog-format verible-verilog-lint; do
     exit 9
   fi
   echo "stage-bundle: verified $name ($FILE_OUT)"
+done
+
+# ---- step 5a: fetch and verify the linux-x64 binaries -------------------------------------
+# Same three tools for the Linux tarball. They are ELF x86-64 and cannot run on this macOS
+# arm64 host, so they are verified with file(1) plus the exec bit only, not with --version.
+mkdir -p "$DEST/bin-linux-x64"
+
+SLANG_LX_TMP="$TMP/slang-server-linux-x64"
+mkdir -p "$SLANG_LX_TMP"
+SLANG_LX_LOG="$LOG_DIR/stage-bundle-fetch-slang-server-linux-x64.log"
+if ! "$REPO_ROOT/dev/fetch-slang-server.sh" linux-x64 "$SLANG_LX_TMP" > "$SLANG_LX_LOG" 2>&1; then
+  echo "stage-bundle: ABORT: dev/fetch-slang-server.sh linux-x64 failed, tail of $SLANG_LX_LOG:" >&2
+  tail -n 60 "$SLANG_LX_LOG" >&2
+  exit 9
+fi
+if [ ! -e "$SLANG_LX_TMP/slang-server" ]; then
+  echo "stage-bundle: ABORT: $SLANG_LX_TMP/slang-server not found after fetch-slang-server.sh linux-x64; contents:" >&2
+  find "$SLANG_LX_TMP" -mindepth 1 -maxdepth 2 >&2
+  exit 9
+fi
+cp "$SLANG_LX_TMP/slang-server" "$DEST/bin-linux-x64/slang-server"
+
+VERIBLE_LX_TMP="$TMP/verible-linux-x64"
+mkdir -p "$VERIBLE_LX_TMP"
+VERIBLE_LX_LOG="$LOG_DIR/stage-bundle-fetch-verible-linux-x64.log"
+if ! "$REPO_ROOT/dev/fetch-verible.sh" linux-x64 "$VERIBLE_LX_TMP" > "$VERIBLE_LX_LOG" 2>&1; then
+  echo "stage-bundle: ABORT: dev/fetch-verible.sh linux-x64 failed, tail of $VERIBLE_LX_LOG:" >&2
+  tail -n 60 "$VERIBLE_LX_LOG" >&2
+  exit 9
+fi
+for name in verible-verilog-format verible-verilog-lint; do
+  if [ ! -e "$VERIBLE_LX_TMP/$name" ]; then
+    echo "stage-bundle: ABORT: $VERIBLE_LX_TMP/$name not found after fetch-verible.sh linux-x64" >&2
+    exit 9
+  fi
+  cp "$VERIBLE_LX_TMP/$name" "$DEST/bin-linux-x64/$name"
+done
+
+chmod 755 "$DEST/bin-linux-x64/slang-server" "$DEST/bin-linux-x64/verible-verilog-format" "$DEST/bin-linux-x64/verible-verilog-lint"
+
+for name in slang-server verible-verilog-format verible-verilog-lint; do
+  bin="$DEST/bin-linux-x64/$name"
+  FILE_OUT="$(file "$bin")"
+  case "$FILE_OUT" in
+    *"ELF 64-bit"*"x86-64"*) ;;
+    *) echo "stage-bundle: ABORT: $bin is not an ELF 64-bit x86-64 binary: $FILE_OUT" >&2; exit 9 ;;
+  esac
+  if [ ! -x "$bin" ]; then
+    echo "stage-bundle: ABORT: $bin is not executable (mode bit missing)" >&2
+    exit 9
+  fi
+  echo "stage-bundle: verified linux-x64 $name ($FILE_OUT)"
 done
 
 # ---- step 5b: stage slang-server / verible third-party license texts -----------------------

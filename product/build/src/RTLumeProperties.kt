@@ -178,118 +178,8 @@ class RTLumeProperties(private val communityHome: Path) : JetBrainsProductProper
     override suspend fun copyAdditionalFiles(context: BuildContext, targetDir: Path, arch: JvmArchitecture) {
       super.copyAdditionalFiles(context, targetDir, arch)
 
-      // Staging contract with dev/stage-rtlume-bundle.sh (dev/build-ide.sh runs it before the real
-      // build): <communityHome>/out/rtlume-bundle/plugin/ is the plugin root (with lib/*.jar), and
-      // .../bin-macos-arm64/ holds the three native executables. Kept in sync with dev/build-ide.sh by
-      // dev/preflight-product.sh's "staging path literal" check.
-      val bundle = communityHome.resolve("out/rtlume-bundle")
-      val pluginDir = bundle.resolve("plugin")
-      val pluginLibDir = pluginDir.resolve("lib")
-      val hasPluginJars = Files.isDirectory(pluginLibDir) &&
-        Files.list(pluginLibDir).use { jars -> jars.anyMatch { it.toString().endsWith(".jar") } }
-      if (!hasPluginJars) {
-        error(
-          "RTLume plugin bundle not found at $pluginDir (or its lib/ has no .jar files) -- " +
-            "run dev/stage-rtlume-bundle.sh first (dev/build-ide.sh does this automatically)."
-        )
-      }
-
-      val rtlumePluginDir = targetDir.resolve("third-party-plugins/rtlume")
-      copyDirectoryRecursively(pluginDir, rtlumePluginDir)
-
-      // verible-verilog-format / verible-verilog-lint / slang-server are only staged for arm64 --
-      // dev/stage-rtlume-bundle.sh has no other arch's binaries to stage -- so on any other arch the
-      // plugin ships without them and must fall back to resolving the tools on PATH instead.
-      if (arch == JvmArchitecture.aarch64) {
-        val nativeBinDir = bundle.resolve("bin-macos-arm64")
-        if (!Files.isDirectory(nativeBinDir)) {
-          error(
-            "RTLume native tool bundle not found at $nativeBinDir -- " +
-              "run dev/stage-rtlume-bundle.sh first (dev/build-ide.sh does this automatically)."
-          )
-        }
-        copyDirectoryRecursively(nativeBinDir, rtlumePluginDir.resolve("bin"))
-      }
-      else {
-        context.messages.warning(
-          "RTLume plugin bundled without slang-server/verible native tools on $arch -- " +
-            "those tools are staged for arm64 only; the plugin must resolve them via PATH on this arch."
-        )
-      }
-
-      // The bundled default-dark-theme plugin. Pure resources, no native code, so unlike the
-      // native tool binaries above this ships on every arch, not just aarch64. Staging path kept
-      // in sync with dev/stage-rtlume-bundle.sh by dev/preflight-product.sh's check 15 (parallel
-      // to check 13 for the "plugin" path above).
-      val oneDarkThemeDir = bundle.resolve("one-dark-theme")
-      val oneDarkThemeLibDir = oneDarkThemeDir.resolve("lib")
-      val hasOneDarkThemeJars = Files.isDirectory(oneDarkThemeLibDir) &&
-        Files.list(oneDarkThemeLibDir).use { jars -> jars.anyMatch { it.toString().endsWith(".jar") } }
-      if (!hasOneDarkThemeJars) {
-        error(
-          "One Dark Theme plugin bundle not found at $oneDarkThemeDir (or its lib/ has no .jar files) -- " +
-            "run dev/stage-rtlume-bundle.sh first (dev/build-ide.sh does this automatically)."
-        )
-      }
-      copyDirectoryRecursively(oneDarkThemeDir, targetDir.resolve("third-party-plugins/one-dark-theme"))
-
-      // Platform license text: intellij-community's own LICENSE.txt/NOTICE.txt are not copied
-      // into Contents/license/ by any upstream step (confirmed: a real build's Contents/license/
-      // only has third-party notices -- javahelp, javolution, saxon, yourkit, the launcher, plus
-      // third-party-libraries.{html,json} -- nothing naming the Apache-2.0 platform license
-      // itself), so this adds them under names that cannot collide with those.
-      // license/ is already created by layoutMacApp's launcher-third-party-libraries.html copy
-      // (which runs before copyAdditionalFiles, see the comment above this override); created
-      // again here defensively in case that ever stops being true.
-      Files.createDirectories(targetDir.resolve("license"))
-      for (name in listOf("LICENSE.txt", "NOTICE.txt")) {
-        val source = communityHome.resolve(name)
-        if (!Files.exists(source)) {
-          error("intellij-community $name not found at $source")
-        }
-        Files.copy(
-          source,
-          targetDir.resolve("license/intellij-community-$name"),
-          StandardCopyOption.REPLACE_EXISTING,
-        )
-      }
-
-      // The One Dark Theme plugin's own ISC license, fetched into the bundle alongside its jar
-      // by dev/stage-rtlume-bundle.sh from licenses/one-dark-theme-LICENSE.txt.
-      val oneDarkThemeLicense = oneDarkThemeDir.resolve("LICENSE.txt")
-      if (!Files.exists(oneDarkThemeLicense)) {
-        error("One Dark Theme LICENSE.txt not found at $oneDarkThemeLicense")
-      }
-      Files.copy(
-        oneDarkThemeLicense,
-        targetDir.resolve("license/one-dark-theme-LICENSE.txt"),
-        StandardCopyOption.REPLACE_EXISTING,
-      )
-
-      // slang-server and verible ship no LICENSE/NOTICE in their release tarballs (confirmed:
-      // M7f-1 listed both tarballs' contents), so their upstream license texts were fetched by
-      // hand into licenses/ (see licenses/README.md for exact sources) and staged into
-      // <bundle>/licenses/ by dev/stage-rtlume-bundle.sh, next to bin-macos-arm64/.
-      val bundleLicensesDir = bundle.resolve("licenses")
-      for (name in listOf(
-        "slang-server-LICENSE.txt",
-        "slang-server-THIRD-PARTY.txt",
-        "verible-LICENSE.txt",
-        "verible-THIRD-PARTY.txt",
-      )) {
-        val source = bundleLicensesDir.resolve(name)
-        if (!Files.exists(source)) {
-          error(
-            "$name not found at $source -- " +
-              "run dev/stage-rtlume-bundle.sh first (dev/build-ide.sh does this automatically)."
-          )
-        }
-        Files.copy(
-          source,
-          targetDir.resolve("license/$name"),
-          StandardCopyOption.REPLACE_EXISTING,
-        )
-      }
+      // Shared with the Linux customizer; see copyRtlumeFiles.
+      copyRtlumeFiles(targetDir, arch, context, JvmArchitecture.aarch64, "bin-macos-arm64", "arm64")
 
       // Rebrand the macOS "About" / Finder Get Info copyright string. layoutMacApp (called at
       // MacDistributionBuilder.kt:172, before copyAdditionalFiles at :181) has already run
@@ -345,6 +235,135 @@ class RTLumeProperties(private val communityHome: Path) : JetBrainsProductProper
     Files.writeString(file, rebranded)
   }
 
+  // Platform-independent part of both customizers' copyAdditionalFiles: the plugin, the One Dark Theme
+  // plugin, and the license texts, all copied into <homeDir>/third-party-plugins/ and <homeDir>/license/.
+  // homeDir is `Contents/` on macOS and the distribution root on Linux. The native tool directory is
+  // passed by name (not resolved as a literal here) because it differs per platform; the "plugin",
+  // "one-dark-theme" and "licenses" literals stay in this single place for dev/preflight-product.sh
+  // checks 13/15/16.
+  private fun copyRtlumeFiles(
+    homeDir: Path,
+    arch: JvmArchitecture,
+    context: BuildContext,
+    nativeArch: JvmArchitecture,
+    nativeBinDirName: String,
+    nativeArchLabel: String,
+  ) {
+    // Staging contract with dev/stage-rtlume-bundle.sh (dev/build-ide.sh runs it before the real
+    // build): <communityHome>/out/rtlume-bundle/plugin/ is the plugin root (with lib/*.jar), and
+    // .../bin-macos-arm64/ holds the three native executables. Kept in sync with dev/build-ide.sh by
+    // dev/preflight-product.sh's "staging path literal" check.
+    val bundle = communityHome.resolve("out/rtlume-bundle")
+    val pluginDir = bundle.resolve("plugin")
+    val pluginLibDir = pluginDir.resolve("lib")
+    val hasPluginJars = Files.isDirectory(pluginLibDir) &&
+      Files.list(pluginLibDir).use { jars -> jars.anyMatch { it.toString().endsWith(".jar") } }
+    if (!hasPluginJars) {
+      error(
+        "RTLume plugin bundle not found at $pluginDir (or its lib/ has no .jar files) -- " +
+          "run dev/stage-rtlume-bundle.sh first (dev/build-ide.sh does this automatically)."
+      )
+    }
+
+    val rtlumePluginDir = homeDir.resolve("third-party-plugins/rtlume")
+    copyDirectoryRecursively(pluginDir, rtlumePluginDir)
+
+    // verible-verilog-format / verible-verilog-lint / slang-server are staged only for the one arch
+    // each platform ships (arm64 for macOS, x64 for Linux) -- dev/stage-rtlume-bundle.sh has no other
+    // arch's binaries to stage -- so on any other arch the plugin ships without them and must fall
+    // back to resolving the tools on PATH instead.
+    if (arch == nativeArch) {
+      val nativeBinDir = bundle.resolve(nativeBinDirName)
+      if (!Files.isDirectory(nativeBinDir)) {
+        error(
+          "RTLume native tool bundle not found at $nativeBinDir -- " +
+            "run dev/stage-rtlume-bundle.sh first (dev/build-ide.sh does this automatically)."
+        )
+      }
+      copyDirectoryRecursively(nativeBinDir, rtlumePluginDir.resolve("bin"))
+    }
+    else {
+      context.messages.warning(
+        "RTLume plugin bundled without slang-server/verible native tools on $arch -- " +
+          "those tools are staged for $nativeArchLabel only; the plugin must resolve them via PATH on this arch."
+      )
+    }
+
+    // The bundled default-dark-theme plugin. Pure resources, no native code, so unlike the
+    // native tool binaries above this ships on every arch. Staging path kept
+    // in sync with dev/stage-rtlume-bundle.sh by dev/preflight-product.sh's check 15 (parallel
+    // to check 13 for the "plugin" path above).
+    val oneDarkThemeDir = bundle.resolve("one-dark-theme")
+    val oneDarkThemeLibDir = oneDarkThemeDir.resolve("lib")
+    val hasOneDarkThemeJars = Files.isDirectory(oneDarkThemeLibDir) &&
+      Files.list(oneDarkThemeLibDir).use { jars -> jars.anyMatch { it.toString().endsWith(".jar") } }
+    if (!hasOneDarkThemeJars) {
+      error(
+        "One Dark Theme plugin bundle not found at $oneDarkThemeDir (or its lib/ has no .jar files) -- " +
+          "run dev/stage-rtlume-bundle.sh first (dev/build-ide.sh does this automatically)."
+      )
+    }
+    copyDirectoryRecursively(oneDarkThemeDir, homeDir.resolve("third-party-plugins/one-dark-theme"))
+
+    // Platform license text: intellij-community's own LICENSE.txt/NOTICE.txt are not copied
+    // into Contents/license/ by any upstream step (confirmed: a real build's Contents/license/
+    // only has third-party notices -- javahelp, javolution, saxon, yourkit, the launcher, plus
+    // third-party-libraries.{html,json} -- nothing naming the Apache-2.0 platform license
+    // itself), so this adds them under names that cannot collide with those.
+    // license/ is already created by layoutMacApp's launcher-third-party-libraries.html copy
+    // (which runs before the macOS copyAdditionalFiles); on Linux the directory may not exist yet.
+    // Created here defensively either way.
+    Files.createDirectories(homeDir.resolve("license"))
+    for (name in listOf("LICENSE.txt", "NOTICE.txt")) {
+      val source = communityHome.resolve(name)
+      if (!Files.exists(source)) {
+        error("intellij-community $name not found at $source")
+      }
+      Files.copy(
+        source,
+        homeDir.resolve("license/intellij-community-$name"),
+        StandardCopyOption.REPLACE_EXISTING,
+      )
+    }
+
+    // The One Dark Theme plugin's own ISC license, fetched into the bundle alongside its jar
+    // by dev/stage-rtlume-bundle.sh from licenses/one-dark-theme-LICENSE.txt.
+    val oneDarkThemeLicense = oneDarkThemeDir.resolve("LICENSE.txt")
+    if (!Files.exists(oneDarkThemeLicense)) {
+      error("One Dark Theme LICENSE.txt not found at $oneDarkThemeLicense")
+    }
+    Files.copy(
+      oneDarkThemeLicense,
+      homeDir.resolve("license/one-dark-theme-LICENSE.txt"),
+      StandardCopyOption.REPLACE_EXISTING,
+    )
+
+    // slang-server and verible ship no LICENSE/NOTICE in their release tarballs (confirmed:
+    // M7f-1 listed both tarballs' contents), so their upstream license texts were fetched by
+    // hand into licenses/ (see licenses/README.md for exact sources) and staged into
+    // <bundle>/licenses/ by dev/stage-rtlume-bundle.sh, next to bin-macos-arm64/.
+    val bundleLicensesDir = bundle.resolve("licenses")
+    for (name in listOf(
+      "slang-server-LICENSE.txt",
+      "slang-server-THIRD-PARTY.txt",
+      "verible-LICENSE.txt",
+      "verible-THIRD-PARTY.txt",
+    )) {
+      val source = bundleLicensesDir.resolve(name)
+      if (!Files.exists(source)) {
+        error(
+          "$name not found at $source -- " +
+            "run dev/stage-rtlume-bundle.sh first (dev/build-ide.sh does this automatically)."
+        )
+      }
+      Files.copy(
+        source,
+        homeDir.resolve("license/$name"),
+        StandardCopyOption.REPLACE_EXISTING,
+      )
+    }
+  }
+
   // Plain-JDK recursive copy for use from createMacCustomizer(). Deliberately not
   // org.jetbrains.intellij.build.io.copyDir: that helper lives in a module product/build does not
   // currently depend on (see product/build/BUILD.bazel / dev.rtlume.ide.build.iml), and pulling it in
@@ -364,10 +383,25 @@ class RTLumeProperties(private val communityHome: Path) : JetBrainsProductProper
     }
   }
 
-  // TODO(M7g): Linux customizer left minimal; deferred to M7g.
+  // M7g-1: linux-x64 only. Same layout as macOS but rooted at the distribution root instead of
+  // Contents/: <root>/third-party-plugins/rtlume/ and <root>/license/. LinuxDistributionBuilder.kt:106
+  // calls copyAdditionalFiles(targetPath, arch, context) with targetPath = the distribution root.
   override fun createLinuxCustomizer(projectHome: Path): LinuxDistributionCustomizer =
     object : LinuxDistributionCustomizer() {
+      init {
+        // Patterns are relative to the distribution root (LinuxDistributionCustomizer.kt:188-211 appends
+        // extraExecutables verbatim), same as the macOS entry relative to Contents/.
+        extraExecutables += listOf("third-party-plugins/rtlume/bin/*")
+      }
+
       override fun getRootDirectoryName(appInfo: ApplicationInfoProperties, buildNumber: String): String = "rtlume"
+
+      // Parameter order differs from MacDistributionCustomizer's (context first there). The base
+      // implementation bundles the repair utility, so it is kept, as on macOS.
+      override suspend fun copyAdditionalFiles(targetDir: Path, arch: JvmArchitecture, context: BuildContext) {
+        super.copyAdditionalFiles(targetDir, arch, context)
+        copyRtlumeFiles(targetDir, arch, context, JvmArchitecture.x64, "bin-linux-x64", "x64")
+      }
     }
 
   override fun getOutputDirectoryName(appInfo: ApplicationInfoProperties): String = "rtlume"

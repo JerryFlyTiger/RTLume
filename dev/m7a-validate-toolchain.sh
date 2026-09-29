@@ -37,6 +37,15 @@ LABEL="${M7A_LABEL:-PyCharm Community}"
 # Require the .dmg to actually be present (see M7a's second real build, PLAN.md: an
 # upstream 10-minute timeout can swallow the dmg step as a cancellation and still exit 0).
 REQUIRE_DMG="${M7A_REQUIRE_DMG:-0}"
+# M7g: same idea for a Linux target -- require a .tar.gz newer than this run's build stamp
+# (dev/build-ide.sh sets this together with M7A_TARGET_OS=linux M7A_TARGET_ARCH=x64).
+REQUIRE_TARGZ="${M7A_REQUIRE_TARGZ:-0}"
+# M7g: target platform passed to the build as -Dintellij.build.target.os / .arch. Defaults keep
+# the M7a/M7b behaviour (the machine's own os+arch). The accepted literals are the ones
+# BuildOptions.kt:539-551 accepts (os: current|mac|linux|windows, arch: current|x64|aarch64;
+# arch goes through JvmArchitecture.valueOf, whose constants are lower-case x64/aarch64).
+TARGET_OS="${M7A_TARGET_OS:-current}"
+TARGET_ARCH="${M7A_TARGET_ARCH:-current}"
 # Dry-run hook: set M7A_BUILD_CMD to exercise the bookkeeping without a three-hour build.
 BUILD_CMD="${M7A_BUILD_CMD:-}"
 
@@ -74,6 +83,32 @@ case "$REQUIRE_DMG" in
   0|1) ;;
   *) echo "m7a: M7A_REQUIRE_DMG must be 0 or 1, got '$REQUIRE_DMG'" >&2; exit 9 ;;
 esac
+case "$REQUIRE_TARGZ" in
+  0|1) ;;
+  *) echo "m7a: M7A_REQUIRE_TARGZ must be 0 or 1, got '$REQUIRE_TARGZ'" >&2; exit 9 ;;
+esac
+case "$TARGET_OS" in
+  current|mac|linux|windows) ;;
+  *) echo "m7a: M7A_TARGET_OS must be current, mac, linux or windows, got '$TARGET_OS'" >&2; exit 9 ;;
+esac
+case "$TARGET_ARCH" in
+  current|x64|aarch64) ;;
+  *) echo "m7a: M7A_TARGET_ARCH must be current, x64 or aarch64, got '$TARGET_ARCH'" >&2; exit 9 ;;
+esac
+# The two -D flags, built once: the real build command below expands this same array, and the
+# print-only exit prints it, so the two cannot drift apart.
+TARGET_ARGS=(
+  "-Dintellij.build.target.os=$TARGET_OS"
+  "-Dintellij.build.target.arch=$TARGET_ARCH"
+)
+# Print-only exit for static checks: shows the -D flags this run would pass, before
+# anything is created or locked. Does not change the normal path.
+# build-ide.sh depends on every argument validation happening before this line; put any new
+# validation above it.
+if [ "${M7A_PRINT_ARGS_ONLY:-0}" = 1 ]; then
+  printf '%s\n' "${TARGET_ARGS[@]}"
+  exit 0
+fi
 if ! mkdir -p "$OUT"; then
   echo "m7a: cannot create output dir $OUT" >&2
   exit 9
@@ -83,7 +118,9 @@ METRICS="$OUT/m7a-metrics.txt"
 BUILD_LOG="$OUT/m7a-build.log"
 SAMPLES="$OUT/m7a-disk-samples.tsv"
 MARKER="$OUT/m7a-INTERRUPTED"
-LOCK="$OUT/m7a.lock"
+# M7g: overridable so builds with different M7A_OUT_DIRs (dev/build-ide.sh mac vs linux) that write
+# the same clone can share one lock. Default is unchanged. The parent dir must already exist.
+LOCK="${M7A_LOCK_FILE:-$OUT/m7a.lock}"
 STAMP="$OUT/m7a-build-stamp"
 
 log() { echo "[$(date +%H:%M:%S)] $*" | tee -a "$METRICS"; }
@@ -336,14 +373,13 @@ if [ -n "$BUILD_CMD" ]; then
   log "DRY RUN: $BUILD_CMD"
   "$TIMEOUT_BIN" -k "$KILL_GRACE_S" "$TIMEOUT_S" /bin/bash -c "$BUILD_CMD" > "$BUILD_LOG" 2>&1 &
 else
-  log "building $TARGET ($LABEL) for the current os+arch"
+  log "building $TARGET ($LABEL) for target os=$TARGET_OS arch=$TARGET_ARCH"
   NEEDS_BAZEL_SHUTDOWN=1
   # target.arch matters: BuildOptions.kt:378 documents null as "all", and BuildOptions.kt:550
   # leaves it null when the property is unset, which would build every architecture.
   "$TIMEOUT_BIN" -k "$KILL_GRACE_S" "$TIMEOUT_S" \
     /bin/bash "$ROOT/build/run_build_target.sh" "$ROOT" "$TARGET" \
-    -Dintellij.build.target.os=current \
-    -Dintellij.build.target.arch=current \
+    "${TARGET_ARGS[@]}" \
     "${SKIP_ARGS[@]+"${SKIP_ARGS[@]}"}" > "$BUILD_LOG" 2>&1 &
 fi
 # The build runs in the background and is waited on, rather than run in the foreground.
@@ -391,6 +427,7 @@ fi
 # product's getOutputDirectoryName and would silently go stale for our own product.
 FOUND=0
 DMG_FOUND=0
+TARGZ_FOUND=0
 for d in "$ROOT"/out/*/artifacts; do
   [ -d "$d" ] || continue
   FOUND=1
@@ -410,9 +447,21 @@ for d in "$ROOT"/out/*/artifacts; do
       log "dmg: $dmg  ($(human "$(du_kib "$dmg")"))  [stale: older than this run's build, not counted]"
     fi
   done < <(find "$d" -maxdepth 2 -type f -name '*.dmg' 2>/dev/null)
+  # M7g: same freshness rule for the Linux .tar.gz (rtlume-<buildNumber>.tar.gz for x64, no arch
+  # suffix, OsSpecificDistributionBuilder.kt:36). Only counted for M7A_REQUIRE_TARGZ=1 below.
+  while IFS= read -r tgz; do
+    if [ -n "$(find "$tgz" -newer "$STAMP" 2>/dev/null)" ]; then
+      TARGZ_FOUND=1
+      log "tar.gz: $tgz  ($(human "$(du_kib "$tgz")"))"
+    else
+      log "tar.gz: $tgz  ($(human "$(du_kib "$tgz")"))  [stale: older than this run's build, not counted]"
+    fi
+  done < <(find "$d" -maxdepth 2 -type f -name '*.tar.gz' 2>/dev/null)
 done
 [ "$FOUND" = 1 ] || log "artifacts: none found under $ROOT/out/*/artifacts"
-[ "$DMG_FOUND" = 1 ] || log "dmg: MISSING"
+# "MISSING" is only worth a line for the kind this run is about: a linux run has no .dmg to miss.
+if [ "$DMG_FOUND" != 1 ] && { [ "$REQUIRE_TARGZ" != 1 ] || [ "$REQUIRE_DMG" = 1 ]; }; then log "dmg: MISSING"; fi
+if [ "$TARGZ_FOUND" != 1 ] && [ "$REQUIRE_TARGZ" = 1 ]; then log "tar.gz: MISSING"; fi
 log "artifact-ish paths mentioned in the build log:"
 grep -oE '/[^ "]*/(artifacts|dist\.[a-z0-9.]*)[^ "]*' "$BUILD_LOG" 2>/dev/null \
   | sort -u | head -20 | sed 's/^/    /' | tee -a "$METRICS"
@@ -431,5 +480,9 @@ rm -f "$MARKER"
 if [ "$REQUIRE_DMG" = 1 ] && [ "$DMG_FOUND" != 1 ]; then
   echo "m7a: ABORT: M7A_REQUIRE_DMG=1 but no .dmg was found under $ROOT/out/*/artifacts" >&2
   exit 11
+fi
+if [ "$REQUIRE_TARGZ" = 1 ] && [ "$TARGZ_FOUND" != 1 ]; then
+  echo "m7a: ABORT: M7A_REQUIRE_TARGZ=1 but no .tar.gz was found under $ROOT/out/*/artifacts" >&2
+  exit 12
 fi
 exit "$RC"

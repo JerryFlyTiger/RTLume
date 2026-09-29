@@ -1,0 +1,68 @@
+# M7g-4: smoke test of a published RTLume linux-x64 tar.gz on a real Linux runner. Manual only:
+# build the tarball locally (RTLUME_TARGET=linux dev/build-ide.sh), attach it to a GitHub release,
+# then dispatch this workflow with that release's tag.
+#
+# The release must be a PUBLISHED prerelease (or a normal release). A draft release is invisible
+# to the read-only `contents: read` GITHUB_TOKEN used below, so `gh release download` would fail.
+# Create it with, for example:
+#   gh release create smoke-linux-<YYYYMMDD> --prerelease --title "RTLume smoke-linux-<YYYYMMDD> (smoke)" \
+#     "$HOME/Developer/intellij-community/out/rtlume/artifacts"/rtlume-*.tar.gz
+# If a mac build ran after the Linux build, dev/build-ide.sh has moved the tar.gz (and its sidecars)
+# from <clone>/out/rtlume/artifacts/ to <clone>/out/rtlume-kept/; upload it from there instead.
+#
+# NOT VERIFIED BY A REAL RUN when written (authored on macOS); the apt package list below is the
+# minimum believed to be needed by the JBR's AWT/X11 stack under Xvfb.
+name: smoke-linux
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Release tag holding the rtlume-*.tar.gz asset"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Download tarball
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          mkdir -p dl
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern 'rtlume-*.tar.gz' --dir dl
+          ls -l dl
+          test "$(ls dl/rtlume-*.tar.gz | wc -l)" -eq 1
+
+      - name: Install X11 dependencies
+        # libxrandr2, libxinerama1 and libgl1 are dlopened, so nothing reports them missing
+        # (same list as upstream .github/workflows/jewel-checks.yml, Xvfb step).
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xauth \
+            libx11-6 libxext6 libxrender1 libxtst6 libxi6 libxrandr2 \
+            libxinerama1 libgl1 \
+            libfreetype6 libfontconfig1 fonts-dejavu-core libasound2t64
+
+      - name: Static tarball checks
+        run: dev/check-linux-tarball.sh dl/rtlume-*.tar.gz
+
+      - name: IDE smoke test
+        run: dev/smoke-ide-linux.sh dl/rtlume-*.tar.gz
+
+      - name: Upload smoke logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-linux-logs
+          path: logs/
+          if-no-files-found: ignore
