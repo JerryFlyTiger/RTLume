@@ -3260,7 +3260,7 @@ reviewer 確認不是問題：Kotlin 可編譯（約 85%）；Mac 行為逐字�
 - smoke-linux run `36663648357` ✅：ubuntu-24.04 上 tarball 靜態檢查 41/41、`smoke-ide-linux.sh` 14/14（xvfb）。
 - gate run `36663315536` ✅：`Check xmllint runs` 通過；`build-ide self-test: 22 passed, 0 failed, 0 skipped`、`check-linux-tarball.test: 21 passed`（ubuntu 的 `file` 輸出第一次驗過）。
 - `out/rtlume-kept/` 的 `.dmg` 家族 5 檔與備份逐位元組相同（sha256 比對）。
-- **收尾待使用者 `!` 跑（auto mode 擋刪除）**：
+- ✅ 收尾已完成（2026-09-30 使用者 `!` 跑，已查證：release 與遠端 tag 都不在、備份目錄已刪）。當時的指令：
   `! gh release delete smoke-linux-20260930 --cleanup-tag --yes && rm -rf ~/Developer/rtlume-dmg-backup-20260929`
   release 內含第三方執行檔，repo 公開前一定要刪。
 - 下一個子里程碑：見 M7 子里程碑清單（M7g 之後）。Windows 只查不做，結論已在「M7g 偵察結論」。
