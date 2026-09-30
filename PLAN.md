@@ -3236,6 +3236,19 @@ reviewer 確認不是問題：Kotlin 可編譯（約 85%）；Mac 行為逐字�
   1. 有 timeout、沒有 xmllint 的本機上，D 被 SKIP，C 的 marker 失去正向控制。不修：CI 有 xmllint 且 SKIP 算 FAIL。
   2. `full_fake_setup` 開頭的 `rm -f` marker 黑箱不可觀測（只在 C 已紅時保護 D）。不修：多餘防禦，無害。
 - 冷讀迴圈收斂（尾段無程式碼改動），第 1–7 批一起 commit。
+
+**M7g Linux 第一次真建置（2026-09-30，使用者用 `!` 跑，commit `003acac`）：成功。**
+- wall clock 133 秒，EXIT_CODE 0；log 在 `logs/m7b-linux/`（linux 的 `M7A_OUT_DIR`，不是 `logs/m7b/`）。磁碟 42.44 → 38.53 GiB。
+- preflight 20/20；`check-linux-tarball.sh` 41/41（ELF x86-64 與執行位元 ×6、授權 ×7、`product-info.json` 為 Linux/amd64、bundledPlugins 24）。
+- 產物 `out/rtlume/artifacts/rtlume-262.10968.SNAPSHOT.tar.gz`（496.7 MiB）與旁檔。
+- 驗收清單：
+  1. ✅ F1：`.dmg` 家族 5 個檔搬到 `out/rtlume-kept/`，`.dmg` sha256 仍是 `e3aff1d7…`。其餘 5 個非平台檔（content-report 等）照設計不搬，已由這次建置重新產生。
+  2. ✅ tar.gz 產出。
+  3. ✅ 建置流程呼叫了 `check-linux-tarball.sh` 且全過。
+  4. ✅ 鎖：跑完後 `logs/m7b/` 與 `logs/m7b-linux/` 都沒有殘留 `.lock`；路徑由 `build-ide.sh:89` 與 Case D 覆蓋。
+- **下一步（要使用者用 `!` 跑，auto mode 擋對外寫入）**：`git push origin main`（領先 27 個 commit，`workflow_dispatch` 需要遠端有 `smoke-linux.yml`）
+  → `gh release create smoke-linux-20260930 --prerelease …` → `gh workflow run smoke-linux.yml -f release_tag=smoke-linux-20260930`。
+  之後主對話看 smoke 與 gate.yml 兩個 run，結果看 artifact 的 test-results。
 - commit 後請使用者 `! RTLUME_TARGET=linux bash dev/build-ide.sh`。
 - 之後：上傳 prerelease → `gh workflow run smoke-linux.yml -f release_tag=…`。
   **使用者 2026-09-29 已同意上傳 prerelease，到那一步直接做，不再問。** 條件：tag 用 `smoke-linux-<YYYYMMDD>`；
