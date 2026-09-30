@@ -3249,6 +3249,12 @@ reviewer 確認不是問題：Kotlin 可編譯（約 85%）；Mac 行為逐字�
 - **下一步（要使用者用 `!` 跑，auto mode 擋對外寫入）**：`git push origin main`（領先 27 個 commit，`workflow_dispatch` 需要遠端有 `smoke-linux.yml`）
   → `gh release create smoke-linux-20260930 --prerelease …` → `gh workflow run smoke-linux.yml -f release_tag=smoke-linux-20260930`。
   之後主對話看 smoke 與 gate.yml 兩個 run，結果看 artifact 的 test-results。
+- **接手點（2026-09-30）**：使用者已 push（`91c08dd`）、建 prerelease `smoke-linux-20260930`、觸發冒煙。
+  - smoke-linux run `36663648357`、gate run `36663315536`，commit 當下都還在跑。
+  - 下一步：`gh run view <id> --log-failed` 看失敗；gate 的測試結果要下載 artifact `test-reports` 解析 XML（run log 只有測試名稱）。
+    確認新自測 `build-ide.test.sh`、`check-linux-tarball.test.sh` 在 ubuntu 上有跑、沒有 SKIP，以及 `Check xmllint runs` 步驟通過。
+  - smoke 全綠 → M7g 收尾：`gh release delete smoke-linux-20260930 --cleanup-tag`（對外動作，auto mode 可能擋，要使用者 `!` 跑）、
+    刪 `~/Developer/rtlume-dmg-backup-20260929/`、更新 PLAN 頂部狀態行。
 - commit 後請使用者 `! RTLUME_TARGET=linux bash dev/build-ide.sh`。
 - 之後：上傳 prerelease → `gh workflow run smoke-linux.yml -f release_tag=…`。
   **使用者 2026-09-29 已同意上傳 prerelease，到那一步直接做，不再問。** 條件：tag 用 `smoke-linux-<YYYYMMDD>`；
