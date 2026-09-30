@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態（2026-09-30：**M7f、M7g 完成**：Linux x64 tar.gz 本機交叉建置，CI 冒煙 14/14，見「M7g 完成」。2026-09-28：M7e、M7f-0 完成，現在做 M7f（出貨與閘門），拆解見「M7f 拆解」。以下為 2026-09-27 的舊狀態）（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態（2026-09-30：**M7 完成，開工 M9（閘門可靠度與 M7 殘項）**，見「M9」。**M7f、M7g 完成**：Linux x64 tar.gz 本機交叉建置，CI 冒煙 14/14，見「M7g 完成」。2026-09-28：M7e、M7f-0 完成，現在做 M7f（出貨與閘門），拆解見「M7f 拆解」。以下為 2026-09-27 的舊狀態）（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -3417,6 +3417,20 @@ spike 要用真建置確認的事：
   另外 `common.bazelrc:79-80,119-121` 把 Java 鎖在 25（`remotejbr_25`），與 toolchain 的 JBR 25.0.2 一致。我們不改這些檔。
 - ✅ （2026-09-22 確認）`artifactDir` = `<clone>/out/<產品名>/artifacts`。
 - ✅ （2026-09-22 查清）上游 `.dmg` 消失是 `build.sh` 撞 10 分鐘上限、逾時例外被當成取消，見「M7a 第二次真建置」。我們的閘門要檢查 `.dmg` 存在。
+
+### M9 — 閘門可靠度與 M7 殘項（2026-09-30 開工）
+
+M7a–M7g 全部完成後，PLAN 沒排下一步。主對話選這三件（使用者 2026-09-30 說「繼續」）：
+
+1. 🟡 真 verible 測試偶發逾時（記錄在「M7d 外掛端進度」）：lint 5 秒／format 10 秒逾時，回傳空結果，閘門隨機變紅。
+   先量基準發生率再談修法（見 memory「flaky symptoms need statistical power」）。
+2. `RtlumeFakeLspServer` 不回應 `shutdown`，每條假 server 測試 tearDown 卡 10 秒（記錄在 M6「後續待辦」）。
+   可能加重第 1 項的負載。
+3. 🟡 產品裡 Settings 的「Data Sharing」頁，`com.intellij.ide.gdpr.ConsentConfigurable` 拋 `UnsupportedOperationException`（記錄在「M7d 真建置」）。
+
+不在範圍：工具視窗預設位置、單一頂層 module 自動帶入（UX，另議）；verilator／Surfer 仍等使用者決定 Homebrew。
+
+- 第一步（2026-09-30）：architect 查第 1 項根因與基準發生率；surveyor 查第 3 項在 clone 裡的成因。
 
 ### M8 — 淺層 PSI（有證據才做）
 
