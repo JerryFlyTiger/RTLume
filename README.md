@@ -1,0 +1,91 @@
+# RTLume
+
+Verilog / SystemVerilog support for the IntelliJ Platform, and a standalone
+RTLume IDE built from it.
+
+RTLume does not implement its own SystemVerilog front end. Semantic features
+come from [slang-server](https://github.com/hudson-trading/slang-server) over
+the IntelliJ Platform's built-in LSP client; formatting and lint come from
+[Verible](https://github.com/chipsalliance/verible).
+
+> **Status: early development, not released.** macOS arm64 is the primary
+> platform. Linux x64 IDE builds are cross-built on macOS and smoke-tested on
+> a Linux CI runner (manually dispatched); the plugin gate also runs on Linux
+> CI. Windows is not supported. Standalone IDE builds are unsigned.
+
+## Features
+
+- Syntax highlighting, brace matching, commenting, folding (lexer-based)
+- Diagnostics, go to definition, find usages, hover, rename, completion,
+  inlay hints, structure view (slang-server)
+- Project setup from a build file (`.f`) or a top file
+- Formatting (`verible-verilog-format`) and optional lint (`verible-verilog-lint`, off by default)
+- Design hierarchy tool window (slang-server custom commands)
+- Icarus Verilog run configurations
+- Waveforms: opens Surfer through slang-server (WCP), otherwise an external
+  viewer — not yet verified end to end with a real Surfer
+
+The RTLume IDE bundles slang-server and Verible. The plugin on its own looks
+them up in its settings, then on `PATH`.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `plugin/` | The RTLume plugin (Gradle, IntelliJ Platform 2026.2 / build 262) |
+| `product/` | Standalone IDE product definition, built inside an `intellij-community` clone — see `product/README.md` (Traditional Chinese) |
+| `dev/` | Gate, build, fetch, and smoke-test scripts |
+| `licenses/` | Third-party license texts bundled into the IDE — see `licenses/README.md` |
+| `branding/` | Source artwork for the IDE icons and splash |
+| `.github/` | CI: plugin gate on Linux, manually dispatched Linux IDE smoke test |
+| `PLAN.md` | Design decisions and milestone log (Traditional Chinese) |
+
+## Building
+
+### Plugin gate
+
+```bash
+./dev/gate.sh      # ./gradlew check verifyPlugin buildPlugin
+```
+
+Requires JDK 21 and these tools on `PATH` (the real-tool integration tests use
+them): `slang-server`, `verible-verilog-format`, `verible-verilog-lint`,
+`iverilog`, `vvp`. `dev/fetch-slang-server.sh` and `dev/fetch-verible.sh`
+download the pinned slang-server and Verible releases. The first run also
+downloads the IDE distributions `verifyPlugin` checks against.
+
+### Standalone IDE
+
+```bash
+bash dev/build-ide.sh
+```
+
+- Needs an `intellij-community` clone (default `~/Developer/intellij-community`,
+  override with `M7A_IC_ROOT`) at a tag of the 262 line (the repo pins
+  `idea/2026.2.3`), plus its `android/` checkout at the same tag. The script
+  aborts if the two tags differ or the clone's build number is not 262.
+- Build cost was measured on the PyCharm Community reference target, which
+  uses the same toolchain, on an Apple Silicon Mac: a near-cold build
+  downloaded about 9 GiB (including the `android/` checkout, not the clone
+  itself), peaked at about 29 GiB of disk, and took about 49 minutes. A later
+  warm RTLume build took about 4 minutes.
+- Details (in Traditional Chinese): `product/README.md`.
+
+## Optional external tools
+
+Not bundled. RTLume uses them when they are installed:
+
+- [Icarus Verilog](https://github.com/steveicarus/iverilog) — simulation
+- [Surfer](https://surfer-project.org/) — waveform viewer (launched by slang-server)
+
+Planned: [Verilator](https://www.veripool.org/verilator/) run configurations and lint.
+
+## License
+
+RTLume is licensed under the [Apache License 2.0](LICENSE).
+
+The standalone IDE bundles third-party components under their own licenses:
+slang-server (MIT), Verible (Apache-2.0, plus BSD-style notices), the One Dark
+theme (ISC), and their dependencies — see `licenses/`, and inside the IDE
+`Contents/license/` (macOS app) or `license/` (Linux tarball). The IDE is
+built on IntelliJ Platform Community Edition (Apache-2.0). RTLume is not affiliated with or endorsed by JetBrains.
