@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態（2026-09-28：**M7e、M7f-0 完成，現在做 M7f（出貨與閘門）**，拆解見「M7f 拆解」。以下為 2026-09-27 的舊狀態）（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態（2026-09-30：**M7f、M7g 完成**：Linux x64 tar.gz 本機交叉建置，CI 冒煙 14/14，見「M7g 完成」。2026-09-28：M7e、M7f-0 完成，現在做 M7f（出貨與閘門），拆解見「M7f 拆解」。以下為 2026-09-27 的舊狀態）（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -3255,6 +3255,15 @@ reviewer 確認不是問題：Kotlin 可編譯（約 85%）；Mac 行為逐字�
     確認新自測 `build-ide.test.sh`、`check-linux-tarball.test.sh` 在 ubuntu 上有跑、沒有 SKIP，以及 `Check xmllint runs` 步驟通過。
   - smoke 全綠 → M7g 收尾：`gh release delete smoke-linux-20260930 --cleanup-tag`（對外動作，auto mode 可能擋，要使用者 `!` 跑）、
     刪 `~/Developer/rtlume-dmg-backup-20260929/`、更新 PLAN 頂部狀態行。
+
+**M7g 完成（2026-09-30）**
+- smoke-linux run `36663648357` ✅：ubuntu-24.04 上 tarball 靜態檢查 41/41、`smoke-ide-linux.sh` 14/14（xvfb）。
+- gate run `36663315536` ✅：`Check xmllint runs` 通過；`build-ide self-test: 22 passed, 0 failed, 0 skipped`、`check-linux-tarball.test: 21 passed`（ubuntu 的 `file` 輸出第一次驗過）。
+- `out/rtlume-kept/` 的 `.dmg` 家族 5 檔與備份逐位元組相同（sha256 比對）。
+- **收尾待使用者 `!` 跑（auto mode 擋刪除）**：
+  `! gh release delete smoke-linux-20260930 --cleanup-tag --yes && rm -rf ~/Developer/rtlume-dmg-backup-20260929`
+  release 內含第三方執行檔，repo 公開前一定要刪。
+- 下一個子里程碑：見 M7 子里程碑清單（M7g 之後）。Windows 只查不做，結論已在「M7g 偵察結論」。
 - commit 後請使用者 `! RTLUME_TARGET=linux bash dev/build-ide.sh`。
 - 之後：上傳 prerelease → `gh workflow run smoke-linux.yml -f release_tag=…`。
   **使用者 2026-09-29 已同意上傳 prerelease，到那一步直接做，不再問。** 條件：tag 用 `smoke-linux-<YYYYMMDD>`；
