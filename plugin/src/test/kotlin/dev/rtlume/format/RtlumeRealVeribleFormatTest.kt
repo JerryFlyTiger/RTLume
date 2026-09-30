@@ -8,6 +8,7 @@ import com.intellij.psi.PsiDocumentManager
 import com.intellij.psi.codeStyle.CodeStyleManager
 import dev.rtlume.RtlumePlatformTestCase
 import dev.rtlume.exec.RtlumeExecutablePathResolver
+import dev.rtlume.exec.RtlumeExecutableWarmup
 import dev.rtlume.lsp.RtlumeLspNotificationState
 import dev.rtlume.project.RtlumeProjectSettings
 import dev.rtlume.settings.RtlumeSettings
@@ -35,6 +36,8 @@ class RtlumeRealVeribleFormatTest : RtlumePlatformTestCase() {
         if (resolution !is RtlumeExecutablePathResolver.Resolution.Found) {
             fail("verible-verilog-format not found on PATH (dev/fetch-verible.sh downloads it); this test must fail, not skip.")
         }
+        // PLAN.md M9: absorb the Gatekeeper first-exec scan outside the product's format timeout.
+        RtlumeExecutableWarmup.warmUp((resolution as RtlumeExecutablePathResolver.Resolution.Found).path)
         RtlumeLspNotificationState.getInstance(project).reset()
     }
 

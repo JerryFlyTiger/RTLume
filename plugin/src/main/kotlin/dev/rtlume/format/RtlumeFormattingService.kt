@@ -19,10 +19,11 @@ private val FEATURES: Set<FormattingService.Feature> = setOf(FormattingService.F
 private val TIMEOUT: Duration = Duration.ofSeconds(10)
 
 // Shorter than [TIMEOUT] on purpose (PLAN.md §4 M3b 第 1 輪冷讀 item 6): [TIMEOUT] is also
-// the platform's own overall deadline for the whole formatting request (getTimeout()), which
-// races the process's own timeout below if both are the same duration - the process should
-// always lose that race first, so its own onError (with the real stderr) fires instead of the
-// platform's generic "timed out" notification.
+// the platform's own overall wall-clock deadline for the whole formatting request
+// (getTimeout()). [dev.rtlume.exec.RtlumeStdinProcessRunner] enforces this 8 s as real
+// elapsed time (System.nanoTime, PLAN.md M9), so the process reliably hits its own timeout
+// first and its own onError (with the real stderr) fires instead of the platform's generic
+// "timed out" notification.
 private val PROCESS_TIMEOUT: Duration = Duration.ofSeconds(8)
 
 /**
@@ -120,9 +121,9 @@ class RtlumeFormattingService : AsyncDocumentFormattingService() {
             // Item 3: true here doesn't just mean "cancellation is allowed" without acting on
             // it - isRunUnderProgress() (below) makes the platform call run() from inside
             // coroutineToIndicator (AsyncDocumentFormattingSupportImpl.runAndAwaitTask), so a
-            // real ProgressIndicator is active while runFormat's process runs; runWithStdin uses
-            // it via runProcessWithProgressIndicator (below), which destroys the process once
-            // that indicator is canceled - which the platform does on timeout or on a newer
+            // real ProgressIndicator is active while runFormat's process runs; RtlumeStdinProcessRunner.run picks
+            // it up inside RtlumeStdinProcessRunner's nanoTime wait loop (below), which destroys
+            // the process once that indicator is canceled - which the platform does on timeout or on a newer
             // formatDocument() call for the same document superseding this one.
             override fun cancel(): Boolean = true
             override fun isRunUnderProgress(): Boolean = true

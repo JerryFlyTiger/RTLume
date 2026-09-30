@@ -67,12 +67,81 @@ fi
 
 cd "$REPO_ROOT"
 
-# M7g-4: self-test of the linux tarball checker (fake tarballs, no downloads, a few seconds).
-echo "== check-linux-tarball self-test =="
-bash dev/check-linux-tarball.test.sh
-echo "== build-ide self-test =="
-bash dev/build-ide.test.sh
+# Self-tests. dev/gate.test.sh runs a copy of this script, which would run them again:
+# RTLUME_GATE_SELFTEST=1 (set by gate.test.sh) skips them there, so no recursion and
+# no slow re-run of the other two (PLAN.md M9).
+if [ "${RTLUME_GATE_SELFTEST:-0}" != "1" ]; then
+    # M7g-4: self-test of the linux tarball checker (fake tarballs, no downloads, a few seconds).
+    echo "== check-linux-tarball self-test =="
+    bash dev/check-linux-tarball.test.sh
+    echo "== build-ide self-test =="
+    bash dev/build-ide.test.sh
+    echo "== gate self-test =="
+    bash dev/gate.test.sh
+else
+    echo "gate: self-tests skipped (RTLUME_GATE_SELFTEST=1)"
+fi
 
 echo "== JAVA_HOME=$JAVA_HOME =="
 
-./gradlew check verifyPlugin buildPlugin --stacktrace
+# M9: a flaky real-verible test is usually macOS Gatekeeper (syspolicyd) queueing a
+# first exec (PLAN.md M9). Those log lines are kept locally for under a day, so on a
+# Darwin failure save the Gatekeeper lines since the gate started (not a fixed window,
+# which would miss the start of a long run), then exit with gradle's own exit code.
+# This is evidence gathering only: nothing here may change that exit code.
+gate_started="$(date '+%Y-%m-%d %H:%M:%S')"
+gradle_status=0
+./gradlew check verifyPlugin buildPlugin --stacktrace || gradle_status=$?
+if [ "$gradle_status" -ne 0 ] && [ "$(uname -s)" = "Darwin" ]; then
+    gate_failures_dir="$REPO_ROOT/logs/gate-failures"
+    # `if !` so a failing mkdir (e.g. `logs` is a file) skips the saving instead of
+    # ending the gate early under set -e with the wrong exit code.
+    if ! mkdir -p "$gate_failures_dir"; then
+        echo "gate failed: cannot create $gate_failures_dir, skipping the syspolicyd log save" >&2
+    else
+    syspolicyd_log="$gate_failures_dir/$(date +%Y%m%d-%H%M%S)-syspolicyd.log"
+    syspolicyd_err="$syspolicyd_log.err"
+    # Missing timeout/gtimeout only warns; the log is still worth trying to get.
+    timeout_bin="$(command -v timeout || command -v gtimeout || true)"
+    if [ -z "$timeout_bin" ]; then
+        echo "warning: timeout/gtimeout not found (brew install coreutils); running log show without a time limit" >&2
+    fi
+    gate_log_show() {
+        if [ -n "$timeout_bin" ]; then
+            "$timeout_bin" 120 log show --start "$gate_started" --style compact --predicate 'process == "syspolicyd"'
+        else
+            log show --start "$gate_started" --style compact --predicate 'process == "syspolicyd"'
+        fi
+    }
+    # ~94% of the output is noise (measured: 4,736 of 84,100 lines matched over 30 minutes):
+    # keep Gatekeeper lines only. -a: BSD grep prints just "Binary file matches" otherwise.
+    # log show's stderr goes to its own file (not through grep) and its exit status is taken
+    # from PIPESTATUS, so a failed log show is not reported as "no Gatekeeper lines".
+    # errexit is off around the pipeline: neither log show nor grep may end the gate early.
+    set +e
+    gate_log_show 2>"$syspolicyd_err" | grep -aE 'GK |GatekeeperPolicyScanError' >"$syspolicyd_log"
+    log_show_status="${PIPESTATUS[0]}"
+    set -e
+    if [ "$log_show_status" -ne 0 ]; then
+        echo "gate failed: log show failed (exit $log_show_status): $(head -c 300 "$syspolicyd_err" 2>/dev/null | tr '\n' ' ')" >&2
+    fi
+    rm -f "$syspolicyd_err"
+    if [ -s "$syspolicyd_log" ]; then
+        echo "gate failed: syspolicyd log saved to $syspolicyd_log (this log is kept locally for less than a day)" >&2
+    else
+        rm -f "$syspolicyd_log"
+        if [ "$log_show_status" -eq 0 ]; then
+            echo "gate failed: no Gatekeeper lines found in the syspolicyd log, nothing saved" >&2
+        else
+            echo "gate failed: nothing saved" >&2
+        fi
+    fi
+    # Keep the 10 newest (names start with a timestamp, so name order is age order).
+    # `|| true`: no old files at all must not trip set -e.
+    old_logs="$(ls -1 "$gate_failures_dir"/*-syspolicyd.log 2>/dev/null | sort -r | tail -n +11 || true)"
+    while IFS= read -r old_log; do
+        if [ -n "$old_log" ]; then rm -f "$old_log"; fi
+    done <<<"$old_logs"
+    fi
+fi
+exit "$gradle_status"

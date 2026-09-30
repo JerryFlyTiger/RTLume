@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態（2026-09-30：**M7 完成，開工 M9（閘門可靠度與 M7 殘項）**，見「M9」。**M7f、M7g 完成**：Linux x64 tar.gz 本機交叉建置，CI 冒煙 14/14，見「M7g 完成」。2026-09-28：M7e、M7f-0 完成，現在做 M7f（出貨與閘門），拆解見「M7f 拆解」。以下為 2026-09-27 的舊狀態）（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態（2026-09-30：**M9 完成**（真 verible 偶發逾時：測試暖機＋實際時間逾時＋閘門失敗自動存 syspolicyd log），見「M9」。下一步未排。先前：**M7 完成**。**M7f、M7g 完成**：Linux x64 tar.gz 本機交叉建置，CI 冒煙 14/14，見「M7g 完成」。2026-09-28：M7e、M7f-0 完成，現在做 M7f（出貨與閘門），拆解見「M7f 拆解」。以下為 2026-09-27 的舊狀態）（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -3418,11 +3418,11 @@ spike 要用真建置確認的事：
 - ✅ （2026-09-22 確認）`artifactDir` = `<clone>/out/<產品名>/artifacts`。
 - ✅ （2026-09-22 查清）上游 `.dmg` 消失是 `build.sh` 撞 10 分鐘上限、逾時例外被當成取消，見「M7a 第二次真建置」。我們的閘門要檢查 `.dmg` 存在。
 
-### M9 — 閘門可靠度與 M7 殘項（2026-09-30 開工）
+### M9 — 閘門可靠度與 M7 殘項（2026-09-30 開工，同日完成）
 
 M7a–M7g 全部完成後，PLAN 沒排下一步。主對話選這三件（使用者 2026-09-30 說「繼續」）：
 
-1. 🟡 真 verible 測試偶發逾時（記錄在「M7d 外掛端進度」）：lint 5 秒／format 10 秒逾時，回傳空結果，閘門隨機變紅。
+1. ✅（2026-09-30，見下方 M9-1～M9-5）真 verible 測試偶發逾時（記錄在「M7d 外掛端進度」）：lint 5 秒／format 10 秒逾時，回傳空結果，閘門隨機變紅。
    先量基準發生率再談修法（見 memory「flaky symptoms need statistical power」）。
 2. ✅ **過期記錄，不做**（見下方偵察結論）：`RtlumeFakeLspServer` 不回應 `shutdown`，每條假 server 測試 tearDown 卡 10 秒（記錄在 M6「後續待辦」）。
    可能加重第 1 項的負載。
@@ -3459,6 +3459,81 @@ M7a–M7g 全部完成後，PLAN 沒排下一步。主對話選這三件（使�
 | M9-2 | `RtlumeStdinProcessRunner` 改用 `System.nanoTime()` 截止時間，讓逾時是實際時間；修 `RtlumeFormattingService` 註解 | `plugin/src/main/kotlin/dev/rtlume/exec/RtlumeStdinProcessRunner.kt`、`RtlumeFormattingService.kt`（只改註解）、新 `plugin/src/test/kotlin/dev/rtlume/exec/RtlumeStdinProcessRunnerTest.kt` |
 
 之後：主對話跑閘門 → `git add -A` → reviewer 冷讀 → mutation。
+
+**M9 第 1 輪冷讀（2026-09-30）**：M9-1／M9-2 實作後閘門綠（`BUILD SUCCESSFUL in 1m 13s`），`git add -A` 送審。沒有推翻正確性的 bug，9 項低到中低：
+
+| # | 發現 | 處置 |
+|---|---|---|
+| F1 | stdin 在 `startNotified` 同步寫，不受逾時／取消保護；EPIPE 在 IDE 會 `LOG.error` | 修（M9-3a）：pooled thread 寫、吞 `IOException`，1 MB stdin 測試 |
+| F2 | 測試抓不到退回算圈數；exit code、程序已死、`timeoutMs=0` 沒斷言 | 修（M9-3a）：注入時鐘、下限 500、補斷言 |
+| F3 | `RtlumeVeribleLintAnnotator.kt:118-123`、`RtlumeFormattingService.kt:124-125` 過期註解 | 修（M9-3a） |
+| F4 | `gate.sh` 裸 `timeout`、25 MB、無限累積、沒有自測 | 修（M9-3b）：解析 timeout、只留 `GK` 行、`--start` 閘門開跑時間、保留 10 份、新 `dev/gate.test.sh` |
+| F5 | 暖機失敗也記成已暖機 | 修（M9-3b） |
+| F6 | KDoc 誇大（只有 indicator 路徑算圈數） | 修（M9-3a） |
+| F7 | interrupt 時程序沒被殺 | 修（M9-3a）：`try/finally` |
+| F8 | 最後一刻競態：`waitFor(剩餘)` 剛好回 false 又過期 | 不修：平台同樣，機率極低 |
+| F9 | 測試 import 順序 | 不修：專案沒有 ktlint |
+
+- 第 1 輪（M9-1／M9-2）在 index；第 2 批（M9-3a／M9-3b）是 unstaged 的 `git diff`，**還沒冷讀**。
+- **接手點（2026-09-30）**：
+  1. ✅ M9-3a／M9-3b 已交件。
+  2. ✅ 閘門綠（`gate.test: 17 passed`、`BUILD SUCCESSFUL in 1m 22s`）。
+  - M9-3a 回報要點（給下一輪 reviewer）：
+    - F7 的 interrupt 測試做不出來：`ProcessHandler.waitFor(long)`（`platform/util/src/com/intellij/execution/process/ProcessHandler.java:116-123`）吞掉中斷並回 false，迴圈一路跑到逾時。改用「`isCanceled` 丟例外的 indicator」觸發 `finally`。**這條測試沒做 mutation**（拿掉 `finally` 是否變紅），`testExceptionEscapingWaitLoopKillsProcess` 3.3 秒偏慢原因沒查。
+    - 沒有直接斷言 stdin 寫入 thread 在程序被殺後會結束。
+    - 做過且變紅的 mutation：迴圈改回算圈數 → `testFakeClockDrivesDeadline`；stdin 搬回 `startNotified` 同步寫 → `testLargeStdinToNonReadingProcessStillTimesOut`（`join` 擋住，不掛 Gradle）。
+  - M9-3b 回報要點：`gate.test.sh` 17 case，`RTLUME_GATE_SELFTEST=1` 防遞迴（跳過自測段）。四條 mutation 都紅。Linux 分支（非 Darwin 斷言「沒存檔」）沒跑過，push 後看 CI。
+  3. 派 reviewer 冷讀**只看 unstaged 的 `git diff`**（PLAN.md 的改動不用審），說明第 1 輪已看過 index 那批、F1–F9 的處置如上表。
+  4. 主對話跑 reviewer 給的 mutation 清單；有修改就再送尾段冷讀，直到沒有新改動。
+  5. `git add -A` → commit → M9 收尾（更新頂部狀態行）。
+
+**M9 第 2 輪冷讀（2026-09-30）**：審 M9-3a／M9-3b。沒有推翻正確性的 bug，10 項低到中低。第 2 批已 `git add -A`，第 3 批（M9-4a／M9-4b）是 unstaged 的 `git diff`。
+
+| # | 發現 | 處置 |
+|---|---|---|
+| R1 | `testExceptionEscapingWaitLoopKillsProcess` 在 `sh` 寫 pid 前就丟例外，會誤紅 | 修（M9-4a）：等 marker 有內容才丟 |
+| R2 | `RtlumeStdinProcessRunner.kt:84` 註解錯：`ProcessHandler.waitFor` 吞掉中斷回 false，F7 前提不成立 | 修（M9-4a）：只改註解，`finally` 留著保護其他例外 |
+| R3 | `gate.sh` 把 `log show` 失敗／逾時報成「沒有 GK 行」 | 修（M9-4b）：`PIPESTATUS` |
+| R4 | `gate.test.sh` 沒守 `--start` 是閘門開跑時間 | 修（M9-4b） |
+| R5 | `gate.test.sh` 沒守「有 timeout 就用」 | 修（M9-4b）：stub `timeout` |
+| R6 | 暖機失敗不記錄，每個測試重等 120 秒 | 修（M9-4a）：快取失敗並重丟 |
+| R7 | `try` 沒涵蓋 `OSProcessHandler` 建構到 `startNotify()` | 修（M9-4a） |
+| R8 | 最後 `handler.waitFor()` 無上限 | 不修：verible 收 SIGTERM 會死，平台 indicator 路徑同樣 |
+| R9 | 註解寫舊名 `runWithStdin`；「~99% noise」實測約 94% | 修（M9-4a／4b） |
+| R10 | `mkdir -p` 沒保護（違反「不改 exit code」）；grep 沒 `-a` | 修（M9-4b） |
+| 附 | stdin 寫入 thread 結束沒有斷言；`RTLUME_GATE_SELFTEST=1` 靜默跳過 | 修：補斷言（M9-4a）、跳過時印一行（M9-4b） |
+
+- reviewer 的 mutation 清單（M1–M22）在修完後由主對話跑。M4、M11、M22（Darwin）標為無法驗證；M2 要實測才知是否可觀測。
+- 3.3 秒待查：看測試結果 XML 的 `time=`，推測是 fixture 初始化。
+- **M9-4a／M9-4b 交件（2026-09-30）**：閘門綠（`gate.test: 29 passed`、`BUILD SUCCESSFUL in 3m 11s`）。
+  - M9-4a 偏離規格：執行緒斷言改比對 className 等於 `dev.rtlume.exec.RtlumeStdinProcessRunner` 或以 `…RtlumeStdinProcessRunner$` 開頭（前綴會把測試類本身算進去）。
+  - 3.3 秒結論：類別第一個測試吃 fixture 初始化（其他 8 個 <1.1 秒），沒有拆分證據，中信心。
+  - M9-4b 偏離規格：`log show` 失敗但已抓到部分 GK 行時照樣存檔並印 failed。
+- **mutation（主對話跑，2026-09-30）**：`finally` 拿掉 → 紅（程序還活著）；寫入 thread 多卡 3 秒 → 新執行緒斷言紅（`:141`）；
+  K2–K6、G1–G9 全紅。K1（拿掉 `catch (IOException)`）綠：pooled thread 例外被 Future 吞，測試觀測不到，接受。
+  無法驗證：charset（JDK 預設 UTF-8）、grep `-a`（需二進位輸入）、暖機失敗快取（120 秒寫死）、Darwin 判斷（只在 Linux 可觀測）。
+- 下一步：reviewer 冷讀 unstaged 的 `git diff`（第 3 批）。
+- **M9 第 3 輪冷讀（2026-09-30）**：審 M9-4a／M9-4b。沒有會讓閘門或產品出錯的 bug。第 3 批已 `git add -A`，第 4 批（M9-5）是 unstaged。
+
+| # | 發現 | 處置 |
+|---|---|---|
+| T1 | `.err` 只在 log show 失敗分支有斷言 | 修（M9-5）：case 2、7 補 `! ls *.err` |
+| T2 | `grep -a` 無法觀測 | 修（M9-5）：stub 輸出含 NUL 的行 |
+| T3 | R7 註解說過頭：`startNotify()` 在 CAS INITIAL→RUNNING 前失敗時 `destroyProcess()` 只排進 pending | 修（M9-5）：只改註解 |
+| T4 | `marker.length() > 0` 只能偶發觀測 | 修（M9-5）：寫 pid 前 `sleep 1` |
+| T5 | `dev/gate.test.sh` 是 100644 | 修（M9-5）：`chmod +x` |
+| T6 | 中斷時 `.log.err` 殘留且不被輪替 | 不修：`logs/` 已 gitignore，只是磁碟殘留 |
+| T7 | 暖機快取把 `InterruptedException` 也快取 | 不修：平台測試不 interrupt |
+| T8 | redirect 開檔失敗報成 log show 失敗；`tr` 截斷 UTF-8；2c3 只查上界；`run()` 吞中斷 | 不修，只補 3b 的 `nothing saved` 斷言 |
+
+- 無法驗證（接受）：`startNotify()` 移回 `try` 外、暖機失敗快取（helper 沒有自己的測試）。
+- **M9-5 交件（2026-09-30）**：T1–T5、T8 完成，`gate.test: 33 passed`，4 條 mutation 都紅（`.err` rm 移進失敗分支、拿掉 `-a`、刪 `nothing saved`、拿掉 marker 條件）。完整閘門綠（`BUILD SUCCESSFUL in 2m 30s`）。
+- **M9 第 4 輪冷讀（2026-09-30）**：推翻不了，沒有必改項。這輪沒改東西，是最後一輪。
+  - 不修：Linux 上 case 2f 白跑一輪 gate 複本（約 1 秒，無斷言）。
+  - 不修（記錄的覆蓋缺口）：`log show` 非 0 但已抓到部分 GK 行時照樣存檔（`gate.sh:129`），沒有 case 守。低嚴重度，補了要再一輪冷讀，不值得。
+- **M9 收尾（2026-09-30）**：commit。
+  - 還沒驗：`gate.test.sh` 在 Linux 的分支只做過靜態推演，下次 push 後看 CI 的 `gate.test: N passed`。
+  - 偶發逾時的發生率本來就低（基準 0/5），修法只能靠之後閘門觀察；再紅時 `logs/gate-failures/` 會有 syspolicyd 證據。
 
 ### M8 — 淺層 PSI（有證據才做）
 

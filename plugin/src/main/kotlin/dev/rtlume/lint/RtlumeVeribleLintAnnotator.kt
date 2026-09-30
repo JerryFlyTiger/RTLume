@@ -115,12 +115,12 @@ class RtlumeVeribleLintAnnotator : ExternalAnnotator<RtlumeVeribleLintAnnotator.
             return null
         }
 
-        // M3c spec 2: "逾時就殺掉程序、不標記" - CapturingProcessHandler's
-        // destroyOnTimeout=true (see RtlumeStdinProcessRunner) already killed
-        // it; isTimeout tells that apart from a real completed run. Likewise
-        // for isCancelled (item 4): the indicator this ran under
-        // (RtlumeStdinProcessRunner's runProcessWithProgressIndicator) was
-        // canceled, so the result is stale and must not be annotated either.
+        // M3c spec 2: "逾時就殺掉程序、不標記" - RtlumeStdinProcessRunner's own
+        // nanoTime deadline loop already destroyed the process; isTimeout tells
+        // that apart from a real completed run. Likewise for isCancelled
+        // (item 4): the indicator this ran under was canceled (the same loop
+        // destroys the process then), so the result is stale and must not be
+        // annotated either.
         if (output.isTimeout || output.isCancelled) return null
 
         return RtlumeVeribleLintOutputParser.parse(output.stdout, output.stderr)
