@@ -2379,7 +2379,7 @@ check 13 的 mutation 6 條由主對話在 repo 副本上執行，6/6 符合預�
   - 截圖：樹是 `top` → `clk`／`rst_n`／`q`、`u_counter`（`W int = 8`、三個 port）。code lens `top.u_counter (1)`、`Go to Instantiation`、inlay `W 8` 都有。
 - **M7d 出口條件達成**：`.sv` 在 `RTLume.app` 裡有語法高亮與 LSP，走的是隨附的 slang-server。
 - 真跑抓到的新待辦（都不擋 M7d）：
-  - 🟡 點空狀態卡片開 Settings 時，`com.intellij.ide.gdpr.ConsentConfigurable` 建不起來（`UnsupportedOperationException`，「Data Sharing」頁）。產品層問題，要查產品缺了哪個 consent 設定。
+  - ✅（M7f `87f710a` 已修，2026-09-30 M9 核對）點空狀態卡片開 Settings 時，`com.intellij.ide.gdpr.ConsentConfigurable` 建不起來（`UnsupportedOperationException`，「Data Sharing」頁）。產品層問題，要查產品缺了哪個 consent 設定。
   - 🟡 UX：外掛的工具視窗第一次不在側欄，要從左側「⋯」找。可考慮在產品的預設版面把它放上右側欄。
   - 🟡 UX：新專案沒設編譯來源時階層是空的。可考慮只有一個頂層 module 時自動帶入。
 - 兩條 SEVERE 都和外掛無關，不擋 M7d，記為待辦：
@@ -3424,13 +3424,41 @@ M7a–M7g 全部完成後，PLAN 沒排下一步。主對話選這三件（使�
 
 1. 🟡 真 verible 測試偶發逾時（記錄在「M7d 外掛端進度」）：lint 5 秒／format 10 秒逾時，回傳空結果，閘門隨機變紅。
    先量基準發生率再談修法（見 memory「flaky symptoms need statistical power」）。
-2. `RtlumeFakeLspServer` 不回應 `shutdown`，每條假 server 測試 tearDown 卡 10 秒（記錄在 M6「後續待辦」）。
+2. ✅ **過期記錄，不做**（見下方偵察結論）：`RtlumeFakeLspServer` 不回應 `shutdown`，每條假 server 測試 tearDown 卡 10 秒（記錄在 M6「後續待辦」）。
    可能加重第 1 項的負載。
-3. 🟡 產品裡 Settings 的「Data Sharing」頁，`com.intellij.ide.gdpr.ConsentConfigurable` 拋 `UnsupportedOperationException`（記錄在「M7d 真建置」）。
+3. ✅ **已在 M7f 修好，這項是過期記錄**： 產品裡 Settings 的「Data Sharing」頁，`com.intellij.ide.gdpr.ConsentConfigurable` 拋 `UnsupportedOperationException`（記錄在「M7d 真建置」）。
+   surveyor 2026-09-30 核對：`87f710a` 加了 `product/resources/consents-RTLume.json`，`preflight-product.sh` check 18 守著；
+   M7f 第二次真建置的 search_index 已經走過 Data Sharing；Linux tarball 的 `dev.rtlume.ide.jar` 內含該檔。
+   低信心旁註：`Agreements.kt:94` 對空的 usage-stat consent 取 `[0]`，但只在 `isVendorJetBrains()` 為真時走到，RTLume 不會觸發。
 
 不在範圍：工具視窗預設位置、單一頂層 module 自動帶入（UX，另議）；verilator／Surfer 仍等使用者決定 Homebrew。
 
 - 第一步（2026-09-30）：architect 查第 1 項根因與基準發生率；surveyor 查第 3 項在 clone 裡的成因。
+
+**M9 偵察結論（2026-09-30）**
+
+- 第 1 項根因（architect，機制證據，主對話已核對 `CapturingProcessRunner.java:91-99`）：
+  - macOS `syspolicyd` 對還沒有 Gatekeeper 判定的執行檔，先掃描才放行 exec。全機共用一條佇列，一次一個，每個 170–370 ms。
+  - JVM 的 `start()` 立刻回來，排隊時間落在 `waitFor` 裡，**算進我們的 lint 5 秒／format 8 秒逾時**。
+  - 在真的 Gradle 測試 JVM 裡重現：用 24 個並行新檔製造佇列，format 第一次 3.98 秒、lint 3.66 秒，之後 8–14 ms。
+    第一個跑 format／lint 的測試正是當初失敗的那幾條。
+  - 平台 `CapturingProcessRunner` 用「迴圈次數 × 10 ms」算逾時，每圈實測約 13.7 ms。format 的 8 秒實際約 11 秒，
+    一定輸給平台 formatting 的 10 秒實際時間期限（`AsyncDocumentFormattingSupportImpl.kt:239-278`）。解釋了 10.165 秒。
+    `RtlumeFormattingService.kt:21-26` 的註解（8 < 10 所以程序先逾時）不成立。
+  - 基準發生率：本機 0/5 次完整執行。發生率取決於當下全機 GK 佇列深度，不是固定機率。
+  - 中信心：M7d 那兩次紅燈的觸發是「舊 verible 失去判定後重掃＋剛好佇列很深」。舊檔為何失去判定查不到。
+  - GC、verible 本身速度、CPU 負載都已排除。`testEmojiBeforeViolationUsesUtf16Offset` 慢到 30–84 秒仍通過，GK 解釋不了，沒重現，低信心。
+- 第 2 項是過期記錄：`RtlumeFakeLspServer.kt:191` 的 `shutdown()` 有回應，最近一次完整 idea.log 裡 `shutdown request failed` 0 次。
+  10 秒等待只在故意殺 server 的 crash 測試裡，平台寫死。✅ 不做。
+
+**M9 拆解（2026-09-30）**
+
+| 批 | 內容 | 檔案 |
+|---|---|---|
+| M9-1 | 測試暖機：每個 JVM 對解析出的 verible 跑一次 `--version`（120 秒實際時間上限、印耗時），把 GK 等待移出逾時計時；閘門失敗時自動存 syspolicyd log | 新 `plugin/src/test/kotlin/dev/rtlume/exec/RtlumeExecutableWarmup.kt`、兩個 `RtlumeRealVerible*Test.kt`、`dev/gate.sh` |
+| M9-2 | `RtlumeStdinProcessRunner` 改用 `System.nanoTime()` 截止時間，讓逾時是實際時間；修 `RtlumeFormattingService` 註解 | `plugin/src/main/kotlin/dev/rtlume/exec/RtlumeStdinProcessRunner.kt`、`RtlumeFormattingService.kt`（只改註解）、新 `plugin/src/test/kotlin/dev/rtlume/exec/RtlumeStdinProcessRunnerTest.kt` |
+
+之後：主對話跑閘門 → `git add -A` → reviewer 冷讀 → mutation。
 
 ### M8 — 淺層 PSI（有證據才做）
 
