@@ -32,6 +32,52 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
         assertEquals("slang-server", commandLine.exePath)
     }
 
+    fun testNoDarkfieldMeansNoParametersAndSlangDisplayName() {
+        val descriptor = RtlumeLspClientDescriptor(project, "slang-server")
+        assertTrue(descriptor.createCommandLine().parametersList.list.isEmpty())
+        assertEquals("RTLume (slang-server)", descriptor.presentableName)
+    }
+
+    fun testDarkfieldCommandLineWithoutUvm() {
+        val plain = RtlumeLspClientDescriptor(project, "/opt/slang-server").createCommandLine()
+        val descriptor = RtlumeLspClientDescriptor(
+            project,
+            "/opt/slang-server",
+            darkfield = RtlumeDarkfieldPathResolver.Resolution.Found("/opt/darkfield-lsp", null),
+        )
+        val commandLine = descriptor.createCommandLine()
+        assertNotNull(plain.workDirectory)
+        assertEquals("/opt/darkfield-lsp", commandLine.exePath)
+        assertEquals(listOf("--slang-server", "/opt/slang-server"), commandLine.parametersList.list)
+        assertEquals(plain.workDirectory, commandLine.workDirectory)
+    }
+
+    fun testDarkfieldCommandLineWithUvm() {
+        val plain = RtlumeLspClientDescriptor(project, "/opt/slang-server").createCommandLine()
+        val descriptor = RtlumeLspClientDescriptor(
+            project,
+            "/opt/slang-server",
+            darkfield = RtlumeDarkfieldPathResolver.Resolution.Found("/opt/darkfield-lsp", "/opt/uvm/src"),
+        )
+        val commandLine = descriptor.createCommandLine()
+        assertNotNull(plain.workDirectory)
+        assertEquals("/opt/darkfield-lsp", commandLine.exePath)
+        assertEquals(
+            listOf("--slang-server", "/opt/slang-server", "--uvm-src", "/opt/uvm/src"),
+            commandLine.parametersList.list,
+        )
+        assertEquals(plain.workDirectory, commandLine.workDirectory)
+    }
+
+    fun testDarkfieldDisplayName() {
+        val descriptor = RtlumeLspClientDescriptor(
+            project,
+            "/opt/slang-server",
+            darkfield = RtlumeDarkfieldPathResolver.Resolution.Found("/opt/darkfield-lsp", null),
+        )
+        assertEquals("RTLume (darkfield-lsp)", descriptor.presentableName)
+    }
+
     /**
      * M0 checklist item 4: individual LSP features can be turned off via
      * LspCustomization. We disable formatting because verible-verilog-format

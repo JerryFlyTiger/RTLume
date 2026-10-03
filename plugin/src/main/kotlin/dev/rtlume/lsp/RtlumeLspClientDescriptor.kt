@@ -93,12 +93,18 @@ internal fun shouldSuppressCrossFileFalsePositive(
  * in-process fake lsp4j server, so [RtlumeLspIntegrationTest] and friends
  * exercise this exact class's [lspCustomization] and [isSupportedFile] -
  * see [RtlumeLspIntegrationProvider.testDescriptorFactory].
+ *
+ * @param darkfield when non-null, the process launched is darkfield-lsp (which
+ * in turn starts slang-server from [serverPath]) instead of slang-server
+ * directly; it also changes the display name and the unexpected-stop message.
  */
 class RtlumeLspClientDescriptor(
     project: Project,
     private val serverPath: String,
     private val communicationChannel: LspCommunicationChannel = LspCommunicationChannel.StdIO,
-) : ProjectWideLspClientDescriptor(project, "RTLume (slang-server)") {
+    /** Non-null launches slang-server through darkfield-lsp (PLAN.md M12); see [RtlumeDarkfieldPathResolver]. */
+    val darkfield: RtlumeDarkfieldPathResolver.Resolution.Found? = null,
+) : ProjectWideLspClientDescriptor(project, if (darkfield != null) "RTLume (darkfield-lsp)" else "RTLume (slang-server)") {
 
     override fun isSupportedFile(file: VirtualFile): Boolean = isRtlumeFile(file)
 
@@ -114,9 +120,21 @@ class RtlumeLspClientDescriptor(
      * `.sv` file are found fine). Without this, `createCommandLine()`
      * would inherit the IDE process's own cwd, which has nothing to do
      * with the project.
+     *
+     * With [darkfield] set, the launched executable is darkfield-lsp instead,
+     * given slang-server as `--slang-server <serverPath>` (plus `--uvm-src <dir>`
+     * when configured); the working directory is the same.
      */
-    override fun createCommandLine(): GeneralCommandLine =
-        GeneralCommandLine(serverPath).withWorkDirectory(roots.firstOrNull()?.path)
+    override fun createCommandLine(): GeneralCommandLine {
+        val commandLine = if (darkfield != null) {
+            GeneralCommandLine(darkfield.lspPath, "--slang-server", serverPath).apply {
+                if (darkfield.uvmSrcDir != null) addParameters("--uvm-src", darkfield.uvmSrcDir)
+            }
+        } else {
+            GeneralCommandLine(serverPath)
+        }
+        return commandLine.withWorkDirectory(roots.firstOrNull()?.path)
+    }
 
     /**
      * slang-server v0.3.0 speaks UTF-8 *byte* columns in `Position.character` while the platform
@@ -215,7 +233,7 @@ class RtlumeLspClientDescriptor(
 
         override fun serverStopped(shutdownNormally: Boolean) {
             if (!shutdownNormally && hasNotifiedShutdownUnexpectedly.compareAndSet(false, true)) {
-                RtlumeLspNotifications.notifyServerShutdownUnexpectedly(project)
+                RtlumeLspNotifications.notifyServerShutdownUnexpectedly(project, if (darkfield != null) RtlumeLspNotifications.DARKFIELD_SERVER_NAME else "slang-server")
             }
         }
     }

@@ -30,6 +30,8 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
     // notifications) leak into this class's assertions.
     override fun setUp() {
         super.setUp()
+        RtlumeSettings.getInstance().darkfieldLspPath = ""
+        RtlumeSettings.getInstance().darkfieldUvmSrcPath = ""
         LspClientManager.getInstance(project).stopClients(RtlumeLspIntegrationProvider::class.java)
         RtlumeLspNotificationState.getInstance(project).reset()
     }
@@ -37,8 +39,11 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
     override fun tearDown() {
         try {
             RtlumeSettings.getInstance().slangServerPath = ""
+            RtlumeSettings.getInstance().darkfieldLspPath = ""
+            RtlumeSettings.getInstance().darkfieldUvmSrcPath = ""
             LspClientManager.getInstance(project).stopClients(RtlumeLspIntegrationProvider::class.java)
             RtlumeLspNotificationState.getInstance(project).reset()
+            realTempDir.deleteRecursively()
         } finally {
             super.tearDown()
         }
@@ -94,8 +99,8 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
      */
     fun testShutdownUnexpectedlyDoesNotDedupByItself() {
         val notifications = collectNotifications {
-            RtlumeLspNotifications.notifyServerShutdownUnexpectedly(project)
-            RtlumeLspNotifications.notifyServerShutdownUnexpectedly(project)
+            RtlumeLspNotifications.notifyServerShutdownUnexpectedly(project, "slang-server")
+            RtlumeLspNotifications.notifyServerShutdownUnexpectedly(project, "slang-server")
         }
         assertEquals(2, notifications.size)
     }
@@ -104,13 +109,13 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
      * PLAN.md §4 M2: [RtlumeLspClientDescriptor.lspServerListener]'s
      * `serverStopped` can run on a background thread after the project has
      * already closed (`LspClientImpl.kt:257-263`'s `AlreadyDisposedException`
-     * path from a project closing mid-initialize). Both public entry points
+     * path from a project closing mid-initialize). Every public function
      * must guard on [Project.isDisposed] instead of letting `project.service()`
      * throw `AlreadyDisposedException` uncaught on that thread.
      *
      * A dynamic proxy (rather than a real disposed [Project], which needs a
      * full heavy-fixture project lifecycle to construct and tear down) is
-     * enough here: both entry points must return right after checking
+     * enough here: each function must return right after checking
      * [Project.isDisposed] and touch nothing else, so any other method call
      * reaching this proxy is itself a test failure.
      */
@@ -129,7 +134,8 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         } as Project
 
         // Must not throw - that's the whole point of this test.
-        RtlumeLspNotifications.notifyServerShutdownUnexpectedly(disposedProject)
+        RtlumeLspNotifications.notifyServerShutdownUnexpectedly(disposedProject, "slang-server")
+        RtlumeLspNotifications.notifyDarkfieldNotFound(disposedProject, RtlumeDarkfieldPathResolver.Field.DARKFIELD_LSP, "/does/not/exist")
         RtlumeLspNotifications.notifyServerNotFound(disposedProject, "/does/not/exist")
     }
 
@@ -170,6 +176,155 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
 
         assertNull("client must not start when the configured server path is invalid", startedDescriptor)
         assertEquals(1, notifications.size)
+    }
+
+    // Real filesystem (the light fixture's temp dir is in-memory; the resolver uses java.io.File).
+    private val realTempDir: File by lazy { java.nio.file.Files.createTempDirectory("rtlume-darkfield-notif-test").toFile() }
+
+    private fun fakeExecutable(name: String): File =
+        File(realTempDir, name).apply {
+            writeText("#!/bin/sh\nexit 0\n")
+            setExecutable(true)
+        }
+
+    /** Runs the real [RtlumeLspIntegrationProvider.fileOpened]; returns the started descriptor (if any) and notifications. */
+    private fun openFileWithDarkfieldSettings(): Pair<LspClientDescriptor?, List<Notification>> {
+        // A real, found slang-server so the Darkfield branch is reached (it is only consulted after slang resolves).
+        RtlumeSettings.getInstance().slangServerPath = fakeExecutable("fake-slang-server").absolutePath
+        val svFile = myFixture.addFileToProject("top.sv", "module top; endmodule").virtualFile
+        var started: LspClientDescriptor? = null
+        val starter = object : LspIntegrationProvider.LspClientStarter {
+            override fun ensureClientStarted(descriptor: LspClientDescriptor) {
+                started = descriptor
+            }
+        }
+        val notifications = collectNotifications { RtlumeLspIntegrationProvider().fileOpened(project, svFile, starter) }
+        return started to notifications
+    }
+
+    fun testDarkfieldNotFoundNotifiesOnceNamingFieldAndValue() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyDarkfieldNotFound(project, RtlumeDarkfieldPathResolver.Field.DARKFIELD_LSP, "/bad/df")
+            RtlumeLspNotifications.notifyDarkfieldNotFound(project, RtlumeDarkfieldPathResolver.Field.DARKFIELD_LSP, "/bad/df")
+        }
+        assertEquals("expected dedup to one notification", 1, notifications.size)
+        val content = notifications.single().content
+        assertTrue(content.contains("darkfield-lsp path"))
+        assertTrue(content.contains("/bad/df"))
+        assertTrue(notifications.single().actions.any { it.templateText == "Configure…" })
+    }
+
+    fun testDarkfieldNotFoundDoesNotShareDedupWithServerNotFound() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyServerNotFound(project, "/bad/slang")
+            RtlumeLspNotifications.notifyDarkfieldNotFound(project, RtlumeDarkfieldPathResolver.Field.UVM_SRC, "/bad/uvm")
+        }
+        assertEquals(2, notifications.size)
+    }
+
+    fun testFileOpenedDoesNotStartClientWhenDarkfieldPathIsInvalid() {
+        val bad = File(realTempDir, "no-darkfield").absolutePath
+        RtlumeSettings.getInstance().darkfieldLspPath = bad
+        val (started, notifications) = openFileWithDarkfieldSettings()
+        assertNull("client must not start (nor fall back to slang-server)", started)
+        assertEquals(1, notifications.size)
+        assertTrue(notifications.single().content.contains("darkfield-lsp path"))
+        assertTrue(notifications.single().content.contains(bad))
+    }
+
+    fun testFileOpenedDoesNotStartClientWhenDarkfieldUvmDirIsInvalid() {
+        val bad = File(realTempDir, "no-uvm").absolutePath
+        RtlumeSettings.getInstance().darkfieldLspPath = fakeExecutable("fake-darkfield-lsp").absolutePath
+        RtlumeSettings.getInstance().darkfieldUvmSrcPath = bad
+        val (started, notifications) = openFileWithDarkfieldSettings()
+        assertNull(started)
+        assertEquals(1, notifications.size)
+        assertTrue(notifications.single().content.contains("UVM source directory"))
+        assertTrue(notifications.single().content.contains(bad))
+    }
+
+    fun testFileOpenedStartsClientWithDarkfieldWhenConfigured() {
+        val exe = fakeExecutable("fake-darkfield-lsp")
+        RtlumeSettings.getInstance().darkfieldLspPath = exe.absolutePath
+        val (started, notifications) = openFileWithDarkfieldSettings()
+        assertTrue(notifications.isEmpty())
+        val descriptor = started as RtlumeLspClientDescriptor
+        assertEquals(RtlumeDarkfieldPathResolver.Resolution.Found(exe.canonicalPath, null), descriptor.darkfield)
+        // The slang-server handed to darkfield-lsp is the one slang resolution found.
+        assertEquals(
+            listOf("--slang-server", File(RtlumeSettings.getInstance().slangServerPath).absolutePath),
+            descriptor.createCommandLine().parametersList.list,
+        )
+    }
+
+    fun testFileOpenedPassesUvmSrcDirToDarkfield() {
+        val exe = fakeExecutable("fake-darkfield-lsp")
+        val uvmDir = File(realTempDir, "uvm-src").apply { mkdirs() }
+        RtlumeSettings.getInstance().darkfieldLspPath = exe.absolutePath
+        RtlumeSettings.getInstance().darkfieldUvmSrcPath = uvmDir.absolutePath
+        val (started, notifications) = openFileWithDarkfieldSettings()
+        assertTrue(notifications.isEmpty())
+        val descriptor = started as RtlumeLspClientDescriptor
+        // The provider must hand the resolved UVM dir through, not just the lsp path.
+        assertEquals(
+            listOf(
+                "--slang-server",
+                File(RtlumeSettings.getInstance().slangServerPath).absolutePath,
+                "--uvm-src",
+                uvmDir.canonicalPath,
+            ),
+            descriptor.createCommandLine().parametersList.list,
+        )
+    }
+
+    fun testBadSlangPathWinsOverBadDarkfieldPath() {
+        val badSlang = File(realTempDir, "no-slang").absolutePath
+        val badDarkfield = File(realTempDir, "no-darkfield").absolutePath
+        RtlumeSettings.getInstance().slangServerPath = badSlang
+        RtlumeSettings.getInstance().darkfieldLspPath = badDarkfield
+        val svFile = myFixture.addFileToProject("top.sv", "module top; endmodule").virtualFile
+        var started: LspClientDescriptor? = null
+        val starter = object : LspIntegrationProvider.LspClientStarter {
+            override fun ensureClientStarted(descriptor: LspClientDescriptor) {
+                started = descriptor
+            }
+        }
+        val notifications = collectNotifications { RtlumeLspIntegrationProvider().fileOpened(project, svFile, starter) }
+        assertNull(started)
+        assertEquals(1, notifications.size)
+        assertTrue(notifications.single().content.contains(badSlang))
+        // (the temp dir's own name contains "darkfield", so match the bad value and the field wording instead)
+        assertFalse(notifications.single().content.contains("no-darkfield"))
+        assertFalse(notifications.single().content.contains("darkfield-lsp"))
+    }
+
+    fun testFileOpenedStartsPlainClientWhenDarkfieldBlank() {
+        RtlumeSettings.getInstance().darkfieldUvmSrcPath = "/ignored/without/darkfield"
+        val (started, notifications) = openFileWithDarkfieldSettings()
+        assertTrue(notifications.isEmpty())
+        assertNull((started as RtlumeLspClientDescriptor).darkfield)
+    }
+
+    fun testUnexpectedShutdownNotificationNamesDarkfieldLsp() {
+        val descriptor = RtlumeLspClientDescriptor(
+            project,
+            "/opt/slang-server",
+            darkfield = RtlumeDarkfieldPathResolver.Resolution.Found("/opt/darkfield-lsp", null),
+        )
+        val notifications = collectNotifications { descriptor.lspServerListener.serverStopped(false) }
+        assertEquals(1, notifications.size)
+        val content = notifications.single().content
+        assertTrue(content.startsWith("darkfield-lsp stopped unexpectedly"))
+        assertTrue("darkfield variant hints at the slang-server path", content.contains("check the slang-server path too"))
+    }
+
+    fun testUnexpectedShutdownNotificationNamesSlangServerWithoutDarkfieldHint() {
+        val descriptor = RtlumeLspClientDescriptor(project, "/opt/slang-server")
+        val notifications = collectNotifications { descriptor.lspServerListener.serverStopped(false) }
+        assertEquals(1, notifications.size)
+        val content = notifications.single().content
+        assertTrue(content.startsWith("slang-server stopped unexpectedly"))
+        assertFalse(content.contains("darkfield-lsp"))
     }
 
     /** PLAN.md §4 M5c 第 1 輪冷讀 item 2: names the unreadable config file, doesn't guess a command. */

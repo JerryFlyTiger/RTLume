@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態（2026-09-30：**M10 進行中**（slang-server 位置編碼、階層面板狀態），見「M10」。M9 完成（真 verible 偶發逾時）。先前：**M7 完成**。**M7f、M7g 完成**：Linux x64 tar.gz 本機交叉建置，CI 冒煙 14/14，見「M7g 完成」。2026-09-28：M7e、M7f-0 完成，現在做 M7f（出貨與閘門），拆解見「M7f 拆解」。以下為 2026-09-27 的舊狀態）（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證：2026-10-01 兩者已裝好，M11 做。**M12 Darkfield 支援已規劃（2026-10-01），M10 commit 之後開工**，見「M12」。
+> 狀態（2026-10-04：**M10 完成並 commit**（`1608d85`，已 push，CI run `37145136957` 綠，`RtlumeRealServerPositionEncodingTest` 在 Linux 7/7 含中文目錄）。**M12 Darkfield 支援開工**，見「M12」。M11（verilator lint）未規劃。）（2026-09-30：M10 進行中（slang-server 位置編碼、階層面板狀態），見「M10」。M9 完成（真 verible 偶發逾時）。先前：**M7 完成**。**M7f、M7g 完成**：Linux x64 tar.gz 本機交叉建置，CI 冒煙 14/14，見「M7g 完成」。2026-09-28：M7e、M7f-0 完成，現在做 M7f（出貨與閘門），拆解見「M7f 拆解」。以下為 2026-09-27 的舊狀態）（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證：2026-10-01 兩者已裝好，M11 做。**M12 Darkfield 支援已規劃（2026-10-01），M10 commit 之後開工**，見「M12」。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -3832,6 +3832,45 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     Darkfield 是 private repo，CI 拿不到，所以 CI 永遠只跑假 server。
   - 回歸：經代理時階層面板（`slang.getScopes`）、definition、hover、診斷照常。
 
+**偵察結論與決定（2026-10-04，兩個 surveyor，Darkfield HEAD `7e575db`）**
+- Darkfield 位置編碼：沒有時程、沒選 A／B／C，等上游出版（Darkfield `backlog.md:838-841`）。代理不宣告 `positionEncoding`，`src/` 零命中。過渡期沒有終點，所以 **M12-2 走「轉碼器跳過 Darkfield 項目」**。
+- 代理只合併或自己產生兩種回應，其餘（hover、definition、references…）原樣轉送：
+  - 診斷：slang 在前、Darkfield 接後，`source == "darkfield"`（`LspDiagnostics.cpp:74`），可穩定辨識。
+  - 補全：`replace`（整份 Darkfield）、`merge`（Darkfield 在前、slang 在後）、兩個佔位項目（「Darkfield：索引建立中…」`Analyzer.cpp:351`、「slang-server 重新啟動中…」`Router.cpp:100-147`）。**沒有專屬標記**，已向 Darkfield 要（M12-0 Q1）。
+- `darkfield-lsp` 參數：`--slang-server PATH`、`--analyzer`、`--no-analyzer`、`--uvm-src DIR`、`--…-backoff-ms`、`--`（`main.cpp:134-178`）。參數錯或 slang-server 起不來 → exit 2（RTLume 看到的是「意外結束」）。slang 在 initialize 後死掉代理自己重啟。
+- **uvm-core 不會自動找**：沒有 install 規則、沒有預設路徑。沒傳 `--uvm-src`、workspace 根目錄沒 `.darkfield.json` 就沒有 UVM。→ M12-1 加第二個欄位「UVM 原始碼目錄」（選填，空白就不傳）。有 `.darkfield.json` 時 Darkfield 忽略 `--uvm-src`。
+- 執行檔：`~/My_Projects/Darkfield/build/src/darkfield-lsp`（analyzer 同目錄）。macOS 從 PATH 啟動會找不到同目錄 analyzer（讀碼推斷）；RTLume 一律傳絕對路徑。
+- 代理不讀、不改 `general.positionEncodings` 與 `textDocumentSync`；initialize 回應只在 `completionProvider.triggerCharacters` 加 `"`。RTLume 的 full didChange 代理能處理（`DocumentStore.cpp:16-27`）。
+- RTLume 端（surveyor B）：切換點是 `RtlumeLspIntegrationProvider.fileOpened`（`:34-39`）＋ descriptor 建構子，不只 `createCommandLine`。通知文字寫死 slang-server（`RtlumeLspNotifications.kt:45-74`）。假 server 測試走 socket，碰不到 `createCommandLine`。設定只有 application 層（`RtlumeSettings`）。Apply 已無條件重啟 client。
+- `dev/check-real-server-tests.sh` 整個 class 全 skip 會 exit 1，CI 沒有 Darkfield → M12-3 要加「可選清單」，不能直接登記。
+
+**M12-1 規格決定（主對話，2026-10-04）**
+- 欄位：`darkfieldLspPath`、`darkfieldUvmSrcPath`（application 層）。路徑空白＝不用 Darkfield（D13，不查 PATH）。
+- `fileOpened`：先解 slang-server（失敗照舊）；再解 Darkfield：停用 → 照舊；路徑錯（不可執行、UVM 目錄不存在）→ 獨立通知（自己的 dedup key、指名哪個欄位），不啟動；正常 → `darkfield-lsp --slang-server <slang> [--uvm-src <dir>]`。
+- descriptor 新增預設 null 的參數；顯示名稱 `RTLume (darkfield-lsp)`；「意外結束」通知帶實際 server 名稱。其他寫死 slang-server 的文字（無 client、Restart 動作）不改。
+- 轉碼器不動（M12-2）。
+
+**M12-1 進度（2026-10-04）**
+- M12-1a 交件：新 `RtlumeDarkfieldPathResolver`、`fileOpened` 分支、獨立通知 `darkfield-not-found`、descriptor `darkfield` 參數、兩個設定欄位。20 條新測試，implementer 13 條 mutation 全紅。已冷讀、已 `git add -A`。
+- 第 1 輪冷讀處置（沒有 🔴）：
+  - 修（M12-1b，unstaged）：F1 lsp 路徑是目錄；F2 斷言 `--slang-server` 的值；F3 slang 與 Darkfield 都壞只通知 slang；F4 純 slang 意外結束名稱；F5 trim 三處；F6 `workDirectory` 先斷言非 null；N1 改 `canonicalPath`（symlink 安裝時 Darkfield 才找得到同目錄 analyzer），IOException 退回 `absolutePath`；N6 KDoc；N8 Darkfield 版意外結束通知加「也檢查 slang-server 路徑」。
+  - 不修：F7 設定頁綁定無測試（既有欄位同樣缺口）；N2 相對路徑以 IDE cwd 解析（設定頁已說不查 PATH）；N3／N4 slang 路徑不絕對化、不 trim（既有行為）；N5 兩欄位共用 dedup key（只在不經 Apply 改磁碟時有差）；N7 測試衛生。
+  - 主對話待跑 mutation（reviewer 清單）：M1–M7 修完應紅；M8 確認 `workDirectory` 不空轉；M10–M13 應紅。
+- M12-1b 交件（unstaged）：F1–F6 測試、N1 `canonicalPath`（含 symlink 測試）、N6 KDoc、N8 Darkfield 版意外結束加「check the slang-server path too」、新常數 `RtlumeLspNotifications.DARKFIELD_SERVER_NAME`。implementer 自跑 11 條 mutation 全紅（F1–F6、N1、N8）。`lsp.*`＋`settings.*`＋`exec.*` 全綠。
+- 主對話 mutation（2026-10-04）：M10（拿掉 `notifyDarkfieldNotFound` 的 `isDisposed`）、M11（兩個 `when` 分支文字對調）、M12（不加 `--uvm-src`）、M13（參數順序對調）**4 條全紅**。
+- 第 2 輪冷讀（M12-1b）：沒有 🔴／🟡，4 則 ⚪。
+  - 修：provider→descriptor 沒測試守 `uvmSrcDir`（新測試 `testFileOpenedPassesUvmSrcDirToDarkfield`）；測試 KDoc「Both public entry points」改「Every public function」。
+  - 不修：`canonical()` 的 `IOException` 退回分支不可達、不可測（防禦性保留）；symlink 測試在 Windows 需權限（Windows 延到 M7g 再加守衛）。
+  - 主對話 mutation：#2／#3／#4（N1 三個 `canonical` 呼叫點）、#9（F3）、#16／#17（F6 `workDirectory`）、uvm 膠水 `copy(uvmSrcDir = null)`，**7 條全紅**。
+- 第 3 輪冷讀（只有上面那段測試尾巴）：沒有發現，迴圈收斂。
+- 已知缺口（另開一項，這次不修）：`RtlumeLspNotifications` 有 11 個 public `notify*` 都有 `isDisposed` 守衛，disposed-project 測試只呼叫其中 3 個。拿掉其餘 8 個的守衛（例 `notifyFormatExecutableNotFound`）不會有測試紅。
+- 已知 flaky（2026-10-04 收尾時發現，這次不修）：`RtlumeHierarchyFakeServerTest.kt:68`，setup helper 等「初始 compilation source sync 發出 refresh topic」的 15 秒逾時。
+  - 7 次跑出 2 次：閘門第 1 次（`testGoToDeclarationOpensFileWithSpaceInPath`）、單跑該類第 5 次（`testPendingRestoreStateIsDroppedWhenSwitchingToEmptyState`，load 54）。其餘 4 次單跑和閘門第 2 次全綠。
+  - 機器同時有其他 session 在跑建置，load 22–55。
+  - 判斷和 M12 無關（Darkfield 沒設定時 M12 程式碼不在這條路徑上），但**沒在 HEAD 上用同樣負載對照**，是推論。
+  - 修法候選：拉長這個等待，或改等 `slang.setTopLevel` 回應本身。CI 比本機慢 3–4 倍，CI 紅了就先查這條。
+- 下一步：完整閘門（第 2 次綠）→ commit（M12-1＋PLAN）→ 使用者 `! git push` → 看 CI → M12-2（轉碼器跳過 Darkfield 項目）：診斷用 `source == "darkfield"`；補全看 Darkfield 對 M12-0 Q1（專屬標記）的回覆，沒回覆就先做診斷＋replace 整份跳過。
+
 **與 Darkfield session 溝通**
 - 找對象：`ListAgents` 找 `darkfield-*`。session 名稱每次都會變（09-30 是 `darkfield-80`，10-01 已不在）。有多個時傳給最近開的那個，訊息開頭註明「若你不是目前負責 Darkfield 的 session，請忽略」。
 - 什麼時候傳：
@@ -3849,6 +3888,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 
 **往來紀錄**
 - 2026-10-01：已通知 `darkfield-80` slang-server byte 欄位問題（見 M10 末尾）。Darkfield 記入 backlog，決定等上游出版。
+- 2026-10-04：傳給 `darkfield-fb`。需要回覆：Q1 補全項目加專屬標記（例 `data: {"darkfield": true}`，涵蓋 replace／merge／兩個佔位項目），不加的話 RTLume 只跳過 replace 整份、merge 列已知限制。通知：N1 別改 `source` 字串；N2 macOS `/proc/self/exe` 退回 `argv[0]` 從 PATH 啟動找不到 analyzer（讀碼推斷）；N3 RTLume 送 full didChange、宣告 `general.positionEncodings`。等回覆。
 
 ### M8 — 淺層 PSI（有證據才做）
 

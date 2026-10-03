@@ -6,6 +6,7 @@ import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.platform.lsp.api.LspClientManager
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
@@ -19,7 +20,10 @@ import dev.rtlume.lsp.RtlumeLspNotificationState
  * D10; see [dev.rtlume.lsp.RtlumeServerPathResolver]). iverilog/vvp are
  * never bundled, so empty means "resolve from PATH" for those. The external
  * waveform viewer field is different again: empty means "open with the
- * system's default program" (see its own comment below).
+ * system's default program" (see its own comment below). The two Darkfield
+ * fields (PLAN.md M12) are opt-in: empty means "don't use Darkfield" - they are
+ * never resolved from PATH and never bundled; the UVM source directory is only
+ * passed to darkfield-lsp when set.
  */
 class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoScroll {
 
@@ -68,6 +72,29 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoS
                     "Used to open <code>.vcd</code>/<code>.fst</code> files when slang-server's " +
                         "waveform viewer (Surfer, via WCP) isn't available. Leave empty to open with " +
                         "the system's default program instead.",
+                )
+                .align(AlignX.FILL)
+                .resizableColumn()
+        }
+        row("darkfield-lsp path:") {
+            textFieldWithBrowseButton("Select darkfield-lsp Executable")
+                .bindText(settings::darkfieldLspPath)
+                .comment(
+                    "Leave empty to not use Darkfield (it is never looked up on PATH). When set, the " +
+                        "language server is started through darkfield-lsp, which wraps slang-server.",
+                )
+                .align(AlignX.FILL)
+                .resizableColumn()
+        }
+        row("Darkfield UVM source directory:") {
+            textFieldWithBrowseButton(
+                FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Select UVM Source Directory"),
+            )
+                .bindText(settings::darkfieldUvmSrcPath)
+                .comment(
+                    "The <code>src</code> directory of uvm-core, passed to darkfield-lsp as <code>--uvm-src</code>. " +
+                        "Leave empty to not pass it. Ignored by Darkfield when the project root has a " +
+                        "<code>.darkfield.json</code>; has no effect while the darkfield-lsp path is empty.",
                 )
                 .align(AlignX.FILL)
                 .resizableColumn()

@@ -32,10 +32,28 @@ class RtlumeLspIntegrationProvider : LspIntegrationProvider {
         // Spec 2 (PLAN.md §4 M2): resolve the path *before* starting a client.
         // A missing/non-executable server must never fail silently.
         when (val resolution = RtlumeServerPathResolver.resolve()) {
-            is RtlumeServerPathResolver.Resolution.Found ->
-                clientStarter.ensureClientStarted(RtlumeLspClientDescriptor(project, resolution.path))
+            is RtlumeServerPathResolver.Resolution.Found -> startWithOptionalDarkfield(project, resolution.path, clientStarter)
             is RtlumeServerPathResolver.Resolution.NotFound ->
                 RtlumeLspNotifications.notifyServerNotFound(project, resolution.configuredPath)
+        }
+    }
+
+    /**
+     * Darkfield (PLAN.md M12 D13) is opt-in: a bad Darkfield setting notifies
+     * and starts nothing, it never falls back to plain slang-server.
+     */
+    private fun startWithOptionalDarkfield(
+        project: Project,
+        serverPath: String,
+        clientStarter: LspIntegrationProvider.LspClientStarter,
+    ) {
+        when (val darkfield = RtlumeDarkfieldPathResolver.resolve()) {
+            is RtlumeDarkfieldPathResolver.Resolution.Disabled ->
+                clientStarter.ensureClientStarted(RtlumeLspClientDescriptor(project, serverPath))
+            is RtlumeDarkfieldPathResolver.Resolution.Found ->
+                clientStarter.ensureClientStarted(RtlumeLspClientDescriptor(project, serverPath, darkfield = darkfield))
+            is RtlumeDarkfieldPathResolver.Resolution.NotFound ->
+                RtlumeLspNotifications.notifyDarkfieldNotFound(project, darkfield.field, darkfield.configuredValue)
         }
     }
 

@@ -40,6 +40,22 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
          * [dev.rtlume.run.waveform.RtlumeWaveformOpener]).
          */
         var externalWaveformViewerPath: String = ""
+
+        /**
+         * Empty means "don't use Darkfield" (PLAN.md M12 D13): unlike the paths
+         * above this is never resolved from PATH and never bundled. When set,
+         * the LSP is started through darkfield-lsp, which wraps slang-server
+         * (see [dev.rtlume.lsp.RtlumeDarkfieldPathResolver]).
+         */
+        var darkfieldLspPath: String = ""
+
+        /**
+         * The `src` directory of uvm-core, passed to darkfield-lsp as
+         * `--uvm-src`. Empty means the flag is not passed. Darkfield ignores it
+         * when the project root has a `.darkfield.json`. Has no effect while
+         * [darkfieldLspPath] is empty.
+         */
+        var darkfieldUvmSrcPath: String = ""
     }
 
     private var state = State()
@@ -84,6 +100,18 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         get() = state.externalWaveformViewerPath
         set(value) {
             state.externalWaveformViewerPath = value
+        }
+
+    var darkfieldLspPath: String
+        get() = state.darkfieldLspPath
+        set(value) {
+            state.darkfieldLspPath = value
+        }
+
+    var darkfieldUvmSrcPath: String
+        get() = state.darkfieldUvmSrcPath
+        set(value) {
+            state.darkfieldUvmSrcPath = value
         }
 
     companion object {

@@ -14,27 +14,33 @@ import dev.rtlume.settings.RtlumeSettingsConfigurable
  * "Server can't be started" must never fail silently (PLAN.md §4 M2 spec 2).
  * The notification group itself is registered in plugin.xml.
  *
- * Both public functions here can run on a background thread after the
+ * Every public function here can run on a background thread after the
  * project has already been disposed (e.g. the project closes while a client
  * is still starting up - see [RtlumeLspClientDescriptor.lspServerListener]'s
- * KDoc), so both guard on [Project.isDisposed] first.
+ * KDoc), so each guards on [Project.isDisposed] first.
  *
- * The guard is load-bearing only in [notifyServerNotFound]: `project.service()`
- * (used by [RtlumeLspNotificationState.getInstance]) throws
- * `AlreadyDisposedException` on a disposed container, uncaught
- * (`ComponentManagerImpl.doGetService`). [notifyServerShutdownUnexpectedly]
- * touches no project service, and the platform's own `Notifications.Bus.notify`
- * already no-ops for a disposed project (`Notifications.java:63-77`), so its
- * guard is redundant belt-and-braces - kept so both entry points follow the
- * same rule, and deliberately not covered by a test that cannot observe it
- * (PLAN.md records the surviving mutation).
+ * The guard is load-bearing in every function that dedups through
+ * [RtlumeLspNotificationState.getInstance] ([notifyServerNotFound],
+ * [notifyDarkfieldNotFound], and the other `shouldNotify` callers):
+ * `project.service()` throws `AlreadyDisposedException` on a disposed
+ * container, uncaught (`ComponentManagerImpl.doGetService`).
+ * [notifyServerShutdownUnexpectedly] touches no project service, and the
+ * platform's own `Notifications.Bus.notify` already no-ops for a disposed
+ * project (`Notifications.java:63-77`), so its guard is redundant
+ * belt-and-braces - kept so all entry points follow the same rule, and
+ * deliberately not covered by a test that cannot observe it (PLAN.md records
+ * the surviving mutation).
  */
 object RtlumeLspNotifications {
 
     /** Also used as [dev.rtlume.format.RtlumeFormattingService]'s `getNotificationGroupId()` (PLAN.md §4 M3b spec 3). */
     const val GROUP_ID = "RTLume LSP"
 
+    /** The `serverName` [RtlumeLspClientDescriptor] passes when launched through darkfield-lsp. */
+    const val DARKFIELD_SERVER_NAME = "darkfield-lsp"
+
     private const val REASON_SERVER_NOT_FOUND = "server-not-found"
+    private const val REASON_DARKFIELD_NOT_FOUND = "darkfield-not-found"
     private const val REASON_COMPILATION_SOURCE_MISSING_PREFIX = "compilation-source-missing:"
     private const val REASON_PERSONAL_DEFINES_WRITE_FAILED = "personal-defines-write-failed"
     private const val REASON_FORMAT_EXECUTABLE_NOT_FOUND = "format-executable-not-found"
@@ -57,19 +63,44 @@ object RtlumeLspNotifications {
     }
 
     /**
+     * Darkfield is opt-in (PLAN.md M12 D13), so a bad value is never papered
+     * over by falling back to slang-server: the LSP doesn't start at all.
+     * Own reason key so it neither shares nor swallows [notifyServerNotFound].
+     */
+    fun notifyDarkfieldNotFound(project: Project, field: RtlumeDarkfieldPathResolver.Field, configuredValue: String) {
+        if (project.isDisposed) return
+        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_DARKFIELD_NOT_FOUND)) return
+
+        val content = when (field) {
+            RtlumeDarkfieldPathResolver.Field.DARKFIELD_LSP ->
+                "RTLume's configured darkfield-lsp path (\"$configuredValue\") doesn't exist or isn't executable. " +
+                    "The language server was not started; clear the setting to use slang-server directly."
+            RtlumeDarkfieldPathResolver.Field.UVM_SRC ->
+                "RTLume's configured Darkfield UVM source directory (\"$configuredValue\") doesn't exist or isn't a directory. " +
+                    "The language server was not started; clear the setting to start darkfield-lsp without --uvm-src."
+        }
+        notify(project, content)
+    }
+
+    /**
      * Dedup is the caller's job, not this function's: [RtlumeLspClientDescriptor.lspServerListener]
      * only calls this once per descriptor instance (PLAN.md §4 M2), so a
      * project-wide reason here would either swallow a second, unrelated
      * client's crash or need resetting on every restart - see that class's
      * KDoc.
      */
-    fun notifyServerShutdownUnexpectedly(project: Project) {
+    fun notifyServerShutdownUnexpectedly(project: Project, serverName: String) {
         if (project.isDisposed) return
 
+        val darkfieldHint = if (serverName == DARKFIELD_SERVER_NAME) {
+            " darkfield-lsp also exits immediately when it can't start slang-server, so check the slang-server path too."
+        } else {
+            ""
+        }
         notify(
             project,
-            "slang-server stopped unexpectedly. Verilog/SystemVerilog language features won't be available " +
-                "until it's restarted.",
+            "$serverName stopped unexpectedly. Verilog/SystemVerilog language features won't be available " +
+                "until it's restarted.$darkfieldHint",
         )
     }
 
