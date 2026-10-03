@@ -32,7 +32,11 @@ object RtlumeHierarchyLspCommands {
     fun getScope(client: LspClient, hierPath: String): List<RtlumeHierItem>? = runCatching {
         val result = client.sendRequestSync(TIMEOUT_MILLIS) { languageServer ->
             languageServer.workspaceService.executeCommand(ExecuteCommandParams("slang.getScope", listOf(hierPath)))
-        } ?: return@runCatching null
+        }
+        if (result == null) {
+            thisLogger().debug("RtlumeHierarchyLspCommands.getScope($hierPath): no result (timeout, server not ready, null result, or request error)")
+            return@runCatching null
+        }
         RtlumeHierItem.parseScope(GSON.toJsonTree(result))
     }.getOrElse {
         thisLogger().warn("RtlumeHierarchyLspCommands.getScope($hierPath) failed", it)

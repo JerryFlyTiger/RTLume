@@ -160,13 +160,13 @@ class RtlumeExecutablePathResolverTest : RtlumePlatformTestCase() {
     }
 
     fun testWaveformViewerOptsOutOfBundled() {
-        // "surfer" isn't a real binary on this machine's PATH, so if the
+        // The name is on no PATH (Surfer itself may be installed), so if the
         // bundled fake were ever consulted, isAvailable would return true;
         // it must stay false, proving the bundled tier is never reached.
-        writeExecutable(bundledDir, "surfer")
+        writeExecutable(bundledDir, "rtlume-bundled-only-viewer")
         RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
 
-        assertFalse(RtlumeWaveformViewer.isAvailable("surfer {}", projectRoot = null))
+        assertFalse(RtlumeWaveformViewer.isAvailable("rtlume-bundled-only-viewer {}", projectRoot = null))
     }
 
     fun testProviderReturningNullFallsThroughToPath() {

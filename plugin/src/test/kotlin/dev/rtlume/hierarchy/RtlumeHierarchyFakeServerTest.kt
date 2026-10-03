@@ -2,7 +2,9 @@ package dev.rtlume.hierarchy
 
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonParser
+import com.intellij.openapi.Disposable
 import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.util.Disposer
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.ui.treeStructure.Tree
@@ -14,6 +16,7 @@ import dev.rtlume.project.RtlumeCompilationSource
 import dev.rtlume.project.RtlumeCompilationSourceSync
 import dev.rtlume.project.RtlumeProjectSettings
 import org.eclipse.lsp4j.ExecuteCommandParams
+import org.jetbrains.concurrency.Promise
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -398,5 +401,345 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
         val request = fakeServer.executeCommandRequests.last { it.command == "slang.showHierLocation" }
         val args = TEST_GSON.toJsonTree(request.arguments.single()).asJsonObject
         assertEquals("arr[0]", args.get("hierPath").asString)
+    }
+
+    // --- refresh rebuilds the tree without leaking and without losing state (PLAN.md M10-2) ---
+
+    /** Every getScope answer has the same shape (fake server responds per command name): top -> top.top -> top.top.top ... */
+    private val selfNestingScope = mapOf(
+        "slang.getScope" to JsonParser.parseString(
+            """[{"kind":"Instance","instName":"top","declName":"top","declKind":"Module","hasChildren":true,"children":[]}]""",
+        ),
+    )
+
+    private fun hierPathAt(tree: Tree, path: javax.swing.tree.TreePath?): String? =
+        (TreeUtil.getAbstractTreeNode(path) as? RtlumeHierItemTreeNode)?.hierPath
+
+    private fun pathOfHierPath(tree: Tree, hierPath: String): javax.swing.tree.TreePath? =
+        (0 until tree.rowCount).map { tree.getPathForRow(it) }.firstOrNull { hierPathAt(tree, it) == hierPath }
+
+    private fun newPanel(): RtlumeHierarchyPanel =
+        RtlumeHierarchyPanel(project).also { Disposer.register(testRootDisposable, it) }
+
+    fun testRefreshKeepsSelectionAndExpansionOnRebuiltTree() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+
+        // Open top and top.top, select top.top.
+        waitForNodeNamed(panel, "top")
+        val oldTree = panel.currentTree()!!
+        PlatformTestUtil.expand(oldTree, 0)
+        PlatformTestUtil.waitWithEventsDispatching(
+            "top.top never appeared", { pathOfHierPath(oldTree, "top.top") != null }, 15,
+        )
+        oldTree.selectionPath = pathOfHierPath(oldTree, "top.top")
+        assertEquals("top.top", hierPathAt(oldTree, oldTree.selectionPath))
+
+        panel.refresh()
+
+        val newTree = panel.currentTree()!!
+        assertNotSame("refresh must build a brand-new Tree", oldTree, newTree)
+        PlatformTestUtil.waitWithEventsDispatching(
+            "the selection was not restored on the rebuilt tree (selected: ${hierPathAt(newTree, newTree.selectionPath)})",
+            { hierPathAt(newTree, newTree.selectionPath) == "top.top" },
+            15,
+        )
+        val top = pathOfHierPath(newTree, "top")
+        assertNotNull(top)
+        assertTrue("top was expanded before the refresh and must be expanded again", newTree.isExpanded(top))
+    }
+
+    fun testRepeatedRefreshDoesNotAccumulateComponentsAndDisposesPreviousTree() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val baseline = panel.cardPanelComponentCountForTest()
+
+        repeat(5) { i ->
+            val previousDisposable = panel.currentTreeDisposableForTest()!!
+            assertFalse(Disposer.isDisposed(previousDisposable))
+            val previousTree = panel.currentTree()
+
+            panel.refresh()
+
+            assertNotSame(previousTree, panel.currentTree())
+            assertTrue("refresh #$i did not dispose the previous tree's disposable", Disposer.isDisposed(previousDisposable))
+            assertEquals("refresh #$i grew cardPanel", baseline, panel.cardPanelComponentCountForTest())
+        }
+    }
+
+    fun testSwitchingToEmptyStateDisposesTree() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val baseline = panel.cardPanelComponentCountForTest()
+        val disposable = panel.currentTreeDisposableForTest()!!
+
+        RtlumeProjectSettings.getInstance(project).compilationSource = RtlumeCompilationSource.NONE
+        panel.refresh()
+
+        assertEquals(RtlumeHierarchyPanel.CARD_NONE, panel.currentCardForTest())
+        assertNull(panel.currentTree())
+        assertTrue(Disposer.isDisposed(disposable))
+        assertEquals(baseline - 1, panel.cardPanelComponentCountForTest())
+    }
+
+    fun testRestoreSkipsNodesTheServerNoLongerReports() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val oldTree = panel.currentTree()!!
+        PlatformTestUtil.expand(oldTree, 0)
+        PlatformTestUtil.waitWithEventsDispatching(
+            "top.top never appeared", { pathOfHierPath(oldTree, "top.top") != null }, 15,
+        )
+        oldTree.selectionPath = pathOfHierPath(oldTree, "top.top")
+
+        // The server now reports only "pkg": neither top nor top.top exists any more.
+        fakeServer.executeCommandResponses = mapOf(
+            "slang.getScope" to JsonParser.parseString(
+                """[{"kind":"Package","instName":"pkg","declName":"pkg","declKind":"Package"}]""",
+            ),
+        )
+        panel.refresh()
+
+        waitForNodeNamed(panel, "pkg")
+        // The restore must have run to completion (and been rejected) before a "no selection" assertion means anything.
+        PlatformTestUtil.waitForPromise(panel.restorePromiseForTest()!!, 15_000)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+        val newTree = panel.currentTree()!!
+        assertNull("a vanished node must not leave a selection behind", newTree.selectionPath)
+        assertEquals(RtlumeHierarchyPanel.CARD_TREE, panel.currentCardForTest())
+    }
+
+    private fun expandAndWait(tree: Tree, hierPath: String, child: String) {
+        PlatformTestUtil.expand(tree, tree.getRowForPath(pathOfHierPath(tree, hierPath)))
+        PlatformTestUtil.waitWithEventsDispatching("$child never appeared", { pathOfHierPath(tree, child) != null }, 15)
+    }
+
+    /** F3: expanded nodes that are not ancestors of the selection - only the expansion loop can bring these back. */
+    fun testRefreshRestoresExpansionOfNodesThatAreNotSelectionAncestors() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val oldTree = panel.currentTree()!!
+        PlatformTestUtil.expand(oldTree, 0)
+        PlatformTestUtil.waitWithEventsDispatching("top.top never appeared", { pathOfHierPath(oldTree, "top.top") != null }, 15)
+        expandAndWait(oldTree, "top.top", "top.top.top")
+        oldTree.selectionPath = pathOfHierPath(oldTree, "top")
+
+        panel.refresh()
+        PlatformTestUtil.waitForPromise(panel.restorePromiseForTest()!!, 15_000)
+
+        val newTree = panel.currentTree()!!
+        assertEquals("top", hierPathAt(newTree, newTree.selectionPath))
+        assertTrue("top.top was expanded before the refresh", newTree.isExpanded(pathOfHierPath(newTree, "top.top")))
+        assertTrue("top was expanded before the refresh", newTree.isExpanded(pathOfHierPath(newTree, "top")))
+    }
+
+    /** F2: a second refresh before the first restore finished must not lose the original state. */
+    fun testRefreshBeforeRestoreFinishedKeepsOriginalState() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val oldTree = panel.currentTree()!!
+        PlatformTestUtil.expand(oldTree, 0)
+        PlatformTestUtil.waitWithEventsDispatching("top.top never appeared", { pathOfHierPath(oldTree, "top.top") != null }, 15)
+        // top.top itself expanded: restoring the selection only expands its ancestors, so only the pending expansion can bring this back.
+        expandAndWait(oldTree, "top.top", "top.top.top")
+        oldTree.selectionPath = pathOfHierPath(oldTree, "top.top")
+
+        // Same EDT tick: the first restore cannot have made any progress when the second refresh collects state.
+        panel.refresh()
+        panel.refresh()
+        PlatformTestUtil.waitForPromise(panel.restorePromiseForTest()!!, 15_000)
+
+        val newTree = panel.currentTree()!!
+        assertEquals("top.top", hierPathAt(newTree, newTree.selectionPath))
+        assertTrue(newTree.isExpanded(pathOfHierPath(newTree, "top")))
+        assertTrue("top.top was expanded before the first refresh", newTree.isExpanded(pathOfHierPath(newTree, "top.top")))
+    }
+
+    /** F9: a selection the user makes while the restore is still walking down must not be overwritten. */
+    fun testLateRestoreDoesNotOverrideUsersNewSelection() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val oldTree = panel.currentTree()!!
+        PlatformTestUtil.expand(oldTree, 0)
+        PlatformTestUtil.waitWithEventsDispatching("top.top never appeared", { pathOfHierPath(oldTree, "top.top") != null }, 15)
+        oldTree.selectionPath = pathOfHierPath(oldTree, "top.top")
+
+        // Slow every getScope from here on: the restore needs a further round trip (top's children) after "top" shows up.
+        fakeServer.executeCommandDelaysMillis = mapOf("slang.getScope" to 1500L)
+        panel.refresh()
+        val newTree = panel.currentTree()!!
+        PlatformTestUtil.waitWithEventsDispatching("top never appeared on the rebuilt tree", { pathOfHierPath(newTree, "top") != null }, 15)
+        assertTrue("the restore finished before the user could act - delay too short", panel.restorePromiseForTest()!!.state == Promise.State.PENDING)
+        newTree.selectionPath = pathOfHierPath(newTree, "top")
+
+        PlatformTestUtil.waitForPromise(panel.restorePromiseForTest()!!, 30_000)
+        assertEquals("top", hierPathAt(newTree, newTree.selectionPath))
+    }
+
+    /** F4: the models hang off the per-tree disposable, so replacing the tree disposes them (not just the wrapper). */
+    fun testRefreshDisposesPreviousTreeModels() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val asyncModel = panel.currentTree()!!.model as com.intellij.ui.tree.AsyncTreeModel
+        val structureModel = asyncModel.model as Disposable
+        assertFalse(Disposer.isDisposed(asyncModel))
+        assertFalse(Disposer.isDisposed(structureModel))
+
+        panel.refresh()
+
+        assertTrue("AsyncTreeModel of the replaced tree leaked", Disposer.isDisposed(asyncModel))
+        assertTrue("StructureTreeModel of the replaced tree leaked", Disposer.isDisposed(structureModel))
+    }
+
+    /** F6: the no-client branch drops the tree too. */
+    fun testSwitchingToNoClientStateDisposesTree() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val disposable = panel.currentTreeDisposableForTest()!!
+        val baseline = panel.cardPanelComponentCountForTest()
+
+        LspClientManager.getInstance(project).stopClients(RtlumeLspIntegrationProvider::class.java)
+        PlatformTestUtil.waitWithEventsDispatching(
+            "client never stopped",
+            { LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java).isEmpty() },
+            15,
+        )
+        panel.refresh()
+
+        assertEquals(RtlumeHierarchyPanel.CARD_NO_CLIENT, panel.currentCardForTest())
+        assertNull(panel.currentTree())
+        assertTrue(Disposer.isDisposed(disposable))
+        assertEquals(baseline - 1, panel.cardPanelComponentCountForTest())
+    }
+
+    /** F7: disposing the panel disposes the tree's disposable (it is parented to the panel). */
+    fun testDisposingPanelDisposesTree() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val disposable = panel.currentTreeDisposableForTest()!!
+        assertFalse(Disposer.isDisposed(disposable))
+
+        Disposer.dispose(panel)
+
+        assertTrue(Disposer.isDisposed(disposable))
+        // A refresh queued before the dispose must not build a new tree under the disposed panel.
+        panel.refresh()
+        assertSame(disposable, panel.currentTreeDisposableForTest())
+    }
+
+    /** Every getScope answer has two siblings, "a" and "b": a -> a.a, a.b; b -> b.a, b.b ... */
+    private val siblingScope = mapOf(
+        "slang.getScope" to JsonParser.parseString(
+            """[{"kind":"Instance","instName":"a","declName":"m","declKind":"Module","hasChildren":true,"children":[]},
+                {"kind":"Instance","instName":"b","declName":"m","declKind":"Module","hasChildren":true,"children":[]}]""",
+        ),
+    )
+
+    /** R3a: two expanded sibling branches (neither an ancestor of the other, nor of the selection) must both come back. */
+    fun testRefreshRestoresExpansionOfBothSiblingBranches() {
+        fakeServer.executeCommandResponses = siblingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        PlatformTestUtil.waitWithEventsDispatching("a never appeared", { panel.currentTree()?.let { pathOfHierPath(it, "b") } != null }, 15)
+        val oldTree = panel.currentTree()!!
+        expandAndWait(oldTree, "a", "a.a")
+        expandAndWait(oldTree, "b", "b.a")
+        // "b" itself: the selection restore expands only ancestors, so neither sibling is brought back by it.
+        oldTree.selectionPath = pathOfHierPath(oldTree, "b")
+
+        panel.refresh()
+        PlatformTestUtil.waitForPromise(panel.restorePromiseForTest()!!, 15_000)
+
+        val newTree = panel.currentTree()!!
+        assertTrue("a was expanded before the refresh", newTree.isExpanded(pathOfHierPath(newTree, "a")))
+        assertTrue("b was expanded before the refresh", newTree.isExpanded(pathOfHierPath(newTree, "b")))
+    }
+
+    /** R3b: state still waiting to be restored must not leak into a tree built after the empty state. */
+    fun testPendingRestoreStateIsDroppedWhenSwitchingToEmptyState() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val oldTree = panel.currentTree()!!
+        PlatformTestUtil.expand(oldTree, 0)
+        PlatformTestUtil.waitWithEventsDispatching("top.top never appeared", { pathOfHierPath(oldTree, "top.top") != null }, 15)
+        oldTree.selectionPath = pathOfHierPath(oldTree, "top.top")
+
+        fakeServer.executeCommandDelaysMillis = mapOf("slang.getScope" to 1500L)
+        panel.refresh()
+        val slowTree = panel.currentTree()!!
+        PlatformTestUtil.waitWithEventsDispatching("top never appeared on the rebuilt tree", { pathOfHierPath(slowTree, "top") != null }, 15)
+        assertTrue("the restore finished too early - delay too short", panel.restorePromiseForTest()!!.state == Promise.State.PENDING)
+
+        val settings = RtlumeProjectSettings.getInstance(project)
+        val originalSource = settings.compilationSource
+        settings.compilationSource = RtlumeCompilationSource.NONE
+        panel.refresh()
+        assertNull(panel.currentTree())
+        assertNull("the empty state has nothing to wait for", panel.restorePromiseForTest())
+
+        fakeServer.executeCommandDelaysMillis = emptyMap()
+        settings.compilationSource = originalSource
+        panel.refresh()
+        waitForNodeNamed(panel, "top")
+        PlatformTestUtil.waitForPromise(panel.restorePromiseForTest()!!, 15_000)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+
+        val newTree = panel.currentTree()!!
+        assertNull("the new tree must not inherit the old selection", newTree.selectionPath)
+        assertFalse("the new tree must not inherit the old expansion", newTree.isExpanded(pathOfHierPath(newTree, "top")))
+    }
+
+    /** R3c: a selection the user made on the new tree while the restore was pending wins over the pending one at the next refresh. */
+    fun testUsersSelectionWhilePendingWinsAtNextRefresh() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val oldTree = panel.currentTree()!!
+        PlatformTestUtil.expand(oldTree, 0)
+        PlatformTestUtil.waitWithEventsDispatching("top.top never appeared", { pathOfHierPath(oldTree, "top.top") != null }, 15)
+        oldTree.selectionPath = pathOfHierPath(oldTree, "top.top")
+
+        fakeServer.executeCommandDelaysMillis = mapOf("slang.getScope" to 1500L)
+        panel.refresh()
+        val slowTree = panel.currentTree()!!
+        PlatformTestUtil.waitWithEventsDispatching("top never appeared on the rebuilt tree", { pathOfHierPath(slowTree, "top") != null }, 15)
+        assertTrue("the restore finished too early - delay too short", panel.restorePromiseForTest()!!.state == Promise.State.PENDING)
+        slowTree.selectionPath = pathOfHierPath(slowTree, "top")
+
+        panel.refresh()
+        PlatformTestUtil.waitForPromise(panel.restorePromiseForTest()!!, 30_000)
+
+        val newTree = panel.currentTree()!!
+        assertEquals("top", hierPathAt(newTree, newTree.selectionPath))
+    }
+
+    /** R3d: a first build has nothing to restore, and its promise must still settle. */
+    fun testRestorePromiseSettlesOnFirstBuild() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        PlatformTestUtil.waitForPromise(panel.restorePromiseForTest()!!, 15_000)
     }
 }

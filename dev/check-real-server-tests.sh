@@ -15,6 +15,7 @@ CLASSES=(
     dev.rtlume.lsp.RtlumeLspIntegrationTest
     dev.rtlume.lsp.RtlumeRealServerFeatureTest
     dev.rtlume.lsp.RtlumeRealServerInlayHintTest
+    dev.rtlume.lsp.RtlumeRealServerPositionEncodingTest
     dev.rtlume.project.RtlumeRealServerCompilationSourceTest
     dev.rtlume.project.RtlumeRealServerTopFileBugTest
     dev.rtlume.hierarchy.RtlumeRealServerHierarchyContractTest

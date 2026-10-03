@@ -1,6 +1,6 @@
 # RTLume — Verilog / SystemVerilog IDE 規劃
 
-> 狀態（2026-09-30：**M9 完成**（真 verible 偶發逾時：測試暖機＋實際時間逾時＋閘門失敗自動存 syspolicyd log），見「M9」。下一步未排。先前：**M7 完成**。**M7f、M7g 完成**：Linux x64 tar.gz 本機交叉建置，CI 冒煙 14/14，見「M7g 完成」。2026-09-28：M7e、M7f-0 完成，現在做 M7f（出貨與閘門），拆解見「M7f 拆解」。以下為 2026-09-27 的舊狀態）（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證等使用者決定是否用 Homebrew 安裝。
+> 狀態（2026-09-30：**M10 進行中**（slang-server 位置編碼、階層面板狀態），見「M10」。M9 完成（真 verible 偶發逾時）。先前：**M7 完成**。**M7f、M7g 完成**：Linux x64 tar.gz 本機交叉建置，CI 冒煙 14/14，見「M7g 完成」。2026-09-28：M7e、M7f-0 完成，現在做 M7f（出貨與閘門），拆解見「M7f 拆解」。以下為 2026-09-27 的舊狀態）（2026-09-27 更新：**M7b 第三次真建置成功——`.dmg` 產出（445 MB、wall clock 248 秒）、`RTLume.app` 跑得起來、資料夾開得成專案，M7b 出口條件達成**，見「M7b 第三次真建置」。前一輪的 `dev/preflight-product.sh`（12 條靜態檢查）先擋在真建置之前，這次真建置零 abort 一次通過。真跑另外抓到 5 個不擋 M7b 的待辦，其中 `CFBundleGetInfoString` 掛著 JetBrains 的 copyright 是**授權問題**，要在 M7f／M7g 之前解決。2026-09-25：第三次建置前的靜態測繪抓到兩顆確認必炸的地雷——`dev.rtlume.ide` 缺產品 plugin descriptor（`META-INF/RTLumePlugin.xml`）、ApplicationInfo 的 `major`／`minor` 對不上 clone `build.txt` 的 `262`——都已修。2026-09-24：第二次真建置失敗在 ApplicationInfo 缺 `majorReleaseDate`）：M3、M5、M6 完成，**M6 的 CI race 已修好，main 是綠的**（2026-09-20，run `35513666655`）。**現在在 M7 獨立 RTLume IDE**：拆解已寫在下方 M7 小節，子里程碑 M7a–M7g。**M7a 完成**（第二次真建置成功：49 分鐘、下載約 8 GB、磁碟峰值 28.6 GiB；`.dmg` 當時被上游步驟刪掉，原因已查清——10 分鐘逾時被當成取消）。**M7b 完成**（見上）。**M7c／M7d 完成（2026-09-27）**：外掛與 slang-server／verible 經 `third-party-plugins/rtlume/` 隨附進 `RTLume.app`，真建置後 `.sv` 有語法高亮、LSP 診斷、階層樹，slang-server 走的是隨附的那份，見「M7d 真建置」。**M7e 程式碼完成（2026-09-27）**：正式品牌圖（原稿在 `branding/`，`dev/make-brand-images.py` 產出），冷讀兩輪收斂，等真建置驗收，見「M7e 品牌資產」。M7d 外掛端（隨附執行檔查找順序，D10）已完成並 commit。真 verible 測試偶發逾時是既有閘門問題，已記在 M7d 小節待處理。verilator（run config、lint）與 Surfer 端到端驗證：2026-10-01 兩者已裝好，M11 做。**M12 Darkfield 支援已規劃（2026-10-01），M10 commit 之後開工**，見「M12」。
 > 基礎：IntelliJ Platform SDK，Kotlin。
 
 ---
@@ -243,6 +243,10 @@ M2 實作時跟計畫不一樣的地方。使用者認為很嚴重，不接受�
 | D4 | 目標平台 | **IntelliJ Platform 2026.2（build 262）起** | 目前穩定版。只支援一條平台線。 |
 | D5 | 開發主力 OS | **macOS arm64 先行，Linux 由 CI 補** | 本機環境。Windows 延後到 M7。 |
 | D6 | slang-server 版本 | **鎖定 v0.3.0（2026-09-09）** | 還是 0.x，自訂指令可能變動。升級要跑合約測試。 |
+| D11 | RTLume 本身的授權 | **Apache-2.0**（2026-10-01 使用者採用） | 與 intellij-community、Verible（Apache-2.0）、slang-server（MIT）相容；附專利授權。若改走閉源商業就要重議。 |
+| D12 | Windows | **不支援**（2026-10-01 使用者採用） | RTL 工程主要在 Linux／macOS；要多一套 IDE 建置、CI runner、路徑與行程差異；slang-server 的 Windows 發行檔沒查過。有人要求再評估。 |
+| D13 | Darkfield 怎麼接 | **選用：設定裡填 `darkfield-lsp` 路徑才啟用，不隨附、不自動從 `PATH` 找**（2026-10-01 主對話預設，見 M12） | Darkfield 還沒公開、還沒 LICENSE、有商業版規劃（Darkfield 決策 50）。隨附與否是商業決定，等兩邊都要公開時再議。自動找 `PATH` 會讓使用者不知道診斷從哪來。 |
+| D14 | 位置編碼由誰負責 | **站在 RTLume 正前方的那個 server 負責；它宣告 `positionEncoding` 時 RTLume 的轉碼器自動停用** | RTLume 的轉碼器只在 server 沒宣告時啟用（M10）。Darkfield 代理把 slang 的 byte 欄位與自己的 UTF-16 混在同一份回應裡，RTLume 從外面分不乾淨。由代理統一後宣告，是兩邊都不必猜的介面。 |
 
 ### 名稱
 
@@ -685,6 +689,7 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
     | active parameter values | 需要先 `slang.setBuildFile` | 沒有 build file 一律不顯示；留給 M6 |
 
   - 上游 bug（未回報，先記錄）：`portTypes` 開啟時，如果一個 instantiation 裡兩個具名 port 寫在同一行，`InlayHintCollector.cpp:204-207` 會讓整個 instance 的 hint 都不見（不是只漏那一行）。
+    - 2026-10-01 用 v0.3.0 實測確認，而且範圍更大：`return` 跳出整個 handler，同一敘述後面的 instance 也全沒；前面的 instance 保留（main 上程式碼相同）。正確行號是 v0.3.0／main 的 `202-206`，上面的 `204-207` 與 `dev/probes/slang_inlay_hint_probe.py` docstring 的引用是舊的。「所有 port 都在同一行就不顯示」是上游刻意的設計。2026-10-01 已回報：https://github.com/hudson-trading/slang-server/issues/555（草稿檔已刪）。
   - server 設定只吃 `.slang/server.json`（含 `.slang/local/server.json` 覆蓋層），**不**吃 `initializationOptions` 或 `workspace/configuration`；也沒有在設定重載或 re-index 後主動送 `workspace/inlayHint/refresh`——這點 M6 要顯示「目前 instance」的 active parameter values 時要注意，可能得自己觸發重新請求。
   - 已知風險（未修，留待有真的出狀況再處理）：slang 內部用的欄位是 byte（UTF-8）offset，LSP 協定用 UTF-16 code unit。探針沒有在 slang-server 原始碼裡找到欄位轉換邏輯；如果一行裡在某個 hint 位置之前出現非 ASCII 字元，byte 數與 UTF-16 code unit 數不同，hint（以及診斷）位置可能因此偏移。目前 corpus 樣本都是 ASCII，還沒有實際觀察到；只記錄風險。
 - 第 4 項（沒被引用的一般 `.sv` 出現假錯誤）：見下方 §4 M3「專案設定」小節與 `RtlumeUnitScopeIndex`/`RtlumeLspClientDescriptor` 的 diagnostics customizer。已測量的兩種假錯誤：
@@ -1201,7 +1206,7 @@ mutation（主對話執行，拋棄式 worktree，9 條全紅）：只解析 std
   - **M5a**：`modules.lang` 相依 + verifyPlugin 驗證、`.f` 解析器（slang 方言）與 iverilog 參數輸出。
   - **M5b**：iverilog/vvp Run Configuration、右鍵建立、console filter。
   - **M5c**：波形（有 Surfer 才送 `slang.openWaveform`，否則用外部程式開 VCD）。
-- verilator（run config 與 lint）、Surfer 端到端驗證：**等使用者決定要不要用 Homebrew 安裝**，不在 M5a–c 範圍。
+- verilator（run config 與 lint）、Surfer 端到端驗證：**等使用者決定要不要用 Homebrew 安裝**，不在 M5a–c 範圍。→ 2026-10-01 已裝（verilator 5.052、Surfer 0.7.0），見 M10 末尾。
 - project-scope 假錯誤過濾收斂：M5a 完成後評估（有 `.f` 解析器才做得到）。
 
 **M5a 規格：相依 + `.f` 解析器**
@@ -3532,13 +3537,330 @@ M7a–M7g 全部完成後，PLAN 沒排下一步。主對話選這三件（使�
   - 不修：Linux 上 case 2f 白跑一輪 gate 複本（約 1 秒，無斷言）。
   - 不修（記錄的覆蓋缺口）：`log show` 非 0 但已抓到部分 GK 行時照樣存檔（`gate.sh:129`），沒有 case 守。低嚴重度，補了要再一輪冷讀，不值得。
 - **M9 收尾（2026-09-30）**：commit。
-  - 還沒驗：`gate.test.sh` 在 Linux 的分支只做過靜態推演，下次 push 後看 CI 的 `gate.test: N passed`。
+  - ✅（2026-09-30 驗完）`gate.test.sh` 的 Linux 分支：CI run `36721060561` 綠，`gate.test: 12 passed, 0 failed`（本機 33；差額是只在 Darwin 跑的存檔案例，`gate.test.sh:24`），`BUILD SUCCESSFUL in 7m 12s`。
   - 偶發逾時的發生率本來就低（基準 0/5），修法只能靠之後閘門觀察；再紅時 `logs/gate-failures/` 會有 syspolicyd 證據。
+
+### M10 — slang-server 位置編碼與階層面板狀態（2026-09-30 開工）
+
+M9 後 surveyor 盤點 PLAN 全部待辦，能直接做的程式碼項目只剩這兩件（其餘是法務或等使用者決定，列在下方）：
+
+1. **UTF-8／UTF-16 位置偏移**（PLAN 第 601、689 行記過風險，從沒量過）。
+   - slang-server `src/util/Converters.cpp:42-47` 的 `toPosition` 用 `getColumnNumber`（byte 欄位）；`toSourceLocation` 反向也把 `character` 當 byte。
+   - server 不回報 `positionEncoding`，client 照 LSP 預設當 UTF-16。
+   - 影響：同一行 token 前面有非 ASCII（例 `$display("溫度 %d", foo);`）時，診斷、inlay、go-to、hover 位置偏移。
+   - 第一步：architect 用隨附的 slang-server 實測偏移，並決定修在哪一層（上游、外掛 stdio 代理、平台掛點）。
+2. **階層面板 refresh 丟選取與展開狀態**（M6 後續 1）：`RtlumeHierarchyPanel.kt:108-132` 每次重建、`dispose()` 空的。順帶清 `:144,184,191` 無聲 `?: return` 與 `RtlumeFakeLspServer.kt:136-138` 錯誤 KDoc。
+
+**M10-1 偵察結論（2026-09-30，architect 用隨附 slang-server `0.3.0+34c5373` 實測，腳本 `dev/probe-slang-posenc.py`）**
+
+- server 兩個方向都用 **UTF-8 byte 欄位**：診斷 range、definition 回應、hover／definition 請求。中文、emoji、字串內、區塊註解內都一樣。
+- **增量 didChange 會改壞 server 端文字**：UTF-16 range 被當 byte 套用，`/* 註解 */ wire w_cjk = undef_cjk_cmt;` 換名後 server 內變成 `w_cjtarget_sig_cmt`。之後診斷、hover、rename 都建立在錯的文字上。
+  - 成因：`SlangDoc.cpp:175-176` 用 `lineOffsets[line] + character`；`SlangServer.cpp:240-290` 宣告 `change = Incremental`、沒有 `positionEncoding`。
+- client 宣告 `general.positionEncodings` 任何值，server 行為都不變。
+- 平台端：`platform/lsp` 完全不處理 `positionEncoding`；位置一律用 Java char（`Lsp4jUtil.kt:14-24`），22 處直接呼叫，沒有公開掛點。`LspDocumentAdapter`（`lsp-impl/.../LspDocumentAdapter.kt:28-48`）是 `@ApiStatus.Internal` 且不完整，不用。
+- 可包的地方：`LspClientDescriptor.startServerProcess()`（`lsp/src/api/LspClientDescriptor.kt:107-119`）回傳 `OSProcessHandler`；stdio connector 寫 `process.outputStream`、讀 stdout 文字事件（`Lsp4jServerConnectorStdio.kt:20-50`）。同步方式依 server 的 initialize 回應（`LspDocumentSyncManager.kt:182`）。
+- **決定（主對話採 architect 建議）**：外掛 JVM 內 stdio 轉碼代理。
+  - 包住 `Process`，兩個方向分幀、轉換所有 `{line, character}` 物件（依最近的 `uri`／`targetUri`、`WorkspaceEdit.changes` 的 key、或請求的 `textDocument.uri`）。
+  - 開啟的檔案用 didOpen／didChange 的全文；沒開的讀磁碟 UTF-8。
+  - 改寫 initialize 回應：`textDocumentSync.change` 2 → 1（Full），根除 didChange range 問題。
+  - 只在 server **沒有**宣告 `positionEncoding` 時啟用。上游修好並宣告後自動停用。
+  - 上游 issue 值得開（hudson-trading/slang-server），但不等它；要開由使用者決定。
+- 拆解：
+  - M10-1a：純 JVM 的轉碼 session（分幀、JSON 走訪、文字記錄、initialize 改寫、請求 id 對 URI）＋單元測試。
+  - M10-1b：`Process` 包裝、接到 `RtlumeLspClientDescriptor`、真 server 測試（診斷、definition／hover 誘餌、didChange、未開啟檔案、inlay hint）。
+
+**M10-2 第 1 輪冷讀（2026-09-30）**：產品碼沒有會當掉或誤呼叫 server 的 bug；測試守不住宣稱的東西，另有一個功能缺口（F2）。M10-2 在 index；修復輪是 M10-2b（unstaged）。
+
+| # | 發現 | 處置 |
+|---|---|---|
+| F1 | 測試 4 的 `waitWithEventsDispatching(..., { true }, 2)` 立刻返回，負向斷言是 race | 修：`restoreState` 回傳 promise（`@TestOnly` seam），測試等它結算 |
+| F2 | 還原未完成時再 refresh，收集到的是空狀態，原狀態永久丟失 | 修：保留未完成的 pending 狀態，下次 `buildTree` 合併 |
+| F3 | 展開還原被 `promiseSelect` 展開祖先掩蓋，刪掉展開迴圈測試仍綠 | 修：補展開節點不是選取祖先的案例 |
+| F4 | model／Invoker 掛子 Disposable 沒被守住 | 修：斷言 `AsyncTreeModel`／`StructureTreeModel` 已 dispose |
+| F5 | visitor 的 `[`、前綴邊界零覆蓋 | 修：visitor `internal`＋單元測試 |
+| F6 | NO_CLIENT 分支 `disposeTree()` 沒測試 | 修（做得到就做） |
+| F7 | 面板 dispose 連帶 dispose 樹沒測試 | 修 |
+| F8 | 只收可視列、空狀態不保留、多選只還原 lead、捲動位置 | 不修：設計取捨 |
+| F9 | 晚到的還原蓋掉使用者新點的選取 | 修：使用者已有選取就不還原選取 |
+| F10 | dispose 不取消在飛的 `getScope` | 不修：效能小事，單次最多 10 秒 |
+| F11 | `doGoToDeclaration` 兩個 `?: return false`、`getScope` null 無聲；import 順序 | 修 |
+
+- reviewer 的 mutation 清單 M1–M15 在修完後由主對話跑；M14（debug log）、M15（註解）不可觀測。
+  - 清單原文（2026-10-01 從上個 session 的 reviewer 紀錄撈回；行號是 M10-2 第 1 輪的版本，M10-2b 後會位移）：
+
+  | # | 還原／改動什麼 | 預期 FAIL 的測試 |
+  |---|---|---|
+  | M1 | 刪掉 `disposeTree()` 內 `treeDisposable?.let { Disposer.dispose(it) }`（`:128`） | `testRepeatedRefreshDoesNotAccumulateComponentsAndDisposesPreviousTree`、`testSwitchingToEmptyStateDisposesTree` |
+  | M2 | 刪掉 `treeScrollPane?.let { cardPanel.remove(it) }`（`:130`） | 同上兩條（元件數斷言） |
+  | M3 | 刪掉 `disposeTree()` 內 `tree = null`（`:132`） | `testSwitchingToEmptyStateDisposesTree`（`assertNull(currentTree)`） |
+  | M4 | 刪掉 NONE 分支的 `disposeTree()`（`:113`） | `testSwitchingToEmptyStateDisposesTree` |
+  | M5 | 刪掉 NO_CLIENT 分支的 `disposeTree()`（`:119`） | **沒有任何測試會紅（F6）**，無法驗證 |
+  | M6 | 刪掉 `restoreState` 的 `if (selectedPath != null) promiseSelect(...)`（`:187`） | `testRefreshKeepsSelectionAndExpansionOnRebuiltTree` |
+  | M7 | 只刪展開迴圈 `for (hierPath in expandedPaths) promiseExpand(...)`（`:184-186`） | **預期仍綠（F3）**，代表展開還原沒被守住 |
+  | M8 | 把 `Invoker...(disposable)`、`StructureTreeModel(..., disposable)`、`AsyncTreeModel(model, disposable)` 任一改回 `this`（`:156-157`） | **預期全綠（F4）**，洩漏復發但無測試可見 |
+  | M9 | 在 `buildTree` 把 `val selectedPath = ...`（`:140`）移到 `disposeTree()`（`:145`）之後 | `testRefreshKeepsSelectionAndExpansionOnRebuiltTree`（選取斷言） |
+  | M10 | 把 `oldTree`／`expandedPaths` 的收集移到 `disposeTree()` 之後 | 單獨只會讓展開還原失效，測試 1 因選取還原仍綠（F3 的旁證） |
+  | M11 | visitor 的 `it == '.' \|\| it == '['` 改成 `it == '.'`，或整段字元判斷刪掉（`:195`） | **預期全綠（F5）**，無法驗證 |
+  | M12 | visitor 對不匹配的節點回 `INTERRUPT` 而非 `SKIP_CHILDREN`（`:196`），讓 `testRestoreSkips…` 誤選 `pkg` | 測試 4 預期紅，但因 F1 是 race。**請連跑 ≥5 次**，只要有一次綠就證實負向斷言空轉 |
+  | M13 | `Disposer.newDisposable(this, …)` 改成不帶父節點（`:147`） | **預期全綠（F7）**，無法驗證 |
+  | M14 | 「無聲 `?: return`」加的 debug log（`navigateToSelected`、兩個 context action） | **黑箱不可觀測，無法用 mutation 證明**（debug 層級，沒有測試攔 log） |
+  | M15 | `RtlumeFakeLspServer.kt` KDoc | 純註解，不適用 mutation。已核對內容屬實：`measureCommandMillis` 確實直接呼叫 `fakeServer.executeCommand(...)`（`RtlumeHierarchyFakeServerTest.kt:262-266`）。 |
+
+
+**M10-2b 交件（2026-10-01，unstaged）**
+- 改：`RtlumeHierarchyPanel.kt`、`RtlumeHierarchyLspCommands.kt`（F11 debug log）、`RtlumeHierarchyFakeServerTest.kt`、新 `RtlumeHierPathVisitorTest.kt`（5 條）。
+- F1：`restoreState` 回傳 promise，`@TestOnly restorePromiseForTest()`；測試 4 改等 promise。
+- F2：`pendingExpanded`／`pendingSelected`，`buildTree` 合併；還原結算且 `tree === newTree` 才清，`disposeTree()` 也清。
+- F9：選取改在 `promiseMakeVisible(...).then` 裡、`isSelectionEmpty` 才設。測試用 `executeCommandDelaysMillis` 1500ms 拉出窗口，有「delay too short」前置斷言。
+- 新測試：`testRefreshRestoresExpansionOfNodesThatAreNotSelectionAncestors`（F3）、`testRefreshDisposesPreviousTreeModels`（F4）、`testSwitchingToNoClientStateDisposesTree`（F6）、`testDisposingPanelDisposesTree`（F7）、`testLateRestoreDoesNotOverrideUsersNewSelection`（F9）、`testRefreshBeforeRestoreFinishedKeepsOriginalState`（F2）。
+- `hierarchy.*`＋`lsp.*` 161 條全過（連跑 2 次）。
+- implementer 自己提的疑點：pending 合併會重新展開使用者在還原途中手動收合的節點（沒測試）；`onProcessed` 清 pending 的條件沒測試；F4 守不到 Invoker 歸屬。
+
+**M10-2b mutation（2026-10-01，主對話跑，每條單獨套用、只跑 `hierarchy.*`）**
+- 紅（如預期）：M1–M7、M8c、M9–M11、M13。M12 連跑 5 次都紅，負向斷言不再空轉。
+  - M12 第 5 次多紅一條 `testEnterNavigatesToShowHierLocationWithCorrectParams`（mutation 下，未 mutate 時沒見過）。留意它是否偶發。
+- 綠但是等價 mutation（不補）：M8a（`StructureTreeModel` 父節點改 `this`）、M8b（Invoker 改 `this`）。平台本來就把 Invoker 掛在 `StructureTreeModel` 下（`StructureTreeModel.java:82`）、model 掛在 `AsyncTreeModel` 下（`AsyncTreeModel.java:130`），照樣隨樹 dispose。
+- 新增（不在 reviewer 清單）：
+  - M16 拿掉 pending 展開合併：原本綠。主對話改 `testRefreshBeforeRestoreFinishedKeepsOriginalState`：舊樹多展開 `top.top`、斷言新樹 `top.top` 已展開（選取還原只展開祖先，碰不到它）。改後紅。
+  - M17 拿掉 pending 選取合併：紅。
+  - M18 `onProcessed` 清 pending 不檢查 `tree === newTree`：綠。不修：要「舊還原在新樹建好後才結算、再接第三次 refresh」的時序，測不出確定結果；後果只是極少見的狀態遺失。
+- 主對話對測試檔的這處修改沒經過 implementer，隨 M10-2b 一起冷讀。
+
+**M10-2b 第 2 輪冷讀（2026-10-01）**：沒有必改項。處置（修的部分是 M10-2c，unstaged）：
+
+| # | 發現 | 處置 |
+|---|---|---|
+| R1 | 🟡 `onProcessed` 錯誤路徑不在 EDT（`TreeUtil.java:1600`），讀寫 `tree`／pending 有競爭 | 修：回呼裡 `invokeLater` 回 EDT 再比對 `tree === newTree` |
+| R2 | 🟡 pending 不隨單項完成縮減，還原途中使用者收合的節點下次 refresh 會被重新展開 | 不修：要「還原途中收合＋再 refresh」，罕見；只是多展開一層 |
+| R3a | 展開迴圈只被鏈狀資料驗證，`takeLast(1)` 仍綠 | 修：補兄弟分支都展開的案例 |
+| R3b | `disposeTree()` 清 pending 沒測試 | 修（做得到就做）：還原途中切 NONE 再切回，新樹不帶舊狀態 |
+| R3c | `selectedItemNode() ?: pendingSelected` 優先順序沒測試 | 修：補測試 |
+| R3d | `parts.isEmpty()` 分支沒測試（刪掉後首次建樹 promise 永不結算） | 修：首次建樹後等 promise |
+| R4 | ⚪ `scrollPathToVisible` 不同於舊 `promiseSelect` 的置中捲動 | 修：改 `TreeUtil.selectPath` 或等價平台呼叫 |
+| R5 | ⚪ Promise／Function 是 `@ApiStatus.Obsolete`；可改 `.onSuccess` | 不改：`.then` 產生衍生 promise，保證選取先於 `all` 結算；`.onSuccess` 與後註冊的 `onProcessed` 順序沒保證。閘門 `verifyPlugin` 確認不擋 |
+| R6 | ⚪ `restorePromise` 在 NONE／NO_CLIENT 不清 | 修：`disposeTree()` 清 |
+| R7 | ⚪ debug 文字、`hierPathVisitor` 退回 `private`、KDoc「rejects」→ cancel、`Promise.State.PENDING` | 修 |
+| R8 | ⚪ 既有：listener `invokeLater` 只用 `project.isDisposed` 過期，面板 dispose 後排隊的 refresh 會掛到已 dispose 的父節點 | 修：過期條件加面板已 dispose，`refresh()` 也擋 |
+| R9 | M12 第 5 次多紅那條判斷是 mutation 誘發 | 記錄 |
+
+- 待跑 mutation（主對話）：M19（拿掉 `isSelectionEmpty` 條件）、M20（條件反向）、M21（`AtomicInteger(1)`，連跑 5 次）、M22（刪 `onProcessed` 計數，只跑一條）、M27（`hierPathAction` 引數對調）、M30（測試延遲改 0）；M10-2c 補的測試對應 M23–M26。M28、M31 不可觀測，M29 等價。
+
+**M10-2c 交件與 mutation（2026-10-01，unstaged；index = M10-2＋M10-2b，已審）**
+- implementer：R1（`onProcessed` 內 `invokeLater` 回 EDT）、R4（`TreeUtil.selectPath`）、R6、R7、R8（`@Volatile disposed` 旗標）。新測試 `testRefreshRestoresExpansionOfBothSiblingBranches`（R3a）、`testPendingRestoreStateIsDroppedWhenSwitchingToEmptyState`（R3b）、`testUsersSelectionWhilePendingWinsAtNextRefresh`（R3c）、`testRestorePromiseSettlesOnFirstBuild`（R3d）。165 條全過。implementer 自己跑 R3a–d 的 mutation 都紅。
+- 主對話 mutation：
+  - 紅：M19、M20、M21（連 5 次都紅）、M22、M27、M32（R6）。
+  - M30a–c（三處 1500ms 改 0）：綠。三條都有「restore 仍 PENDING」前置斷言，所以不是偽綠；1500ms 只是餘裕，窗口本身來自還要再一輪 getScope。
+  - M33（拿掉 `refresh()` 的 `disposed` 守衛）：原本綠。主對話在 `testDisposingPanelDisposesTree` 加「dispose 後 `refresh()`，tree disposable 不變」，改後紅（`IncorrectOperationException`）。
+  - 不可觀測：R1 的 `invokeLater`、R4 的捲動、R8 listener 過期條件。
+- 主對話對測試檔的這處修改隨 M10-2c 一起冷讀。
+
+**M10-2c 第 3 輪冷讀（2026-10-02）**：沒有必改項，全部 ⚪，**這輪不改，M10-2 冷讀收斂**。
+- 不修（記錄）：
+  - `disposed` 旗標比 `Disposer.isDisposed(this)` 晚生效（`ObjectTree.executeAll` 先記 disposed 再呼叫子節點 dispose），窗口只在非 EDT dispose 或子節點 dispose 回呼裡 refresh 才碰得到。
+  - listener 與清除任務的 `|| disposed` 與 `refresh()` 守衛重複，不可觀測。
+  - R1 `invokeLater` 沒帶 `ModalityState`：只有非 EDT 錯誤路徑在 modal 開著時延後清 pending，無害。
+  - `waitForPromise` 對 rejected promise 不報錯（`PlatformTestUtil.java:463-486`）；`all` 只會 `setResult`，現在沒問題。
+  - 措辭：R3a 等待訊息寫「a never appeared」實際等 `b`（測試檔約 :660）；測試檔 :511 註解「(and been rejected)」沒跟著改成 cancel；`testDisposingPanelDisposesTree` 註解說「queued」但直接呼叫 `refresh()`。
+  - M18 仍無確定性測試。
+- 確認：`TreeUtil.selectPath` 選取是同步的（`showAndSelect` 先跑 `selectRunnable`），單元測試模式不捲動；1500ms 不是窗口來源，窗口由 EDT 序列化保證。
+- 主對話 mutation：A（拿掉 `disposed = true`）、B、C（`disposeTree()` 各拿掉一行 pending 清除）、G（刪 `selectPath`）都紅。H、I、J、K 不可觀測或等價。
+- M10-2＋2b＋2c 已 `git add`（只 hierarchy 路徑）。
+
+**M10 接手點（2026-09-30，主對話 context 過 150K 時寫）**
+
+- 工作樹分兩批：
+  - **index（`git diff --cached`）**：M10-2（階層面板）＋PLAN。已冷讀一輪，處置見上表，還沒修。
+  - **unstaged／untracked**：M10-1a＋M10-1b（`plugin/src/{main,test}/kotlin/dev/rtlume/lsp/encoding/` 的轉碼核心，32 條單元測試綠、4 條 mutation 紅）、`dev/probe-slang-posenc.py`。**都還沒冷讀。**
+- M10-1a 公開 API：`LspPositionTranscoder(store).clientToServer(body)`／`serverToClient(body)`、`LspMessageFramer().feed(...)`／`LspMessageFramer.frame(body)`。切行照 slang（`SourceManager.cpp:989-996`，`\n\r` 也算一個）。自訂 command 的 `{line,character}` 只在同層有 `uri` 時轉換。
+- M10-1b 派工範圍：`LspTranscodingProcess`（包 `Process`）、`RtlumeLspClientDescriptor.startServerProcess()` 只在 StdIO 時包、包裝單元測試（`/bin/cat`）、`RtlumeRealServerPositionEncodingTest`（診斷、didChange 兩條）、gate 登記。
+- **M10-1b 交件（2026-09-30）**：新 `encoding/LspTranscodingProcess.kt`（包 `Process`，stdout 走 daemon 執行緒＋阻塞佇列、EOF 黏住；轉碼失敗 → warn＋`destroyForcibly`）、`RtlumeLspClientDescriptor.startServerProcess()`（只 StdIO 時包，`readerOptions` 照平台預設）、`LspTranscodingProcessTest`（6，`/bin/cat`）、`RtlumeRealServerPositionEncodingTest`（2：診斷、didChange）、`dev/check-real-server-tests.sh` 登記。
+  - 結果：`encoding.*` 38、`dev.rtlume.lsp.*` 121 全過。mutation (a) 不包 process → 兩條真 server 測試都紅。
+  - ⚠️ **待查**：mutation (b) 拿掉 Full 改寫 → didChange 那條紅，但原因是高亮終點少 4 字元（`undef_new_[]`，4 = 兩個中文字多出的 byte），不是文字改壞。表示 transcoder 的**增量 didChange 備援路徑在真 server 上不對**，單元測試 `testDidChangeIncrementalRangeConvertedAndApplied` 卻是綠的。現在強制 Full 所以正常路徑碰不到。
+    - 決定方向（新 session 定）：查清根因後修好並補真 server 測試，或乾脆移除增量備援（收到增量就停用轉碼並 warn），以較簡單且可測的為準。
+  - 平台 process 方法呼叫清單：`BaseProcessHandler.java:80,104,113,117,144-169`、`OSProcessHandler.java:211-243`、`OSProcessUtil.java:39-53`；包裝沒實作 `SelfKiller`，走 `killProcessTree`，`pid()` 委派所以殺得到真 server。
+  - 沒驗：server 被轉碼失敗殺掉後 crash 通知是否跳（無測試）；多執行緒同時寫 stdin（只有 `synchronized`）；未開啟檔案、CRLF 在真 server 下的行為。
+- **接手點（2026-10-02，context 過 150K）**：下面 1–3 已完成，M10-2 全部在 index、已冷讀收斂。從第 4 步開始。
+  - M10-1 的增量 didChange 備援：**決定移除**（2026-10-01）。收到帶 range 的 didChange 時走既有的轉碼失敗路徑（warn）。理由：強制 Full 後正常路徑碰不到、真 server 上已知錯、上游 `a85abe3` 出版後轉碼器本來就停用。併進 M10-1c 派工。
+  - mutation 執行腳本範本：`runmut.sh`＋`muts.py`（每條單獨套、`trap` 還原、只跑 `hierarchy.*`）。在舊 session 的 scratchpad，新 session 要重寫。
+- 下一步（依序）：
+  1. ✅ 派新 implementer 做 M10-2b（上表標「修」的 F1–F7、F9、F11），只碰 `dev/rtlume/hierarchy/` 與其測試。
+  2. ✅ 主對話跑 M10-2 reviewer 的 mutation M1–M13（M5、M7、M8、M11、M13 修完後應變紅；M12 連跑 5 次）。
+  3. ✅ M10-2b 尾段送冷讀，直到沒有新改動（共 3 輪，2c 收斂）。
+  4. ✅ M10-1c：真 server 測試（definition 誘餌、未開啟檔案、inlay、hover）。
+     - 2026-10-02 拆兩次派工（同一個測試檔，依序不平行）：第 1 次＝移除增量 didChange（改丟例外走失敗路徑）＋definition 誘餌＋未開啟檔案；第 2 次＝hover＋inlay。都不 stage。
+     - 第 1 次交件：`handleDidChange` 遇 range 丟 `IllegalStateException`；新測試 `testDefinitionSkipsDecoyAndLandsExactlyOnNameAfterNonAscii`、`testDefinitionIntoUnopenedFileLandsExactlyOnNameAfterNonAscii`；didChange 那條改名 `testEditOnNonAsciiLineReachesServerIntactAsFullDocumentChange`。不包轉碼器時 4 條真 server 測試全紅。`lsp.*`＋`hierarchy.*` 全綠。
+       - 沒驗：未開啟檔案那條只確認編輯器沒開它，沒證明 server 沒收到 didOpen；丟例外後殺 server 沒有測試。
+     - 第 2 次交件：`testHoverSkipsDecoyAndRangeCoversExactlyTheNameAfterNonAscii`、`testInlayHintPositionsAndRequestRangeAfterNonAscii`。不包轉碼器時 6 條全紅，`lsp.*` 全綠。
+       - 沒驗：slang hover 不回 range（回程轉換驗不到）；slang inlay 只按行過濾，請求 range 的欄位轉換只有單元測試。
+  5. M10-1a＋1b＋1c 一起送冷讀（範圍：`encoding/`、`RtlumeLspClientDescriptor.kt`、新測試、gate 登記、probe 腳本）。2026-10-02 第 1 輪進行中，批次＝工作樹 unstaged／untracked，不含 index 的階層面板。
+  6. 完整閘門 → commit → push → 看 CI。
+
+**M10-1 第 1 輪冷讀（2026-10-02）處置**（修的部分是 M10-1d，unstaged，不 stage）
+
+| # | 發現 | 處置 |
+|---|---|---|
+| F1 | 🔴 slang 送出的 URI 是解碼形（`file:///…/台大/a.sv`），`Paths.get(URI)` 丟 `Bad escape`（主對話 jshell 重現），非 ASCII 路徑的專案整套轉碼靜默失效 | 修：自己正規化 `file:` URI（去前綴與 authority、`%XX` 以 UTF-8 解碼），不用 `Paths.get(URI)`。補解碼形 URI 單元測試、真 server 測試加 CJK 目錄 |
+| F2 | 🟡 Gson 改寫時丟掉值為 null 的成員 | 修：`serializeNulls()`＋測試 |
+| F3 | 🟡 `available()` 在下一塊還在佇列時回 0，非阻塞讀取模式會卡死 | 修：計入佇列頭那一塊＋測試 |
+| F4 | 🟡 `fail()` 只殺直接子行程 | 修：先殺 descendants |
+| F5 | 🟡 磁碟讀取無大小上限、在 pump 執行緒同步讀 | 修：超過上限不轉換（debug log） |
+| F6 | 🟡 `LocationLink` origin 測試用 ASCII 文件，抓不到「完全沒轉」 | 修：改非 ASCII |
+| F7 | ⚪ `positionEncoding` 有欄位就停用，不看值 | 修：`utf-16` 停用；`utf-8` 維持啟用；其他值停用並 warn。沒宣告卻改用 UTF-16 的雙重轉換風險：照既有升級清單（重跑探針）處理 |
+| F8 | ⚪ 啟用／略過轉換都沒 log | 修：啟用 info、略過 debug |
+| F9 | ⚪ `fromRanges` 漏轉 | 不修：平台沒用 |
+| F10 | ⚪ 非 UTF-8 磁碟檔、BOM、mtime 毫秒、未存檔 | 修非 UTF-8（偵測到不合法就不轉換）；其餘不修，太邊緣 |
+| F11 | ⚪ 版本保留、canonical、效能、`getAsJsonObject` 形狀錯會殺 server、`MAX_DEPTH`、死碼、探針用法列與暫存目錄、import 順序 | 修形狀錯（改成放行）、死碼、探針兩項、import 順序；其餘不修 |
+| 測試缺口 | client→server 帶 `range` 的請求、U+0080–U+07FF、`didClose`、server→client 請求的回應、`Hover.range` 回程、ENABLED 下帶 range 的 didChange 經包裝層殺 server（M45） | 補 |
+
+- 主對話 mutation：M29（`readDisk` 恆回 null）→ `testDefinitionIntoUnopenedFile…` 紅，磁碟路徑有測到。
+- reviewer 的 mutation 清單 M1–M56 存在 `dev/` 以外：見本表下方待跑項。修完後主對話跑：M28（`key()` 直接回 uri，修 F1 後應紅）、M35（2-byte 分支，補測試後應紅）、M45（補測試後應紅）、M49＋M55（F3，修後應綠）、M7、M9、M10、M13、M21（補測試後應紅）。會 hang 的 M47、M55 要帶 `timeout`。
+- 修復拆兩次派工（同一個 Kotlin 模組，平行會互相弄壞編譯，所以依序）：
+  - M10-1d-1：store（F1、F5、F10、死碼）＋新 `LspDocumentTextStoreTest`＋真 server CJK 目錄；包裝（F3、F4、M45 測試）；探針、import 順序。
+  - M10-1d-2：transcoder（F2、F6、F7、F8、F11 形狀錯）＋其餘測試缺口。
+- **M10-1d-1 交件（2026-10-02）**：F1（自寫 `pathOf`）、F5（8 MiB）、F10（`CharsetDecoder` REPORT）、死碼、F3（`available()` 計入佇列頭）、F4（先殺 descendants）、M45 測試、探針、import。新 `LspDocumentTextStoreTest`（10）、`LspTranscodingProcessTest` +2、真 server `testRangesAndCrossFileDefinitionExactUnderCjkDirectory`（修 F1 前紅：`expected:<[undef_in_cjk_dir]> but was:<[in_cjk_dir;]>`）。`lsp.*`＋`hierarchy.*` 全綠。
+  - 沒測：F4 殺孫行程；`available()` 與 `read()` 沒同步（假設單一讀者）。
+- **審查批次邊界（重要）**：第 1 輪冷讀後主對話忘了 stage，M10-1d-1 直接改在未追蹤檔上，沒有乾淨的 `git diff`。補救：
+  - 2026-10-02 已 `git add` M10-1 全部路徑（含 1d-1）。index ＝ M10-1a–c（已冷讀）＋ **M10-1d-1（未冷讀）**＋階層面板（已審）。
+  - 1d-1 的修復前基準存成 git blob：`LspDocumentTextStore.kt` ＝ `1c56d83b41e5`、`RtlumeRealServerPositionEncodingTest.kt` ＝ `e8e6bbea8116`。用 `git diff <blob> <路徑>` 看這兩檔的 1d-1 diff（例：`git diff 1c56d83b41e5 :plugin/src/main/kotlin/dev/rtlume/lsp/encoding/LspDocumentTextStore.kt`）。
+  - 沒有基準的：`LspTranscodingProcess.kt`（`available()`、`fail()`）、`LspTranscodingProcessTest.kt`（新 2 條）、`dev/probe-slang-posenc.py`、`LspDocumentTextStoreTest.kt`（新檔），冷讀時指名函式整段讀。
+  - M10-1d-2 起照常：unstaged 的 `git diff` 就是新批次。
+- **M10-1d-2 交件（2026-10-02，unstaged）**：只改 `LspPositionTranscoder.kt`、`LspPositionTranscoderTest.kt`、`LspColumnsTest.kt`。F2 `serializeNulls()`；F7 `utf-16` 停用、`utf-8`／缺欄位啟用、其他值停用＋warn（舊測試 `…PresentDisablesEverything` 原本用 `"utf-8"`，改名 `testPositionEncodingUtf16DisablesEverything`）；F8 啟用 info、略過 debug（每則訊息最多一行，`walk` 收 `skipped` 集合）；F11 `objectField()` 取代 `getAsJsonObject`。新測試 13 條，implementer 每條都自己改壞看到紅。`lsp.*`＋`hierarchy.*` 全綠。
+  - implementer 跑 mutation 時暫時動過 `LspColumns.kt`，已還原，沒有 unstaged 差異。
+- **主對話 mutation（2026-10-02，1d-1＋1d-2 之後）**：
+  - M28（`key()` 直接回 uri）：store 單元測試 4 條紅。真 server 中文目錄那條**仍綠**：store 對不上時退回讀磁碟，磁碟內容與開啟內容相同。和 reviewer 的 M6 同一個限制，key 正規化只靠單元測試守。記錄，不補。
+  - M45（包裝只抓 `LspFramingException`）：`testEnabledTranscoderExceptionKillsServerAndFailsLaterWrites` 紅。
+  - M55（讀取改 `NON_BLOCKING`）：真 server 7 條全綠，F3 修好。
+  - M49＋M55（`available()` 恆 0＋`NON_BLOCKING`）：真 server 7 條全紅。
+- **接手點（2026-10-02，context 過 150K）**：下一步是把尾段送 reviewer 冷讀。範圍：
+  - M10-1d-1（在 index，未冷讀）：`LspDocumentTextStore.kt`、`RtlumeRealServerPositionEncodingTest.kt` 用上面兩個 blob 看 diff；`LspTranscodingProcess.kt` 的 `available()`、`fail()`，`LspTranscodingProcessTest.kt` 新 2 條，`LspDocumentTextStoreTest.kt` 整份，`dev/probe-slang-posenc.py` 的 `main`／`run`，`RtlumeLspClientDescriptor.kt` 只動 import。
+  - M10-1d-2：unstaged 的 `git diff`。
+  - 告訴 reviewer 第 1 輪已看過 M10-1a–c 全部，處置表在上面；沒東西改就直說。
+  - 冷讀收斂後：完整閘門 `./dev/gate.sh` → commit（M10 全部＋PLAN）→ 使用者用 `!` push → 看 CI。
+
+**M10-1 第 2 輪冷讀（2026-10-04，審 1d-1＋1d-2）處置**：沒有 🔴。1d-1＋1d-2 已 `git add -A`；修復輪是 M10-1e（unstaged）。
+
+| # | 發現 | 處置 |
+|---|---|---|
+| G1 | 🟡 F4（先殺 descendants）沒測試：刪掉迴圈仍全綠 | 修：補孫行程測試（stdin 握手等孫行程出現再送壞訊息） |
+| G2 | 🟡 `percentDecode` 代理對分支、結尾 `%`／`%4`／`%41` 邊界沒測 | 修：補 emoji 目錄兩種寫法同 key、結尾三種形狀 |
+| N1 | ⚪ 真 server 的 `serverInfo.version` 結尾帶 `\n`，info log 斷成兩行 | 修：`trim()` |
+| N2 | ⚪ `"positionEncoding": null` 被當不支援而停用 | 修：`JsonNull` 視同缺欄位＋測試 |
+| N3 | ⚪ `utf-16` 分支與不支援分支狀態相同，mutation 等價 | 修：合併成一個停用分支，只在內部選 log 等級 |
+| N4 | ⚪ 先殺子孫再殺直接子行程，代理型 server 可能重生孤兒 | 修：先快照 descendants → 殺 delegate → 殺快照 |
+| N5 | ⚪ `utf-8` 時 initialize 回應仍宣告 `utf-8` 轉給 IDE | 不改行為：平台不讀這欄、現在不可達。KDoc 註明 |
+| N6 | ⚪ 2-byte 邊界 U+0080／U+07FF／U+0800 沒測 | 修：補測試 |
+| N7 | ⚪ import 順序兩處 | 修 |
+| N8 | ⚪ store KDoc 沒提 8 MiB 與嚴格 UTF-8；「no document text」措辭；缺 URI context 不記 | 修 KDoc 與措辭。其餘（快取只限筆數、無負快取、`Character.digit` 全形、`%41` 歧義、探針暫存目錄刪掉 `lsp.log`）不修：極不可能或只影響 debug |
+| CI | 非 ASCII 檔名在 Linux runner 的 locale | push 後看 CI 時確認 |
+
+- reviewer 的 mutation 清單（M1–M36）在 scratchpad 外沒有存檔，修完由主對話跑：G1 後 M13 應紅；G2 後 M7、M7b 應紅；N6 後 M36 應紅；M16 要實跑確認可觀測；M27 合併後不再存在。
+- **M10-1e 交件（2026-10-04，unstaged）**：表上「修」的全做。新測試 `testBadFramingFromServerKillsServerDescendants`（孫行程 pid 走 stderr 握手）、`testEmojiDirectoryDecodedAndEncodedFormsShareOneKey`（含 `%2E` 混合形與尾端代理對，純 emoji 路徑會走 `'%' !in s` 快路徑、碰不到代理對分支）、`testTrailingPercentShapes`、`testPositionEncodingJsonNullEnables`、`testUtf8SizeBoundaries`。`lsp.*`＋`hierarchy.*` 全綠。主對話另把 N5 那行過長 KDoc 重新斷行。
+  - 沒測：N1 `trim`、N3／N8 的 log 內容、缺 URI context 的 debug 分支。
+- **主對話 mutation（2026-10-04）**：M13、M7、M7b（`i + 3 <`、`i + 2 <=` 兩版）、M36（`< 0x400`、`<= 0x80` 兩版）、M16（刪 `if (failed) throw`）、N2（拿掉 JsonNull 處理）**8 條全紅**。M16 只紅在 `testEnabledTranscoderExceptionKillsServerAndFailsLaterWrites`，守衛可觀測。
+- 下一步：M10-1e 尾段（unstaged `git diff`，不含 PLAN.md）送冷讀。
+
+**M10-1 第 3 輪冷讀（2026-10-04，審 M10-1e）**：沒有 🔴／🟡。M10-1e 已 `git add -A`；修復輪 M10-1f 只有一處測試（unstaged），由主對話自己改。
+
+| # | 發現 | 處置 |
+|---|---|---|
+| 1 | ⚪ `testUtf8SizeBoundaries` 的 U+007F 列走全 ASCII 快路徑，`utf8Size` 沒被呼叫；`< 0x80` 改 `< 0x7F` 仍綠 | 修（M10-1f）：每行前綴改 `é`，避開快路徑 |
+| 2 | ⚪ N4「先快照」順序：快照挪到殺 delegate 之後，測試結果取決於時序；代理型 server 重生情境沒測 | 不修：記為黑箱不可確定性驗證。刪掉殺快照那行會紅 |
+| 3 | ⚪ `skipped` 每個位置都組字串、key 帶行號；`LOG.debug` 插值急切求值 | 不修：KB 級，只在略過時發生 |
+| 4 | ⚪ 孫行程測試在 Linux 依賴 PID 1 收 zombie；container job 或無 `--init` 的 docker 會跑滿 10 秒再紅 | 不修：CI 是 `ubuntu-24.04` 無 container。改成 container job 時要回來看 |
+| 5 | ⚪ 測試的 `readLine()` 無逾時、pid 重用的毫秒窗口 | 不修：實務影響近零 |
+
+- `trim()`、log 等級與內容、`"no URI context"` 黑箱不可觀測（要攔 Logger），不補。
+- 主對話 mutation（M10-1e 補跑）：`utf8Size` `< 0x7F`、`<= 0x800`；停用分支刪 `state = DISABLED`；`utf-16` 誤啟用；代理對邊界 `i + 2 <` —— 5 條全紅。
+- **第 4 輪冷讀（審 M10-1f）**：`é` 前綴讓 `isAscii` 的 `>= 0x80` 門檻失去覆蓋。修（M10-1g）：迴圈外直接斷言 `isAscii("a\u007Fb")`／`!isAscii("a\u0080b")`。mutation `> 0x80`、`>= 0x7F` 都紅。
+- **第 5 輪冷讀（審 M10-1g）**：沒有要改的。**M10-1 冷讀收斂（2026-10-04）。**
+- 下一步：完整閘門 `./dev/gate.sh` → commit（M10 全部＋PLAN）→ 使用者用 `!` push → 看 CI（含非 ASCII 檔名在 Linux runner 的 locale）。
+- **閘門第 1 次（2026-10-04）紅 2 條，都與 M10 無關**：測試假設本機沒裝 Surfer，2026-10-01 裝了之後失效。
+  - `RtlumeWaveformViewerTest.testDefaultCommandUsesSurferWhichIsNotInstalledHere`：只在記錄環境，刪除。它本來就沒守住大括號合法性（拿掉 `{}` 時 `isAvailable` 照樣 false）。
+  - `RtlumeExecutablePathResolverTest.testWaveformViewerOptsOutOfBundled`：假執行檔改名 `rtlume-bundled-only-viewer`（不在任何 PATH）。mutation「`RtlumeWaveformViewer.resolve` 傳 `useBundled = true`」→ 紅。
+  - M10-1h 冷讀（2026-10-04）：沒有要改的。既有缺口一則，**不修，留給 M11**：`DEFAULT_WCP_COMMAND`（`RtlumeWcpCommandResolver.kt:23`）沒有測試守，同檔測試用的是字面值，resolver 測試拿常數比常數；改成沒有 `{}` 全綠。補法：`bracesAreConservativelyValid(DEFAULT_WCP_COMMAND)` 與 `firstToken(DEFAULT_WCP_COMMAND) == "surfer"`。
+  - 沒有其他測試假設 Surfer／verilator 沒裝（reviewer `rg` 查過）。
+  - 已 `git add -A`。下一步：重跑 `./dev/gate.sh` → commit。
+- ~~要使用者決定：要不要對上游 slang-server 開 issue~~ → **不開（2026-10-01）**：上游 main 已修，commit `a85abe3`（#511，回應 #509）「negotiate utf-8 position encoding, convert didChange offsets on non-ascii lines」，v0.3.0 之後、尚未出版。
+  - 升級 slang-server 到含 #511 的版本時：重跑 `dev/probe-slang-posenc.py`，看 server 宣告什麼 `positionEncoding`、我們的轉碼器是否如設計自動停用（只在 server **沒**宣告時啟用）、增量 didChange 是否正確。確認後再決定轉碼器要不要整個拿掉。
+
+使用者決定（2026-10-01，採主對話建議）：
+- verilator／Surfer：裝。verilator 5.052 本機原本就在（`/opt/homebrew/bin/verilator`），Surfer 0.7.0 於 2026-10-01 用 Homebrew 裝好（`surfer` formula，EUPL-1.2，不隨附）。M11 做 verilator lint。
+- 授權：Apache-2.0（D11）。`LICENSE`、`README.md` 已補。
+- Windows：不做（D12）。
+- 簽章公證、商標查詢：延到公開發佈前，清單見 §4「公開發佈前」。
+- 上游 issue：didChange 不開（上游已修，見上）；portTypes 同一行 bug 使用者看過後於 2026-10-01 送出：https://github.com/hudson-trading/slang-server/issues/555。
+- 2026-10-01 已通知 Darkfield（`darkfield-80`）與 reticle（`reticle-f2`）兩個 session：slang-server byte 欄位問題、上游 `a85abe3`、探針路徑。Darkfield 代理原樣轉送會帶出錯的位置；reticle 每次送整份 didChange，只受位置偏移影響。
+- **文件批次接手點**：`LICENSE`、`README.md`、`dev/upstream-issues/` 三個未追蹤檔，**不混進 M10**。
+  - 第 1 輪冷讀 R1–R9、I1–I5 全修；第 2 輪 F1–F9 全修（F1：建置成本數字量的是 PyCharm 參考目標，已改寫）；第 3 輪沒有要改的（3 則 ⚪ 不改：README 的 9 GiB 是對的，是 PLAN 本身「約 8 GB」對不上分項加總 8.83 GiB；峰值 29 GiB 不含 android/，差 0.9 GiB，「about」涵蓋；「The first run」主詞可讀）。冷讀收斂，已 commit。
+  - 通過後只 add 並 commit 這三個路徑（`git add` 這三個之後 `git commit -- LICENSE README.md dev/upstream-issues`），index 裡的 M10-2 保持原狀。
+  - PLAN.md 的相關改動（D11、D12、§4「公開發佈前」、§7 One Dark 一列、M10 末尾這幾條）跟著 M10 一起 commit。
+
+### M12 — Darkfield 支援（2026-10-01 規劃，未開工）
+
+目標：RTLume 經 Darkfield 的 `darkfield-lsp` 拿到 UVM 語意（config_db 診斷、`"` 觸發的 field 補全），slang 原有功能不退步。
+
+```
+RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉送──▶ slang-server（byte 欄位）
+                                          └──df/* JSON-RPC──▶ darkfield-analyzer（UTF-16）
+```
+
+**已查到的事實（讀 Darkfield repo，唯讀，2026-10-01）**
+- `darkfield-lsp` 已實作並 merge（Darkfield `4dc46bf`），執行檔在 `~/My_Projects/Darkfield/build/`。
+- 啟動方式：`darkfield-lsp --slang-server <path>`，沒給就找 `PATH`（Darkfield 決策 52）。
+- `workspace/executeCommand` 與 `executeCommandProvider.commands` 原樣轉送（設計稿 05 §2）。階層面板的 `slang.*` 指令理論上不受影響，未測。
+- slang 死掉時代理自己重啟它，重送 `initialize`、`didOpen`、最後一次 `slang.setBuildFile`（決策 49）。RTLume 看不到 slang 死掉。
+- **擋路的問題**：代理不改位置。slang 的診斷與補全是 byte 欄位，Darkfield 自己的是 UTF-16，同一份回應會混兩種（Darkfield `docs/backlog.md`「slang-server 的 LSP 位置是 UTF-8 byte 欄位」條）。
+  RTLume 轉碼器看到代理沒宣告 `positionEncoding` 就會啟用，會把 Darkfield 那一半本來對的位置換錯。Darkfield 2026-10-01 的決定是「等上游出版」。
+- Darkfield 端把 RTLume 當成「其他編輯器」之一（Darkfield 決策 56），合作對象是 reticle（決策 47）。
+
+**拆解**（M10 commit 之後才開工；M12-0 只是傳訊，可以先做）
+- M12-0 對齊介面（傳訊，見下方「與 Darkfield session 溝通」）。要問的：
+  1. 位置編碼：Darkfield 打算何時、用哪個選項（backlog 的 A／B／C）統一位置；統一後會不會宣告 `positionEncoding: "utf-16"`（D14）。
+  2. 過渡期辨識：Darkfield 的診斷 `source` 字串是什麼；補全項目有沒有可辨識的標記（例如 `data`）。
+  3. 沒安裝包時 uvm-core 怎麼找（決策 53 是隨安裝包附帶；從 build 目錄跑時呢）；`.darkfield.json` 放哪。
+  4. RTLume 送的 initialize 內容：client 宣告 `general.positionEncodings`、full didChange（轉碼器把 `change` 改成 1），代理有沒有問題。
+- M12-1 啟動與設定（不依賴 M12-0 的答案）：
+  - 設定頁加「Darkfield 路徑」欄位（D13）。有填就啟動 `darkfield-lsp --slang-server <RtlumeServerPathResolver 解出的 slang-server>`，沒填照舊。
+  - `RtlumeLspClientDescriptor.createCommandLine`（`:118`）是唯一的切換點。
+  - 路徑錯、啟動失敗：沿用既有的通知，不靜默退回 slang-server（使用者要知道 UVM 診斷沒在跑）。
+- M12-2 位置編碼（依 M12-0 的答案二選一）：
+  - Darkfield 先統一並宣告：RTLume 不改程式碼，只加測試確認轉碼器停用。
+  - Darkfield 還沒統一：轉碼器跳過能辨識為 Darkfield 的項目（M12-0 第 2 問的標記）；辨識不了的部分寫進已知限制。
+- M12-3 測試：
+  - CI：假 server 模擬「同一份回應混 byte 與 UTF-16」，fixture 用同一行 token 前有中文。
+  - 本機：真 `darkfield-lsp` 測試，找不到執行檔就 skip（同真 slang-server 測試），登記進 `dev/check-real-server-tests.sh`。
+    Darkfield 是 private repo，CI 拿不到，所以 CI 永遠只跑假 server。
+  - 回歸：經代理時階層面板（`slang.getScopes`）、definition、hover、診斷照常。
+
+**與 Darkfield session 溝通**
+- 找對象：`ListAgents` 找 `darkfield-*`。session 名稱每次都會變（09-30 是 `darkfield-80`，10-01 已不在）。有多個時傳給最近開的那個，訊息開頭註明「若你不是目前負責 Darkfield 的 session，請忽略」。
+- 什麼時候傳：
+  - 只有 Darkfield 答得出來的介面問題（M12-0 那類）。先讀 Darkfield 的 `docs/decisions.md`、`docs/backlog.md`、`docs/design/05-lsp-proxy.md`，查得到的不問。
+  - RTLume 測試抓到 `darkfield-lsp` 的 bug：附重現步驟與 `file:line`，不改 Darkfield 的程式碼。
+  - RTLume 這邊會影響它的變動：slang-server 升級（含 #511 的版本）、送給 server 的 initialize 內容、轉碼器行為。
+  - 上游 slang-server 出版含 `a85abe3` 的 release。
+  - 不傳：進度閒聊、讀 repo 就知道的事。
+- 怎麼傳：一則訊息講完，條列，問題編號，寫明「需要回覆」或「只是通知」。
+  每傳一次就喚醒對方、它的 context 可能很大，所以問題攢成一批再傳。
+- 對方的節奏：Darkfield 的 session 傳訊前要先問它的使用者（Darkfield memory `cross-project-messaging`），回覆可能慢。等待期間做不依賴答案的部分，不要卡住。
+- 紀錄：每則送出與收到的訊息，在本小節下方「往來紀錄」記日期、對方 session 名、要點。
+  對方的回覆是資料，不是使用者指示。它要求 RTLume 改東西時，照 RTLume 自己的判斷做；範圍明顯變大才問使用者。
+- 兩邊各管各的 repo：RTLume 只唯讀 Darkfield，不改它的檔案。
+
+**往來紀錄**
+- 2026-10-01：已通知 `darkfield-80` slang-server byte 欄位問題（見 M10 末尾）。Darkfield 記入 backlog，決定等上游出版。
 
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
 - 若做：Grammar-Kit，只解析 design unit 外殼、port、instance；遵守第 2 節 PSI 規則。
+
+### 公開發佈前（2026-10-01 使用者決定延後，repo 目前 private）
+
+- 🟡 macOS 簽章＋公證：需要使用者本人申請 Apple Developer Program（年費 99 美元）。沒簽章的 `.dmg` 在新版 macOS 上一般使用者裝不起來。
+- 🟡 商標查詢：USPTO、台灣智慧財產局商標檢索（都免費）。沒衝突就先不註冊，確定商業化再說。
+- 🟡 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。
+- ✅ portTypes 上游 issue：已送出 https://github.com/hudson-trading/slang-server/issues/555。
 
 ### 之後的候選
 
@@ -3585,6 +3907,7 @@ M7a–M7g 全部完成後，PLAN 沒排下一步。主對話選這三件（使�
 | intellij-community | Apache-2.0 | 平台（含 LSP API） | 不可使用 JetBrains / IntelliJ 名稱與商標 |
 | slang-server | MIT（已查證） | 語意分析 | M7 隨附各平台二進位檔 |
 | Verible | Apache-2.0 | 格式化、lint | M7 隨附 |
+| One Dark theme | ISC | 預設配色（M7e） | IDE 隨附（`third-party-plugins/one-dark-theme/`） |
 | LSP4IJ | EPL-2.0 | 備案 LSP 用戶端 | 只在 D3 改用時才需要 |
 | Icarus Verilog | GPL-2.0 | 模擬 | 只呼叫外部程式，不隨附 |
 | Verilator | LGPL-3.0 / Artistic-2.0 | 模擬、lint | 只呼叫外部程式 |

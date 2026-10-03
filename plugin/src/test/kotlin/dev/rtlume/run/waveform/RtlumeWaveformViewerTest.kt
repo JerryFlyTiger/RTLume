@@ -63,11 +63,6 @@ class RtlumeWaveformViewerTest : TestCase() {
         assertFalse(RtlumeWaveformViewer.isAvailable("", projectRoot = null))
     }
 
-    fun testDefaultCommandUsesSurferWhichIsNotInstalledHere() {
-        // Documents the M5c 開工前偵察 fact this machine tests against: Surfer isn't installed.
-        assertFalse(RtlumeWaveformViewer.isAvailable(RtlumeWcpCommandResolver.DEFAULT_WCP_COMMAND, projectRoot = null))
-    }
-
     /**
      * PLAN.md §4 M5c 第 1 輪冷讀 item 7: a first token containing `/` but not
      * absolute (e.g. `tools/surfer`) is what `execvp` would resolve relative

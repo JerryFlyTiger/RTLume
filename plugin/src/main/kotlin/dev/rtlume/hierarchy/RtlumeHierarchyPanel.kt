@@ -9,9 +9,11 @@ import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.actionSystem.DefaultActionGroup
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspServerState
@@ -20,8 +22,10 @@ import com.intellij.ui.PopupHandler
 import com.intellij.ui.ScrollPaneFactory
 import com.intellij.ui.tree.AsyncTreeModel
 import com.intellij.ui.tree.StructureTreeModel
+import com.intellij.ui.tree.TreeVisitor
 import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.EditSourceOnDoubleClickHandler
+import com.intellij.util.Function
 import com.intellij.util.concurrency.Invoker
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.components.BorderLayoutPanel
@@ -32,11 +36,16 @@ import dev.rtlume.project.RtlumeCompilationSource
 import dev.rtlume.project.RtlumeProjectSettings
 import dev.rtlume.project.RtlumeProjectSettingsConfigurable
 import org.jetbrains.annotations.TestOnly
+import org.jetbrains.concurrency.AsyncPromise
+import org.jetbrains.concurrency.Promise
 import java.awt.BorderLayout
 import java.awt.CardLayout
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
+import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.JPanel
+import javax.swing.JScrollPane
+import javax.swing.tree.TreePath
 
 /**
  * PLAN.md §4 M6 spec 1-5: the "RTLume Hierarchy" tool window's content.
@@ -54,6 +63,37 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
     private val cardPanel = JPanel(cardLayout)
     private var tree: Tree? = null
     private var currentCard: String? = null
+
+    /** Parent of the current tree's Invoker/models, and the ScrollPane holding it: both are released when the tree is replaced or dropped. */
+    private var treeDisposable: Disposable? = null
+    private var treeScrollPane: JScrollPane? = null
+
+    /**
+     * State a restore has been asked to bring back but has not finished yet
+     * (children load lazily, so it takes several EDT/background round trips).
+     * A refresh that arrives in that window would otherwise collect an
+     * almost-empty tree and lose the original state for good, so [buildTree]
+     * merges these into whatever it collects from the old tree.
+     */
+    private var pendingExpanded: List<String> = emptyList()
+    private var pendingSelected: String? = null
+    private var restorePromise: Promise<*>? = null
+
+    /** Set by [dispose]: a refresh queued before that must not build a tree under a disposed parent. */
+    @Volatile
+    private var disposed = false
+
+    /** [TestOnly] seam: settles once the latest restore has finished (successfully or not for each node), so a test can assert after it instead of guessing a wait. */
+    @TestOnly
+    fun restorePromiseForTest(): Promise<*>? = restorePromise
+
+    /** [TestOnly] seam: lets a test keep the disposable of a tree that is about to be replaced and check it was disposed. */
+    @TestOnly
+    fun currentTreeDisposableForTest(): Disposable? = treeDisposable
+
+    /** [TestOnly] seam: a rebuild that forgets to remove the old ScrollPane grows this by one per refresh. */
+    @TestOnly
+    fun cardPanelComponentCountForTest(): Int = cardPanel.componentCount
 
     /** [TestOnly] seam: the fake-server UI tests read the built tree without digging through Swing containment. */
     @TestOnly
@@ -81,31 +121,61 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
         connection.subscribe(
             RtlumeHierarchyRefreshListener.TOPIC,
             RtlumeHierarchyRefreshListener {
-                ApplicationManager.getApplication().invokeLater({ refresh() }, { project.isDisposed })
+                ApplicationManager.getApplication().invokeLater({ refresh() }, { project.isDisposed || disposed })
             },
         )
 
         refresh()
     }
 
-    override fun dispose() = Unit
+    override fun dispose() {
+        disposed = true
+    }
 
     fun refresh() {
-        if (project.isDisposed) return
+        if (project.isDisposed || disposed) return
 
         if (RtlumeProjectSettings.getInstance(project).compilationSource == RtlumeCompilationSource.NONE) {
+            disposeTree()
             showCard(CARD_NONE)
             return
         }
         val client = runningClient(project)
         if (client == null) {
+            disposeTree()
             showCard(CARD_NO_CLIENT)
             return
         }
         buildTree(client)
     }
 
+    /** Releases the current tree (if any): its models and Invoker thread, and its ScrollPane in [cardPanel]. */
+    private fun disposeTree() {
+        treeDisposable?.let { Disposer.dispose(it) }
+        treeDisposable = null
+        treeScrollPane?.let { cardPanel.remove(it) }
+        treeScrollPane = null
+        tree = null
+        pendingExpanded = emptyList()
+        pendingSelected = null
+        restorePromise = null
+    }
+
     private fun buildTree(client: LspClient) {
+        // Remember what the user had open before the old tree goes away, by hierPath
+        // (the only node identity that survives a rebuild - the node objects don't).
+        val oldTree = tree
+        val collectedExpanded = oldTree?.let { t ->
+            TreeUtil.collectExpandedPaths(t)
+                .mapNotNull { (TreeUtil.getAbstractTreeNode(it) as? RtlumeHierItemTreeNode)?.hierPath }
+        }.orEmpty()
+        // A selection the user made on the old tree wins over one still waiting to be restored.
+        val selectedPath = selectedItemNode()?.hierPath ?: pendingSelected
+        val expandedPaths = (pendingExpanded + collectedExpanded).distinct().sortedBy { it.length }
+        disposeTree()
+
+        val disposable = Disposer.newDisposable(this, "RtlumeHierarchyPanel.tree")
+        treeDisposable = disposable
         val root = RtlumeHierarchyRootNode(project, client)
         val structure = RtlumeHierarchyTreeStructure(project, root)
         // Item 3 of PLAN.md §4 M6 第 1 輪冷讀: getChildren() only does LSP
@@ -113,8 +183,8 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
         // it doesn't need a read action - the default
         // forBackgroundThreadWithReadAction (Invoker.java:522-524) would take
         // one for no reason on every fetch.
-        val model = StructureTreeModel(structure, null, Invoker.forBackgroundThreadWithoutReadAction(this), this)
-        val newTree = Tree(AsyncTreeModel(model, this)).apply {
+        val model = StructureTreeModel(structure, null, Invoker.forBackgroundThreadWithoutReadAction(disposable), disposable)
+        val newTree = Tree(AsyncTreeModel(model, disposable)).apply {
             isRootVisible = false
             EditSourceOnDoubleClickHandler.install(this) { navigateToSelected(requestFocus = true) }
             addKeyListener(
@@ -127,8 +197,75 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
             PopupHandler.installPopupMenu(this, contextActions(client), ActionPlaces.TOOLWINDOW_CONTENT)
         }
         tree = newTree
-        cardPanel.add(ScrollPaneFactory.createScrollPane(newTree), CARD_TREE)
+        val scrollPane = ScrollPaneFactory.createScrollPane(newTree)
+        treeScrollPane = scrollPane
+        cardPanel.add(scrollPane, CARD_TREE)
         showCard(CARD_TREE)
+        pendingExpanded = expandedPaths
+        pendingSelected = selectedPath
+        val restore = restoreState(newTree, expandedPaths, selectedPath)
+        restorePromise = restore
+        restore.onProcessed {
+            // The error path of the tree walk can run off the EDT, where [tree] and the pending state must not be touched.
+            ApplicationManager.getApplication().invokeLater({
+                // A restore for a tree that has since been replaced says nothing about the current one.
+                if (tree === newTree) {
+                    pendingExpanded = emptyList()
+                    pendingSelected = null
+                }
+            }, { project.isDisposed || disposed })
+        }
+    }
+
+    /**
+     * Re-expands and re-selects by hierPath. Children load lazily, so each
+     * promise walks down level by level, expanding as it goes. A node the
+     * server no longer reports (e.g. after a top change) cancels its promise
+     * (the tree walk finds no match), which is ignored on purpose: nothing to
+     * restore there.
+     *
+     * The selection is only applied if the user has not selected something
+     * themselves in the meantime (the walk can take a few server round trips).
+     *
+     * Returns a promise that succeeds once every individual promise has
+     * settled, whatever its outcome.
+     */
+    private fun restoreState(newTree: Tree, expandedPaths: List<String>, selectedPath: String?): Promise<*> {
+        val parts = ArrayList<Promise<*>>()
+        for (hierPath in expandedPaths) {
+            parts.add(TreeUtil.promiseExpand(newTree, hierPathVisitor(hierPath)))
+        }
+        if (selectedPath != null) {
+            parts.add(
+                TreeUtil.promiseMakeVisible(newTree, hierPathVisitor(selectedPath)).then(
+                    Function<TreePath, TreePath> { path ->
+                        if (newTree.isSelectionEmpty) {
+                            TreeUtil.selectPath(newTree, path)
+                        }
+                        path
+                    },
+                ),
+            )
+        }
+        val all = AsyncPromise<Unit>()
+        if (parts.isEmpty()) {
+            all.setResult(Unit)
+            return all
+        }
+        val remaining = AtomicInteger(parts.size)
+        for (part in parts) {
+            part.onProcessed { if (remaining.decrementAndGet() == 0) all.setResult(Unit) }
+        }
+        return all
+    }
+
+    /** Matches the node at [target] by walking only through its ancestors: `.` or `[` must follow the ancestor's hierPath, so `top.u1` never matches `top.u10`. */
+    private fun hierPathVisitor(target: String) = TreeVisitor { path ->
+        when (val node = TreeUtil.getAbstractTreeNode(path)) {
+            is RtlumeHierarchyRootNode -> TreeVisitor.Action.CONTINUE
+            is RtlumeHierItemTreeNode -> hierPathAction(node.hierPath, target)
+            else -> TreeVisitor.Action.SKIP_CHILDREN
+        }
     }
 
     private fun showCard(name: String) {
@@ -141,8 +278,16 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
 
     /** Spec 4: "Enter／雙擊 → slang.showHierLocation({hierPath, takeFocus: true})". */
     private fun navigateToSelected(requestFocus: Boolean) {
-        val node = selectedItemNode() ?: return
-        val client = runningClient(project) ?: return
+        val node = selectedItemNode()
+        if (node == null) {
+            thisLogger().debug("navigateToSelected: no item node is selected, nothing to navigate to")
+            return
+        }
+        val client = runningClient(project)
+        if (client == null) {
+            thisLogger().debug("navigateToSelected: no running RTLume LSP client, cannot navigate to ${node.hierPath}")
+            return
+        }
         doNavigate(node, client, requestFocus)
     }
 
@@ -169,8 +314,16 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
      * used to resolve to no file and silently do nothing.
      */
     private fun doGoToDeclaration(node: RtlumeHierItemTreeNode, client: LspClient): Boolean {
-        val loc = node.value.declLoc ?: return false
-        val file = client.descriptor.findFileByUri(loc.uri) ?: return false
+        val loc = node.value.declLoc
+        if (loc == null) {
+            thisLogger().debug("Go to Declaration: ${node.hierPath} has no declLoc")
+            return false
+        }
+        val file = client.descriptor.findFileByUri(loc.uri)
+        if (file == null) {
+            thisLogger().debug("Go to Declaration: no file found for ${loc.uri} (${node.hierPath})")
+            return false
+        }
         OpenFileDescriptor(project, file, loc.startLine, loc.startCharacter).navigate(true)
         return true
     }
@@ -204,7 +357,11 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
     private fun contextActions(client: LspClient): DefaultActionGroup = DefaultActionGroup(
         object : AnAction("Set as Active Instance") {
             override fun actionPerformed(e: AnActionEvent) {
-                val node = selectedItemNode() ?: return
+                val node = selectedItemNode()
+                if (node == null) {
+                    thisLogger().debug("Set as Active Instance: no item node is selected")
+                    return
+                }
                 doSetActiveInstance(node, client)
             }
 
@@ -216,7 +373,11 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
         },
         object : AnAction("Go to Declaration") {
             override fun actionPerformed(e: AnActionEvent) {
-                val node = selectedItemNode() ?: return
+                val node = selectedItemNode()
+                if (node == null) {
+                    thisLogger().debug("Go to Declaration: no item node is selected")
+                    return
+                }
                 doGoToDeclaration(node, client)
             }
 
@@ -249,6 +410,13 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
             .firstOrNull { it.state == LspServerState.Running }
 
     companion object {
+        /** What the restore walk does at a node whose hierPath is [nodeHierPath] when looking for [target]. */
+        internal fun hierPathAction(nodeHierPath: String, target: String): TreeVisitor.Action = when {
+            nodeHierPath == target -> TreeVisitor.Action.INTERRUPT
+            target.startsWith(nodeHierPath) && target[nodeHierPath.length].let { it == '.' || it == '[' } -> TreeVisitor.Action.CONTINUE
+            else -> TreeVisitor.Action.SKIP_CHILDREN
+        }
+
         internal const val CARD_NONE = "none"
         internal const val CARD_NO_CLIENT = "no-client"
         internal const val CARD_TREE = "tree"

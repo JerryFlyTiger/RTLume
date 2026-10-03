@@ -1,7 +1,10 @@
 package dev.rtlume.lsp
 
-import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.codeInsight.intention.IntentionAction
+import com.intellij.execution.ExecutionException
+import com.intellij.execution.configurations.GeneralCommandLine
+import com.intellij.execution.process.BaseProcessHandler
+import com.intellij.execution.process.OSProcessHandler
 import com.intellij.lang.annotation.AnnotationHolder
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.thisLogger
@@ -24,9 +27,12 @@ import com.intellij.psi.PsiElement
 import com.intellij.psi.PsiFile
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.util.indexing.FileBasedIndex
+import com.intellij.util.io.BaseDataReader
+import com.intellij.util.io.BaseOutputReader
 import dev.rtlume.lang.RtlumeTokenTypes
 import dev.rtlume.lang.isRtlumeFile
 import dev.rtlume.lang.isRtlumeFileType
+import dev.rtlume.lsp.encoding.LspTranscodingProcess
 import dev.rtlume.project.RtlumeCompilationSourceSync
 import java.util.concurrent.atomic.AtomicBoolean
 import org.eclipse.lsp4j.Diagnostic
@@ -111,6 +117,31 @@ class RtlumeLspClientDescriptor(
      */
     override fun createCommandLine(): GeneralCommandLine =
         GeneralCommandLine(serverPath).withWorkDirectory(roots.firstOrNull()?.path)
+
+    /**
+     * slang-server v0.3.0 speaks UTF-8 *byte* columns in `Position.character` while the platform
+     * uses UTF-16, and its incremental `didChange` corrupts its own copy of any line holding
+     * non-ASCII text (PLAN.md M10-1 偵察結論). Over stdio the real process is therefore wrapped in
+     * [LspTranscodingProcess], which converts positions in both directions and downgrades the
+     * server's sync mode to Full. Mirrors the platform default
+     * (`LspClientDescriptor.startServerProcess`) except for the wrapped process; other channels
+     * (the test-only socket one) use the platform implementation unchanged.
+     */
+    @Throws(ExecutionException::class)
+    override fun startServerProcess(): BaseProcessHandler<*> {
+        if (lspCommunicationChannel != LspCommunicationChannel.StdIO) return super.startServerProcess()
+        val commandLine = createCommandLine().withCharset(Charsets.UTF_8)
+        thisLogger().info("$this: starting LSP server (position transcoding): $commandLine")
+        val process = LspTranscodingProcess(commandLine.createProcess())
+        return object : OSProcessHandler(process, commandLine.commandLineString, Charsets.UTF_8) {
+            override fun readerOptions(): BaseOutputReader.Options = object : BaseOutputReader.Options() {
+                override fun policy(): BaseDataReader.SleepingPolicy = BaseOutputReader.Options.forMostlySilentProcess().policy()
+
+                // Must not lose '\r' in "\r\n": it affects char count, which must match `Content-Length`.
+                override fun splitToLines(): Boolean = false
+            }
+        }
+    }
 
     /**
      * Pushes an immediate notification the moment the server dies (PLAN.md §4

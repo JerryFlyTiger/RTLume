@@ -135,8 +135,12 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
      * only after [dev.rtlume.project.RtlumeCompilationSourceSync.sendCommand]'s
      * `sendRequestSync` returns). Not applied on the EDT - this runs on the
      * fake server's own single-threaded launcher - so a plain [Thread.sleep]
-     * here is safe, unlike in test/EDT code. A command with no entry
-     * (default) completes immediately, as before.
+     * here is safe, unlike in test/EDT code. Calling [executeCommand]
+     * directly (e.g. `measureCommandMillis` in
+     * `testExecuteCommandDelayKnobActuallyDelays`) does not go through the
+     * launcher thread, so the sleep then happens on the caller's thread
+     * (possibly the EDT). A command with no entry (default) completes
+     * immediately, as before.
      */
     var executeCommandDelaysMillis: Map<String, Long> = emptyMap()
 
