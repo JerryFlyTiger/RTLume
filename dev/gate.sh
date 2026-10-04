@@ -65,17 +65,25 @@ if ! command -v vvp >/dev/null 2>&1; then
     exit 1
 fi
 
+# The stdio fake-LSP-server tests need python3 (PLAN.md M12-3).
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "error: python3 not found on PATH (the stdio fake LSP server tests need it)." >&2
+    exit 1
+fi
+
 cd "$REPO_ROOT"
 
 # Self-tests. dev/gate.test.sh runs a copy of this script, which would run them again:
 # RTLUME_GATE_SELFTEST=1 (set by gate.test.sh) skips them there, so no recursion and
-# no slow re-run of the other two (PLAN.md M9).
+# no slow re-run of the other self-tests (PLAN.md M9).
 if [ "${RTLUME_GATE_SELFTEST:-0}" != "1" ]; then
     # M7g-4: self-test of the linux tarball checker (fake tarballs, no downloads, a few seconds).
     echo "== check-linux-tarball self-test =="
     bash dev/check-linux-tarball.test.sh
     echo "== build-ide self-test =="
     bash dev/build-ide.test.sh
+    echo "== check-real-server-tests self-test =="
+    bash dev/check-real-server-tests.test.sh
     echo "== gate self-test =="
     bash dev/gate.test.sh
 else

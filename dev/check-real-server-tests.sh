@@ -8,7 +8,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-RESULTS_DIR="$REPO_ROOT/plugin/build/test-results/test"
+# RTLUME_TEST_RESULTS_DIR overrides the results directory (used by the self-test).
+RESULTS_DIR="${RTLUME_TEST_RESULTS_DIR:-$REPO_ROOT/plugin/build/test-results/test}"
 
 # Test classes that drive a real slang-server or verible process (PLAN.md §5).
 CLASSES=(
@@ -25,28 +26,55 @@ CLASSES=(
     dev.rtlume.run.iverilog.RealIverilogRunConfigurationTest
 )
 
+# Optional classes: Darkfield is a private repo, so CI cannot get darkfield-lsp
+# and this class is skipped entirely there. A missing report or an all-skipped
+# run is only a note; failures or errors still count as errors.
+OPTIONAL_CLASSES=(
+    dev.rtlume.lsp.RtlumeRealDarkfieldTest
+)
+
 status=0
-for cls in "${CLASSES[@]}"; do
+for cls in "${CLASSES[@]}" "${OPTIONAL_CLASSES[@]}"; do
+    optional=0
+    for o in "${OPTIONAL_CLASSES[@]}"; do
+        [ "$o" = "$cls" ] && optional=1
+    done
     file="$RESULTS_DIR/TEST-$cls.xml"
     if [ ! -f "$file" ]; then
-        echo "error: no test results for $cls ($file); it did not run." >&2
-        status=1
+        if [ "$optional" = 1 ]; then
+            echo "note: no test results for optional $cls ($file); skipped."
+        else
+            echo "error: no test results for $cls ($file); it did not run." >&2
+            status=1
+        fi
         continue
     fi
     # `tests` counts every case in the class, `skipped` the ignored ones.
     # Failures are normally caught by the gate itself (a failing test fails
     # `./gradlew check`), but this script must not report success on a report
     # full of failures if it is ever run on its own.
-    if ! python3 -c '
+    if python3 -c '
 import sys, xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
+if root.tag != "testsuite" or root.get("tests") is None:
+    print(f"{sys.argv[2]}: report root is not a <testsuite> with a tests attribute", file=sys.stderr)
+    sys.exit(1)
 tests, skipped = int(root.get("tests", 0)), int(root.get("skipped", 0))
 failures, errors = int(root.get("failures", 0)), int(root.get("errors", 0))
 print(f"{sys.argv[2]}: ran {tests - skipped} of {tests} tests, {failures} failures, {errors} errors")
-sys.exit(1 if tests - skipped < 1 or failures or errors else 0)
+if failures or errors:
+    sys.exit(1)
+sys.exit(2 if tests - skipped < 1 else 0)
 ' "$file" "$cls"; then
-        echo "error: $cls ran no tests, or had failures." >&2
-        status=1
+        :
+    else
+        rc=$?
+        if [ "$rc" = 2 ] && [ "$optional" = 1 ]; then
+            echo "note: optional $cls ran no tests (all skipped); not an error."
+        else
+            echo "error: $cls ran no tests, had failures, or its XML report is unreadable." >&2
+            status=1
+        fi
     fi
 done
 

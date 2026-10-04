@@ -3915,6 +3915,71 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 開工前先派 surveyor 測繪假 server 測試的架構和 `check-real-server-tests.sh`。
   - Darkfield 標記上線時，它會通知。
 
+**M12-3 偵察結論（2026-10-04，兩個 surveyor，Darkfield HEAD `8b9c23c`）**
+- 現有假 server（`RtlumeFakeLspServer`）走 socket，**不經轉碼器**：轉碼器只掛在 `RtlumeLspClientDescriptor.startServerProcess` 的 StdIO 分支（`:150-153`）。上面「假 server 混 byte／UTF-16」「請求方向斷言」用它做不到。
+- 現有真 server 測試找不到執行檔是 **fail，不是 skip**；repo 沒有任何 skip 先例（無 `Assume`）。測試基底是 JUnit3（`CodeInsightFixtureTestCase`），Gradle 用 JUnit4 runner。`Assume` 在這組合下報 skipped 還是 error，要實驗。
+- `dev/check-real-server-tests.sh`：只有 CI 呼叫（`gate.yml:94-95`），清單 `CLASSES` 在 `:14-26`，XML 缺檔或 `tests - skipped < 1` 都 exit 1。沒有自測。
+- 真 darkfield 測試可走正式路徑：設 `RtlumeSettings.darkfieldLspPath`／`darkfieldUvmSrcPath` 後開檔，`fileOpened` 就組出 `darkfield-lsp --slang-server …`。application 層設定，tearDown 要清回 `""`。
+- Darkfield 端：`build/src/darkfield-lsp`、`darkfield-analyzer` 都在；uvm 在 `third_party/uvm/src`。CFGDB-001 最小樣本 `tests/ProxyIntegrationTests.cpp:526-538`；`"` 補全樣本 `:508-529`。`data.darkfield` 標記**還沒上線**。
+- `RtlumeHeavyLspTestCase.kt:123-127` 的子程序洩漏檢查只認 `/slang-server`，漏掉 darkfield-lsp／analyzer。
+
+**M12-3 規格決定（主對話，2026-10-04）**
+- 拆三份派工。D1、D2 平行（不共用檔案、D1 不跑 gradle）；D3 等 D1、D2 交件。
+- **D1 檢查腳本**：`check-real-server-tests.sh` 加 `OPTIONAL_CLASSES`（先放 `dev.rtlume.lsp.RtlumeRealDarkfieldTest`）。可選 class：XML 缺檔或全 skip 印 note 不算錯；有 failures／errors 照樣擋。結果目錄可用環境變數覆寫，供自測。新增 `dev/check-real-server-tests.test.sh`（假 XML），登記進 `gate.sh` 自測區。`gate.sh` 加 `command -v python3` 前置檢查（D2 要用）。
+- **D2 stdio 假 server**：python3 腳本（test resources），測試時複製到暫存目錄並設可執行。劇本 `scenario.json` 與收到訊息的 log（JSONL）放在腳本同目錄。新 class `RtlumeStdioFakeServerDarkfieldTest`，用 `testDescriptorFactory` 回 StdIO descriptor（serverPath = 腳本）。三個測試，fixture 同一行 token 前有中文：
+  1. 混合診斷：一個 byte 欄位（非 darkfield）、一個 UTF-16（`source "darkfield"`），兩個 highlight 都蓋到正確識別字。
+  2. 混合補全（merge 形狀）：`data.darkfield == true` 的 UTF-16 項目＋slang 的 byte 項目，`sendRequestSync` 拿回的兩個 `textEdit.range` 都正確。
+  3. 已知限制 2：假 server log 裡 completion 請求的 `position.character` 是 byte。測試名與註解標明是已知限制，Darkfield 統一位置後翻成 UTF-16。
+- **D3 真 darkfield-lsp**：新 class `RtlumeRealDarkfieldTest`。先實驗 skip 機制（`Assume` 在 JUnit3 下的 XML 結果）。找不到 `RTLUME_DARKFIELD_LSP` 或 `~/My_Projects/Darkfield/build/src/darkfield-lsp`、或 uvm 目錄不在就 skip。測：descriptor 帶 darkfield、CFGDB-001 診斷（`source "darkfield"`）、經代理的 slang 回歸（階層 `slang.getScopes`、definition、hover、slang 診斷）。洩漏檢查加 darkfield-lsp／analyzer。補全的 `data.darkfield` 標記上線後再加斷言。
+  - D3 另外要做（D1／D2 冷讀轉來）：
+    - D1 🟡1：`check-real-server-tests.test.sh` 加「每個 `OPTIONAL_CLASSES` 都有對應原始檔 `plugin/src/test/kotlin/<fqcn 路徑>.kt`」，防改名後永遠靜默通過。
+    - D1 ⚪9：驗收時看真實 XML。skip 若被報成 error／failure，CI 的檢查步驟會紅。
+    - D2 F3：`RtlumeHeavyLspTestCase.kt:123-127` 洩漏檢查也要認 `stdio_fake_server.py`（看 `commandLine()`），和 darkfield-lsp／analyzer 一起加。
+
+**M12-3 進度（2026-10-04）**
+- 第 1 批（D1＋D2，**已 `git add`、已冷讀**）：
+  - D1：`check-real-server-tests.sh` 可選清單、自測（第 1 批 20 條，第 2 批後 27 條，第 3 批後 28 條）、`gate.sh` python3 檢查與自測登記、`gate.test.sh` 補 python3。
+  - D2：`stdio_fake_server.py`、`RtlumeStdioFakeServerDarkfieldTest`（3 個測試）。
+- D1 冷讀（沒有 🔴）：
+  - 修（第 2 批）：🟡2 一般 class 數量寫死 11；🟡3 可選 class 的 XML 根節點不是 `testsuite` 或缺 `tests` 要擋；⚪4 補「只跑 1 個」與壞 XML 案例；⚪6 `chmod +x`；⚪7 gate.sh 註解；⚪8 README 加 python3。
+  - 轉 D3：🟡1、⚪9。
+  - 不修：⚪5 自測約 12 秒；⚪10 空陣列在 bash 3.2 的 `set -u`（腳本只在 CI 的 bash 5 跑）；⚪11 缺工具檢查無測試（無先例）。
+  - 主對話 mutation：reviewer 清單 M1–M10（含 M4a／M4b／M5a–c／M6a／M8／M9）**12 條全紅**；修復輪 M6b、M11、根節點檢查 3 條全紅（實作者跑）。
+- D2 冷讀（沒有 🔴）：
+  - 🟡 F1 根因：第一次 3 個測試全紅不是 setUp 失敗。`UsefulTestCase.clearFields` 在 `super.tearDown()` 裡把 `serverDir` 清成 null，tearDown 之後才讀它。實作者加的 `isInitialized` 守衛把例外吞掉，改成每個測試洩漏一個暫存目錄（累積 36 個，主對話已清掉）。主對話連跑 5 次全綠也是被守衛藏住，不是問題消失。
+  - 修（第 2 批，主對話自己改）：F1 tearDown 先把路徑拷到區域變數，刪完 `check` 目錄已不存在；F5 刪死碼 `covered()`、`VirtualFile` 改 import。
+  - 轉 D3：F3。
+  - 另開一項，不在 M12 修：F2 同根因在 `RtlumeHeavyLspTestCase.kt:70`，`errorProcessorToken?.finish()` 在 `super.tearDown()` 之後，欄位已被清成 null，`LoggedErrorProcessor` 從不還原。修了可能讓其他測試冒出原本被藏住的錯誤，要單獨處理並跑完整閘門。
+  - 只記錄：F4 `received.jsonl` 理論競態（最壞是紅，不會假綠）；F6 端對端只驗 server→client、只用 `{isIncomplete, items}` 形狀、只有 line 0；F7 python3 不在 PATH 時錯誤訊息看不出原因。
+- 第 2 批（**已 `git add`、已冷讀**）：D1 修復輪（`dev/check-real-server-tests.sh`、`.test.sh`、`dev/gate.sh`、`README.md`）＋主對話改的 `RtlumeStdioFakeServerDarkfieldTest.kt` tearDown／死碼。
+- 第 2 批冷讀（沒有 🔴）：
+  - 修（第 3 批）：
+    - 🟡1 tearDown 修法不可觀測：把路徑拷貝搬回 super 之後，測試全綠、目錄照樣洩漏。改用 final 欄位（`clearFields` 不清 final），讀取時機從結構上不再重要。
+    - ⚪2 `wrapped` 自測釘不住 `root.tag != "testsuite"`（它的根節點沒有 `tests`，靠另一半條件就擋下）。補根節點帶 `tests` 的 `<testsuites>` 變體。
+    - ⚪3 setUp 建目錄後中途失敗，JUnit3 不呼叫 tearDown，目錄洩漏。setUp 失敗時自己刪。**前提錯誤**，見第 3 批冷讀。
+    - ⚪6 錯誤訊息「ran no tests, or had failures」不涵蓋壞 XML。⚪7 本段自測條數過期。⚪8 README 說 python3 給 real-tool 測試用，其實是 stdio 假 server。
+  - 不修：
+    - ⚪4 `finally` 裡的 `check` 會蓋掉 `super.tearDown()` 的例外。要兩種失敗同時發生，嚴重度低。
+    - ⚪5 測試在 server 啟動中途逾時，python 可能在刪除後才建 `received.jsonl`，`check` 蓋過逾時原因。併入 D3 的 F3（洩漏檢查認 `stdio_fake_server.py`）。
+  - ⚪9 `.test.sh` 的 100755 已由 `git add -A` 帶上。
+- 第 3 批（**已 `git add`、已冷讀**）：上面「修」的項目（implementer）。自測 28 條；implementer 跑 mutation「刪 tag 條件」只紅新案例、「刪 tearDown 的 delete」3 條全紅。
+- 第 3 批冷讀（沒有 🔴）：
+  - ⚪1 第 2 批 ⚪3 前提錯誤：`UsefulTestCase.defaultRunBare` 是 try-with-resources，setUp 拋例外時 tearDown 照樣跑（reviewer 讀 bytecode）。setUp 的 try/catch 多餘。
+  - 修（第 4 批，主對話）：刪 setUp 的 try/catch，註解改成「tearDown 在 setUp 失敗時也會跑」；⚪2 本段條數。
+  - 不修：⚪3 錯誤訊息文字沒有自測守（自測只看 exit code）；⚪4 `createdDirs` 不清空，只有 runner 重用實例才出事，JUnit3/vintage 不會。
+  - 主對話 mutation（第 4 批版本上跑，trap 還原）：
+    - S1 setUp 寫完劇本後 `error("boom $dir")`：3 條紅，3 個目錄全被 tearDown 刪掉，沒有「was not deleted」。證實 bytecode 讀法。
+    - D2-a `val createdDirs` 改 `var`：3 條在 tearDown 拋 NPE（`this.createdDirs is null`）。證實 final 承重。
+    - BASE 綠，暫存目錄無殘留（D2-a 故意留下的 3 個已刪）。
+- 第 4 批（**已 `git add`、已冷讀**）：`RtlumeStdioFakeServerDarkfieldTest.kt` setUp 拿掉 try/catch（嚴格比對確認只有去縮排）、PLAN 本段。
+- 第 4 批冷讀：沒有 🔴／🟡，冷讀迴圈收斂。2 則 ⚪ 不修：
+  - 「setUp 失敗時 tearDown 清目錄」沒有回歸測試守著：S1 下測試本來就紅（紅因是 boom），平台改了 `defaultRunBare` 也只會默默洩漏。S1 是一次性手動驗證，不是覆蓋。
+  - `createdDirs.add(dir)` 必須緊接 `createTempDirectory` 的順序要求沒寫進註解。往後挪才會洩漏，且不會報錯。
+- 下一步：完整閘門 → commit → push → 看 CI。之後做 D3（見 M12-3 規格決定）。
+- 主對話 D2 mutation（reviewer P1–P12，對第 2 批的 tearDown 修法跑）：**12 條全紅，且紅的測試和 reviewer 預測完全一致**；BASE 綠。
+  - P1 守衛拿掉、P2 `source` 規則拿掉、P3 `data.darkfield` 規則拿掉、P4 繞過轉碼器、P5 不記請求 URI、P6 請求方向不轉、P7 方向反轉、P8 fixture 改純 ASCII、P9a／P9b 劇本拿掉標記、P10 不發診斷、P11 不 flush log、P12 不刪暫存目錄。
+  - 修法後除了 P12 故意留下的，暫存目錄不再洩漏。
+
 **與 Darkfield session 溝通**
 - 找對象：`ListAgents` 找 `darkfield-*`。session 名稱每次都會變（09-30 是 `darkfield-80`，10-01 已不在）。有多個時傳給最近開的那個，訊息開頭註明「若你不是目前負責 Darkfield 的 session，請忽略」。
 - 什麼時候傳：

@@ -48,11 +48,13 @@ them up in its settings, then on `PATH`.
 ./dev/gate.sh      # ./gradlew check verifyPlugin buildPlugin
 ```
 
-Requires JDK 21 and these tools on `PATH` (the real-tool integration tests use
-them): `slang-server`, `verible-verilog-format`, `verible-verilog-lint`,
-`iverilog`, `vvp`. `dev/fetch-slang-server.sh` and `dev/fetch-verible.sh`
-download the pinned slang-server and Verible releases. The first run also
-downloads the IDE distributions `verifyPlugin` checks against.
+Requires JDK 21 and these tools on `PATH`: `slang-server`,
+`verible-verilog-format`, `verible-verilog-lint`, `iverilog` and `vvp` (the
+real-tool integration tests use them), plus `python3` (the stdio fake server
+tests run a Python script). `dev/fetch-slang-server.sh` and
+`dev/fetch-verible.sh` download the pinned slang-server and Verible releases.
+The first run also downloads the IDE distributions `verifyPlugin` checks
+against.
 
 ### Standalone IDE
 

@@ -57,7 +57,7 @@ chmod +x "$TSTUB/timeout"
 # A PATH with no timeout/gtimeout anywhere: symlinks to only what gate.sh needs.
 SYSBIN="$WORK/sysbin"
 mkdir -p "$SYSBIN"
-for t in bash sh env dirname uname date mkdir grep cat rm ls sort tail head tr sed basename sleep; do
+for t in python3 bash sh env dirname uname date mkdir grep cat rm ls sort tail head tr sed basename sleep; do
     p="$(command -v "$t")" && ln -s "$p" "$SYSBIN/$t"
 done
 
