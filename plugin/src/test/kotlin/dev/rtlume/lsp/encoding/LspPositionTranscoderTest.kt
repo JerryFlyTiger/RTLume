@@ -368,4 +368,99 @@ class LspPositionTranscoderTest : TestCase() {
         val rel = d.getAsJsonArray("relatedInformation")[0].asJsonObject.getAsJsonObject("location")
         assertEquals(26 to 41, chars(rel.getAsJsonObject("range")))
     }
+
+    // ---- Darkfield-owned objects are skipped (positions already UTF-16) ----
+
+    private fun item(label: String, data: String?, src: String? = null, l: Int = 0, a: Int = 30, b: Int = 45) =
+        """{"label":"$label",${if (data != null) "\"data\":$data," else ""}${if (src != null) "\"source\":\"$src\"," else ""}"textEdit":{"range":${range(l, a, b)},"newText":"n"}}"""
+
+    private fun completion(t: LspPositionTranscoder, id: Int, result: String): JsonObject {
+        t.clientToServer(bytes("""{"jsonrpc":"2.0","id":$id,"method":"textDocument/completion","params":{"textDocument":{"uri":"$uriA"},"position":{"line":0,"character":26}}}"""))
+        return json(t.serverToClient(bytes("""{"jsonrpc":"2.0","id":$id,"result":$result}""")))
+    }
+
+    private fun itemChars(items: com.google.gson.JsonArray, i: Int) =
+        chars(items[i].asJsonObject.getAsJsonObject("textEdit").getAsJsonObject("range"))
+
+    fun testDarkfieldDiagnosticSkippedIncludingRelatedInformation() {
+        val t = initialized()
+        open(t, uriA, "\n$emo\n")
+        open(t, uriB, "$cjk\n")
+        val msg = """{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics","params":{"uri":"$uriA","diagnostics":[
+            {"range":${range(1, 30, 45)},"message":"slang"},
+            {"source":"darkfield","range":${range(1, 30, 45)},"message":"df","relatedInformation":[{"location":{"uri":"$uriB","range":${range(0, 32, 45)}},"message":"y"}]}]}}"""
+        val ds = json(t.serverToClient(bytes(msg))).getAsJsonObject("params").getAsJsonArray("diagnostics")
+        assertEquals(26 to 41, chars(ds[0].asJsonObject.getAsJsonObject("range")))
+        val df = ds[1].asJsonObject
+        assertEquals(30 to 45, chars(df.getAsJsonObject("range")))
+        val rel = df.getAsJsonArray("relatedInformation")[0].asJsonObject.getAsJsonObject("location")
+        assertEquals(32 to 45, chars(rel.getAsJsonObject("range")))
+    }
+
+    fun testDarkfieldCompletionItemSkippedInArrayResponse() {
+        val t = initialized()
+        open(t, uriA, "$emo\n")
+        val out = completion(t, 21, "[${item("s", null)},${item("d", """{"darkfield":true}""")}]")
+        val items = out.getAsJsonArray("result")
+        assertEquals(26 to 41, itemChars(items, 0))
+        assertEquals(30 to 45, itemChars(items, 1))
+    }
+
+    fun testDarkfieldCompletionItemSkippedInItemsObjectResponse() {
+        val t = initialized()
+        open(t, uriA, "$emo\n")
+        val out = completion(t, 22, """{"isIncomplete":false,"items":[${item("d", """{"darkfield":true,"x":1}""")},${item("s", """{"other":1}""")}]}""")
+        val items = out.getAsJsonObject("result").getAsJsonArray("items")
+        assertEquals(30 to 45, itemChars(items, 0))
+        assertEquals(26 to 41, itemChars(items, 1))
+    }
+
+    fun testDarkfieldLookalikesAreStillConverted() {
+        val t = initialized()
+        open(t, uriA, "$emo\n")
+        val edit = """"textEdit":{"range":${range(0, 30, 45)},"newText":"n"}"""
+        val lookalikes = linkedMapOf(
+            "data.darkfield=false" to """"data":{"darkfield":false}""",
+            "data.darkfield=\"true\"" to """"data":{"darkfield":"true"}""",
+            "data.darkfield=1" to """"data":{"darkfield":1}""",
+            "data.darkfield=[true]" to """"data":{"darkfield":[true]}""",
+            "data.darkfield=null" to """"data":{"darkfield":null}""",
+            "data.darkfield={}" to """"data":{"darkfield":{}}""",
+            "data=\"darkfield\"" to """"data":"darkfield"""",
+            "data=[true]" to """"data":[true]""",
+            "data=null" to """"data":null""",
+            "data.x.darkfield=true (nested)" to """"data":{"x":{"darkfield":true}}""",
+            "top-level darkfield=true" to """"darkfield":true""",
+            "source=slang" to """"source":"slang"""",
+            "source=Darkfield" to """"source":"Darkfield"""",
+            "source=darkfield-x" to """"source":"darkfield-x"""",
+            "source=not-darkfield" to """"source":"not-darkfield"""",
+            "source=true" to """"source":true""",
+            "source={name:darkfield}" to """"source":{"name":"darkfield"}""",
+        )
+        val all = lookalikes.values.map { """{"label":"l",$it,$edit}""" }
+        val items = completion(t, 23, "[${all.joinToString(",")}]").getAsJsonArray("result")
+        lookalikes.keys.forEachIndexed { i, name -> assertEquals(name, 26 to 41, itemChars(items, i)) }
+    }
+
+    fun testCodeActionRequestSkipsDarkfieldDiagnosticButConvertsRange() {
+        val t = initialized()
+        open(t, uriA, "$emo\n")
+        val req = """{"jsonrpc":"2.0","id":25,"method":"textDocument/codeAction","params":{"textDocument":{"uri":"$uriA"},"range":${range(0, 26, 41)},"context":{"diagnostics":[
+            {"range":${range(0, 26, 41)},"message":"slang"},
+            {"source":"darkfield","range":${range(0, 26, 41)},"message":"df"}]}}}"""
+        val p = json(t.clientToServer(bytes(req))).getAsJsonObject("params")
+        assertEquals(30 to 45, chars(p.getAsJsonObject("range")))
+        val ds = p.getAsJsonObject("context").getAsJsonArray("diagnostics")
+        assertEquals(30 to 45, chars(ds[0].asJsonObject.getAsJsonObject("range")))
+        assertEquals(26 to 41, chars(ds[1].asJsonObject.getAsJsonObject("range")))
+    }
+
+    fun testOnlyDarkfieldItemsReturnsSameArray() {
+        val t = initialized()
+        open(t, uriA, "$emo\n")
+        t.clientToServer(bytes("""{"jsonrpc":"2.0","id":27,"method":"textDocument/completion","params":{"textDocument":{"uri":"$uriA"},"position":{"line":0,"character":26}}}"""))
+        val resp = bytes("""{"jsonrpc":"2.0","id":27,"result":[${item("d", """{"darkfield":true}""")},${item("e", null, "darkfield")}]}""")
+        assertSame(resp, t.serverToClient(resp))
+    }
 }

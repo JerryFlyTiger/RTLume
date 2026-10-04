@@ -22,6 +22,11 @@ import com.intellij.openapi.diagnostic.Logger
  * it, positions would be converted twice. While enabled it rewrites `textDocumentSync` to Full so the
  * IDE only sends whole-document `didChange`s. An incremental (ranged) `didChange` while enabled is a contract violation: it throws
  * [IllegalStateException] and the owning process wrapper kills the server. Threads: the two methods may run on different threads.
+ *
+ * Objects owned by Darkfield (the `darkfield-lsp` proxy mixes them into slang-server's responses) are
+ * skipped in both directions, together with everything under them: a diagnostic whose `source` is
+ * `"darkfield"` and a completion item whose `data.darkfield` is JSON `true`. Their positions are already
+ * UTF-16, so converting them would corrupt them.
  */
 class LspPositionTranscoder(private val store: LspDocumentTextStore = LspDocumentTextStore()) {
     private enum class State { UNKNOWN, ENABLED, DISABLED }
@@ -182,7 +187,7 @@ class LspPositionTranscoder(private val store: LspDocumentTextStore = LspDocumen
     }
 
     /**
-     * Converts every `{line, character}` under [el]. Returns true if any value changed.
+     * Converts every `{line, character}` under [el], except inside Darkfield-owned objects (see [isDarkfieldOwned]), which are left as is. Returns true if any value changed.
      * [toByte] true: UTF-16 to byte (client to server); false: byte to UTF-16.
      */
     private fun walk(el: JsonElement?, ctx: Ctx, toByte: Boolean, depth: Int, skipped: MutableSet<String>): Boolean {
@@ -194,6 +199,7 @@ class LspPositionTranscoder(private val store: LspDocumentTextStore = LspDocumen
         }
         if (!el.isJsonObject) return false
         val obj = el.asJsonObject
+        if (isDarkfieldOwned(obj)) return false
         var changed = false
 
         var own = ctx
@@ -243,6 +249,13 @@ class LspPositionTranscoder(private val store: LspDocumentTextStore = LspDocumen
         return changed
     }
 
+    /** True for a Darkfield diagnostic (`source` is `"darkfield"`) or completion item (`data.darkfield` is JSON `true`). */
+    private fun isDarkfieldOwned(obj: JsonObject): Boolean {
+        if (obj.stringField("source") == DARKFIELD) return true
+        val flag = obj.objectField("data")?.get(DARKFIELD)
+        return flag != null && flag.isJsonPrimitive && flag.asJsonPrimitive.isBoolean && flag.asBoolean
+    }
+
     /** Walks [el] and logs once (debug) when positions were skipped (no document text, line out of range, or no URI context). */
     private fun convert(el: JsonElement?, ctx: Ctx, toByte: Boolean): Boolean {
         val skipped = LinkedHashSet<String>()
@@ -290,5 +303,6 @@ class LspPositionTranscoder(private val store: LspDocumentTextStore = LspDocumen
         private val GSON: Gson = GsonBuilder().disableHtmlEscaping().serializeNulls().create()
         private const val MAX_PENDING = 1024
         private const val MAX_DEPTH = 64
+        private const val DARKFIELD = "darkfield"
     }
 }

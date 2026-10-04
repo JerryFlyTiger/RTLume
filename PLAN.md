@@ -3827,6 +3827,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - Darkfield 先統一並宣告：RTLume 不改程式碼，只加測試確認轉碼器停用。
   - Darkfield 還沒統一：轉碼器跳過能辨識為 Darkfield 的項目（M12-0 第 2 問的標記）；辨識不了的部分寫進已知限制。
 - M12-3 測試：
+  - 請求方向（M12-2 已知限制 2）：斷言 completion 請求的 `position` 以 byte 送達代理，測試名稱與註解標明這是已知限制。Darkfield 統一位置後把斷言翻成 UTF-16。
   - CI：假 server 模擬「同一份回應混 byte 與 UTF-16」，fixture 用同一行 token 前有中文。
   - 本機：真 `darkfield-lsp` 測試，找不到執行檔就 skip（同真 slang-server 測試），登記進 `dev/check-real-server-tests.sh`。
     Darkfield 是 private repo，CI 拿不到，所以 CI 永遠只跑假 server。
@@ -3836,7 +3837,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - Darkfield 位置編碼：沒有時程、沒選 A／B／C，等上游出版（Darkfield `backlog.md:838-841`）。代理不宣告 `positionEncoding`，`src/` 零命中。過渡期沒有終點，所以 **M12-2 走「轉碼器跳過 Darkfield 項目」**。
 - 代理只合併或自己產生兩種回應，其餘（hover、definition、references…）原樣轉送：
   - 診斷：slang 在前、Darkfield 接後，`source == "darkfield"`（`LspDiagnostics.cpp:74`），可穩定辨識。
-  - 補全：`replace`（整份 Darkfield）、`merge`（Darkfield 在前、slang 在後）、兩個佔位項目（「Darkfield：索引建立中…」`Analyzer.cpp:351`、「slang-server 重新啟動中…」`Router.cpp:100-147`）。**沒有專屬標記**，已向 Darkfield 要（M12-0 Q1）。
+  - 補全：`replace`（整份 Darkfield）、`merge`（Darkfield 在前、slang 在後）、兩個佔位項目（「Darkfield：索引建立中…」`Analyzer.cpp:352`、「slang-server 重新啟動中…」`Router.cpp:100-147`）。**沒有專屬標記**，已向 Darkfield 要（M12-0 Q1）。
 - `darkfield-lsp` 參數：`--slang-server PATH`、`--analyzer`、`--no-analyzer`、`--uvm-src DIR`、`--…-backoff-ms`、`--`（`main.cpp:134-178`）。參數錯或 slang-server 起不來 → exit 2（RTLume 看到的是「意外結束」）。slang 在 initialize 後死掉代理自己重啟。
 - **uvm-core 不會自動找**：沒有 install 規則、沒有預設路徑。沒傳 `--uvm-src`、workspace 根目錄沒 `.darkfield.json` 就沒有 UVM。→ M12-1 加第二個欄位「UVM 原始碼目錄」（選填，空白就不傳）。有 `.darkfield.json` 時 Darkfield 忽略 `--uvm-src`。
 - 執行檔：`~/My_Projects/Darkfield/build/src/darkfield-lsp`（analyzer 同目錄）。macOS 從 PATH 啟動會找不到同目錄 analyzer（讀碼推斷）；RTLume 一律傳絕對路徑。
@@ -3875,7 +3876,33 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 假設（讀碼推斷，未證實）：`RtlumeIverilogProcessHandler.kt:67-70` 每個 stage 用 PTY（`forTerminalPtyProcess`）。Linux 上很快結束的 vvp，結束事件可能比 PTY 最後一段輸出先到。真是這樣的話，**使用者的短模擬最後輸出會從 console 消失**，是產品問題，不只是測試問題。
   - 基礎機率：近 30 次 gate run 裡第一次在這條紅。要查就先在 Linux 上重複跑這一條量出機率，再驗證機制（見 memory「flaky 要有統計力」）。另開一項，這次不修。
 - 已完成：完整閘門（第 2 次綠）→ commit `8c5d008` → push → CI 綠（attempt 2）。
-- **下一步：M12-2**（轉碼器跳過 Darkfield 項目）：診斷用 `source == "darkfield"`；補全看 Darkfield 對 M12-0 Q1（專屬標記）的回覆，沒回覆就先做診斷＋replace 整份跳過。
+- 下一步：M12-2（轉碼器跳過 Darkfield 項目）。原寫「沒回覆就先做診斷＋replace 整份跳過」，已被下方「M12-2 規格決定」取代。
+
+**M12-2 規格決定（主對話，2026-10-04）**
+- 查證：Darkfield 的 replace 回應和 slang 的補全回應形狀一樣（陣列或 `{isIncomplete, items}`，`Router.cpp:771-787`），沒有標記就分不出來。「replace 整份跳過」做不到，改成下面的做法。
+- 做法：`LspPositionTranscoder.walk` 碰到「Darkfield 擁有的物件」就整個跳過，不轉、不往下走。兩個方向都跳過（物件生來是 UTF-16，IDE 送回來的也是 UTF-16，例：codeAction 的 `context.diagnostics`）。
+  - `completionItem/resolve` 不必管：它的 params 本身就是補全項目，沒有 URI，轉碼器本來就不轉（冷讀 F2）。
+  - 診斷：物件的 `source` 字串等於 `"darkfield"`。
+  - 補全：物件的 `data` 是物件，且 `data.darkfield` 是 JSON `true`（M12-0 Q1，Darkfield 下一個 session 上線）。標記上線前程式碼已就位，不必再改。
+- 已知限制 1（標記上線前）：Darkfield 補全項目會被當成 byte 欄位轉換。只有在 range 終點之前、同一行有非 ASCII 字元時才會錯（Darkfield 補全項目的 range 終點是 `site.replaceEnd`，可到字串結尾，`Analyzer.cpp:325-326`、`:343`）。UVM 程式碼裡少見。
+- 已知限制 2（標記上線後也在，RTLume 修不了）：completion **請求**的 `position` 被轉成 byte 才送出，代理原樣放進 `df/complete`（`Router.cpp:330`），analyzer 當 UTF-16 讀（`Analyzer.cpp:312`）。游標前有非 ASCII 時 offset 往右偏，UVM 補全可能消失。同一個位置也要給 slang，RTLume 沒辦法只對 Darkfield 保留 UTF-16。要等 Darkfield 統一位置。已通知 Darkfield（見往來紀錄）。M12-3 要測請求方向（見 M12-3 條目）。
+- 測試：單元測試放 `LspPositionTranscoderTest`。M12-3 再做假 server 的端對端測試。
+- Darkfield 標記上線時：跑一次真 `darkfield-lsp` 確認 `data` 原樣送到 RTLume（M12-3）。
+- 下次傳訊給 Darkfield 時順帶一句（只是通知）：原備案「標記上線前 replace 整份跳過」作廢（分不出來），上線前 replace 與 merge 的 Darkfield 項目都會被當 byte 轉（已知限制 1）。
+
+**M12-2 進度（2026-10-04）**
+- 實作：`LspPositionTranscoder.isDarkfieldOwned`＋`walk()` 開頭守衛，6 個測試（含 17 個近似值的 lookalike 測試）。
+- 第 1 輪冷讀（沒有 🔴）：
+  - F1 completion 請求 position 是 byte：RTLume 修不了 → 已知限制 2，已通知 `darkfield-47`。
+  - F2 resolve 測試用捏造的 `{uri, item}` 形狀：刪掉。真實 resolve 的 params 沒有 URI，本來就不轉。
+  - F3 lookalike 不足：補到 17 個。
+  - F4 已知限制措辭、F5「下一步」舊說法、F7 `walk()` KDoc：改文字。
+  - 不修 F6：proxy 找不到文件時的「slang-server 重新啟動中…」佔位項目，範圍用的是 byte 請求位置，標記上線後會原樣到 IDE。觸發條件是對沒 `didOpen` 的文件要補全，實務上不會發生。
+- 第 2 輪冷讀（只審修正）：沒有 🔴／🟡，6 則 ⚪。
+  - 修（只動 PLAN）：F1 Darkfield 行號、F4 M12-3 條目補請求方向、F5 備案作廢記到下次傳訊、F6a 補這份處置記錄。
+  - 不修：F2 17 個近似值同一個回應，丟例外時看不出是哪個（只影響診斷，不影響偵測力）；F3 `item()` 留下沒用的 `l`/`a`/`b` 參數（無害）；F6b 「resolve 本來就不轉」沒有測試釘住（既有行為）；mutation G：`source` 用 `asString` 時單元素陣列 `["darkfield"]` 會被當成 `"darkfield"`，現行 `stringField` 已擋，嚴重度很低。
+  - 第 2 輪之後只改了 PLAN，產品程式碼與測試沒動，冷讀迴圈收斂。
+- Mutation（全紅）：實作者第 1 輪 6 條、第 2 輪 M1／M2／M4／M9／M10；主對話 M3／M5／M6／M11、A（拿掉 `flag.asBoolean`）、B（守衛只在 server→client）。B 證明刪掉 resolve 測試後 client→server 方向仍由 codeAction 測試守著。
 
 **與 Darkfield session 溝通**
 - 找對象：`ListAgents` 找 `darkfield-*`。session 名稱每次都會變（09-30 是 `darkfield-80`，10-01 已不在）。有多個時傳給最近開的那個，訊息開頭註明「若你不是目前負責 Darkfield 的 session，請忽略」。
@@ -3902,6 +3929,10 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - N1：`source "darkfield"` 不改，已進它的 backlog。
   - N2：進 backlog，和 Q1 同一個里程碑。它判斷真正出錯只有兩種：PATH 前面另有不同版本的 analyzer；或 `darkfield-lsp` 是 symlink。RTLume 已傳 `canonicalPath`（M12-1 N1），symlink 情況在 RTLume 這邊不會發生。下次傳訊時順帶告知（只是通知，不單獨傳）。
   - N3：理解正確（沒帶 range 的 didChange 當整份取代，`DocumentMessages.cpp:84-104`；代理不碰 `general.positionEncodings`）。
+- 2026-10-04：傳給 `darkfield-47`（`darkfield-fb` 已不在），只是通知。
+  - completion 請求的 `position` 到 Darkfield 時已是 byte（M12-2 已知限制 2）。RTLume 修不了，等 Darkfield 統一位置。
+  - RTLume 轉碼器已跳過 `source == "darkfield"` 與 `data.darkfield == true`（嚴格 boolean）。
+  - N2 補充：RTLume 傳 `canonicalPath`，symlink 情況不會發生。
 
 ### M8 — 淺層 PSI（有證據才做）
 
