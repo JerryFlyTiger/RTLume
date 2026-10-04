@@ -3869,7 +3869,13 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 機器同時有其他 session 在跑建置，load 22–55。
   - 判斷和 M12 無關（Darkfield 沒設定時 M12 程式碼不在這條路徑上），但**沒在 HEAD 上用同樣負載對照**，是推論。
   - 修法候選：拉長這個等待，或改等 `slang.setTopLevel` 回應本身。CI 比本機慢 3–4 倍，CI 紅了就先查這條。
-- 下一步：完整閘門（第 2 次綠）→ commit（M12-1＋PLAN）→ 使用者 `! git push` → 看 CI → M12-2（轉碼器跳過 Darkfield 項目）：診斷用 `source == "darkfield"`；補全看 Darkfield 對 M12-0 Q1（專屬標記）的回覆，沒回覆就先做診斷＋replace 整份跳過。
+- CI（`8c5d008`，run `37166768175`）：attempt 1 紅、attempt 2（只重跑失敗的 job）綠。
+  - 紅的是 `RealIverilogRunConfigurationTest.testFilelistModeWithNestedIncdirAndDefineCompilesAndRuns`（`:280`），和 M12 無關（M12 沒碰 `run/`）。
+  - 症狀：exit code 0，輸出只有 iverilog／vvp 兩行指令，缺 `$display` 的 `top with width 8`（訊息取自 artifact XML）。
+  - 假設（讀碼推斷，未證實）：`RtlumeIverilogProcessHandler.kt:67-70` 每個 stage 用 PTY（`forTerminalPtyProcess`）。Linux 上很快結束的 vvp，結束事件可能比 PTY 最後一段輸出先到。真是這樣的話，**使用者的短模擬最後輸出會從 console 消失**，是產品問題，不只是測試問題。
+  - 基礎機率：近 30 次 gate run 裡第一次在這條紅。要查就先在 Linux 上重複跑這一條量出機率，再驗證機制（見 memory「flaky 要有統計力」）。另開一項，這次不修。
+- 已完成：完整閘門（第 2 次綠）→ commit `8c5d008` → push → CI 綠（attempt 2）。
+- **下一步：M12-2**（轉碼器跳過 Darkfield 項目）：診斷用 `source == "darkfield"`；補全看 Darkfield 對 M12-0 Q1（專屬標記）的回覆，沒回覆就先做診斷＋replace 整份跳過。
 
 **與 Darkfield session 溝通**
 - 找對象：`ListAgents` 找 `darkfield-*`。session 名稱每次都會變（09-30 是 `darkfield-80`，10-01 已不在）。有多個時傳給最近開的那個，訊息開頭註明「若你不是目前負責 Darkfield 的 session，請忽略」。
@@ -3889,6 +3895,13 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 **往來紀錄**
 - 2026-10-01：已通知 `darkfield-80` slang-server byte 欄位問題（見 M10 末尾）。Darkfield 記入 backlog，決定等上游出版。
 - 2026-10-04：傳給 `darkfield-fb`。需要回覆：Q1 補全項目加專屬標記（例 `data: {"darkfield": true}`，涵蓋 replace／merge／兩個佔位項目），不加的話 RTLume 只跳過 replace 整份、merge 列已知限制。通知：N1 別改 `source` 字串；N2 macOS `/proc/self/exe` 退回 `argv[0]` 從 PATH 啟動找不到 analyzer（讀碼推斷）；N3 RTLume 送 full didChange、宣告 `general.positionEncodings`。等回覆。
+- 2026-10-04：`darkfield-fb` 回覆（Darkfield 使用者同意）。
+  - Q1 會做：`data: {"darkfield": true}`，涵蓋一般項目（replace 與 merge）和兩個佔位項目。時程是 Darkfield 目前里程碑 merge 後的下一個 session；上線時它會通知。
+  - 上線前 RTLume 照備案：replace 整份跳過，merge 列已知限制。
+  - 它開工前會查 `completionItem/resolve`：代理不處理 resolve，會轉給 slang。若 slang 宣告 `resolveProvider`，Darkfield 項目的 resolve 會到 slang。有影響它再說。
+  - N1：`source "darkfield"` 不改，已進它的 backlog。
+  - N2：進 backlog，和 Q1 同一個里程碑。它判斷真正出錯只有兩種：PATH 前面另有不同版本的 analyzer；或 `darkfield-lsp` 是 symlink。RTLume 已傳 `canonicalPath`（M12-1 N1），symlink 情況在 RTLume 這邊不會發生。下次傳訊時順帶告知（只是通知，不單獨傳）。
+  - N3：理解正確（沒帶 range 的 didChange 當整份取代，`DocumentMessages.cpp:84-104`；代理不碰 `general.positionEncodings`）。
 
 ### M8 — 淺層 PSI（有證據才做）
 
