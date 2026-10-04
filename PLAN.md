@@ -3903,6 +3903,14 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 不修：F2 17 個近似值同一個回應，丟例外時看不出是哪個（只影響診斷，不影響偵測力）；F3 `item()` 留下沒用的 `l`/`a`/`b` 參數（無害）；F6b 「resolve 本來就不轉」沒有測試釘住（既有行為）；mutation G：`source` 用 `asString` 時單元素陣列 `["darkfield"]` 會被當成 `"darkfield"`，現行 `stringField` 已擋，嚴重度很低。
   - 第 2 輪之後只改了 PLAN，產品程式碼與測試沒動，冷讀迴圈收斂。
 - Mutation（全紅）：實作者第 1 輪 6 條、第 2 輪 M1／M2／M4／M9／M10；主對話 M3／M5／M6／M11、A（拿掉 `flag.asBoolean`）、B（守衛只在 server→client）。B 證明刪掉 resolve 測試後 client→server 方向仍由 codeAction 測試守著。
+- 已完成：完整閘門綠 → commit `b004415` → push → CI 綠（run `37173711424`，attempt 1）。
+- **下一步：M12-3**（見上方 M12-3 條目）：
+  - 假 server 端對端測試，同一份回應混 byte 與 UTF-16。
+  - 請求方向斷言：已知限制 2，標成已知限制。
+  - 真 `darkfield-lsp` 本機測試，找不到執行檔就 skip。`dev/check-real-server-tests.sh` 要先加「可選清單」。
+  - 經代理的回歸：階層面板、definition、hover、診斷。
+  - 開工前先派 surveyor 測繪假 server 測試的架構和 `check-real-server-tests.sh`。
+  - Darkfield 標記上線時，它會通知。
 
 **與 Darkfield session 溝通**
 - 找對象：`ListAgents` 找 `darkfield-*`。session 名稱每次都會變（09-30 是 `darkfield-80`，10-01 已不在）。有多個時傳給最近開的那個，訊息開頭註明「若你不是目前負責 Darkfield 的 session，請忽略」。
