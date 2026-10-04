@@ -690,6 +690,9 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
 
   - 上游 bug（未回報，先記錄）：`portTypes` 開啟時，如果一個 instantiation 裡兩個具名 port 寫在同一行，`InlayHintCollector.cpp:204-207` 會讓整個 instance 的 hint 都不見（不是只漏那一行）。
     - 2026-10-01 用 v0.3.0 實測確認，而且範圍更大：`return` 跳出整個 handler，同一敘述後面的 instance 也全沒；前面的 instance 保留（main 上程式碼相同）。正確行號是 v0.3.0／main 的 `202-206`，上面的 `204-207` 與 `dev/probes/slang_inlay_hint_probe.py` docstring 的引用是舊的。「所有 port 都在同一行就不顯示」是上游刻意的設計。2026-10-01 已回報：https://github.com/hudson-trading/slang-server/issues/555（草稿檔已刪）。
+    - 2026-10-01 維護者 AndrewNolte 回覆：願意收修這個 bug 的 PR。他另外在構想重做 port hint：方向改用箭頭，型別改成 `: <type>` 放在兩個 port 之後（沒有時程）。
+    - 2026-10-04 決定**先不送 PR**：只影響顯示（少提示，不會顯示錯的東西）；RTLume 預設 `portTypes` 是關的，使用者碰不到；維護者的重新設計可能整段換掉這段程式碼。
+    - 重新考慮的時機：(1) 想把 RTLume 的 `portTypes` 改成預設開啟；(2) 維護者在 issue 裡明確請我們送 PR，或宣布不做重新設計。
   - server 設定只吃 `.slang/server.json`（含 `.slang/local/server.json` 覆蓋層），**不**吃 `initializationOptions` 或 `workspace/configuration`；也沒有在設定重載或 re-index 後主動送 `workspace/inlayHint/refresh`——這點 M6 要顯示「目前 instance」的 active parameter values 時要注意，可能得自己觸發重新請求。
   - 已知風險（未修，留待有真的出狀況再處理）：slang 內部用的欄位是 byte（UTF-8）offset，LSP 協定用 UTF-16 code unit。探針沒有在 slang-server 原始碼裡找到欄位轉換邏輯；如果一行裡在某個 hint 位置之前出現非 ASCII 字元，byte 數與 UTF-16 code unit 數不同，hint（以及診斷）位置可能因此偏移。目前 corpus 樣本都是 ASCII，還沒有實際觀察到；只記錄風險。
 - 第 4 項（沒被引用的一般 `.sv` 出現假錯誤）：見下方 §4 M3「專案設定」小節與 `RtlumeUnitScopeIndex`/`RtlumeLspClientDescriptor` 的 diagnostics customizer。已測量的兩種假錯誤：
@@ -3952,7 +3955,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 🟡 macOS 簽章＋公證：需要使用者本人申請 Apple Developer Program（年費 99 美元）。沒簽章的 `.dmg` 在新版 macOS 上一般使用者裝不起來。
 - 🟡 商標查詢：USPTO、台灣智慧財產局商標檢索（都免費）。沒衝突就先不註冊，確定商業化再說。
 - 🟡 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。
-- ✅ portTypes 上游 issue：已送出 https://github.com/hudson-trading/slang-server/issues/555。
+- ✅ portTypes 上游 issue：已送出 https://github.com/hudson-trading/slang-server/issues/555。2026-10-01 維護者回覆願意收 PR；2026-10-04 決定先不送（理由見 M2 inlay hint 那段）。
 
 ### 之後的候選
 
