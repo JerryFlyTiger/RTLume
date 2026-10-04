@@ -3975,7 +3975,12 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 第 4 批冷讀：沒有 🔴／🟡，冷讀迴圈收斂。2 則 ⚪ 不修：
   - 「setUp 失敗時 tearDown 清目錄」沒有回歸測試守著：S1 下測試本來就紅（紅因是 boom），平台改了 `defaultRunBare` 也只會默默洩漏。S1 是一次性手動驗證，不是覆蓋。
   - `createdDirs.add(dir)` 必須緊接 `createTempDirectory` 的順序要求沒寫進註解。往後挪才會洩漏，且不會報錯。
-- 下一步：完整閘門 → commit → push → 看 CI。之後做 D3（見 M12-3 規格決定）。
+- 已完成：完整閘門綠（`:plugin:test` 實際執行）→ commit `32deec7`（M12-3a）→ push → CI 綠（run `37185630972`，attempt 1）。
+- **接手點（2026-10-04，M12-3a 完成）：下一步 D3**，規格見上方「M12-3 規格決定」的 D3 與「D3 另外要做」三項。開工順序：
+  1. 先實驗 skip 機制：JUnit3（`CodeInsightFixtureTestCase`）＋ Gradle JUnit4 runner 下，`Assume` 在 XML 報 skipped 還是 error。用一個暫時的測試 class 試，結果記進 PLAN 再刪掉。
+  2. 派 implementer（60 次預算；可能要拆成「測試 class＋skip」與「洩漏檢查＋`check-real-server-tests.test.sh` 原始檔存在檢查」兩份）。
+  3. 洩漏檢查（`RtlumeHeavyLspTestCase.kt:123-127`）要認 darkfield-lsp／analyzer 與 `stdio_fake_server.py`（D2 F3），順帶處理第 2 批 ⚪5。
+  4. 驗收時看真實 XML：本機有 darkfield 時要真的跑（不是 skip）；CI 沒有 darkfield，`check-real-server-tests.sh` 要印 note 而不是紅（D1 ⚪9）。
 - 主對話 D2 mutation（reviewer P1–P12，對第 2 批的 tearDown 修法跑）：**12 條全紅，且紅的測試和 reviewer 預測完全一致**；BASE 綠。
   - P1 守衛拿掉、P2 `source` 規則拿掉、P3 `data.darkfield` 規則拿掉、P4 繞過轉碼器、P5 不記請求 URI、P6 請求方向不轉、P7 方向反轉、P8 fixture 改純 ASCII、P9a／P9b 劇本拿掉標記、P10 不發診斷、P11 不 flush log、P12 不刪暫存目錄。
   - 修法後除了 P12 故意留下的，暫存目錄不再洩漏。
