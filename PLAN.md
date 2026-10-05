@@ -3798,7 +3798,7 @@ M9 後 surveyor 盤點 PLAN 全部待辦，能直接做的程式碼項目只剩�
   - 通過後只 add 並 commit 這三個路徑（`git add` 這三個之後 `git commit -- LICENSE README.md dev/upstream-issues`），index 裡的 M10-2 保持原狀。
   - PLAN.md 的相關改動（D11、D12、§4「公開發佈前」、§7 One Dark 一列、M10 末尾這幾條）跟著 M10 一起 commit。
 
-### M12 — Darkfield 支援（2026-10-01 規劃，未開工）
+### M12 — Darkfield 支援（2026-10-01 規劃，2026-10-06 完成）
 
 目標：RTLume 經 Darkfield 的 `darkfield-lsp` 拿到 UVM 語意（config_db 診斷、`"` 觸發的 field 補全），slang 原有功能不退步。
 
@@ -4054,7 +4054,11 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - 修（只動 PLAN，最後一輪，只記錄）：⚪1 補接手點；⚪2 補 mutation 對偶。R2b 是對照組（綠不證明防線）；對偶是 M4。
     - 主對話再跑兩條，都和預測一致：M4（R1 ＋ fixture 中文換 ASCII）綠，證明中文必要；M5 反向（R5d ＋ 刪掉 id 13 那行）綠，證明 pending 請求必要。都 skipped=0。
     - 不修：⚪3 直接 range 斷言在判定上不獨立（apply 斷言也會紅），只改善訊息；也把測試綁在 Darkfield「range 不含引號」的選擇，`CompletionSite.h:35` 明文規定，可接受。⚪4 `waitWithEventsDispatching` 有 `Supplier<String>` overload，可省掉 try/catch；現行寫法可用。⚪5 單元測試 KDoc 的「比真實更嚴」只對請求方向成立，回應方向兩者相同。
-  - 接手點（2026-10-06）：兩批都已冷讀、已 `git add -A`。下一步完整閘門 `dev/gate.sh` → commit（M12-3c）→ push → 看 CI（CI 上 `RtlumeRealDarkfieldTest` 應 ran 0 of 7、印 note）。
+  - 已完成（2026-10-06）：完整閘門綠（`:plugin:test` 實際執行）→ commit `2c2ffdf`（M12-3c）→ push → CI 綠（run `37387182389`；`RtlumeRealDarkfieldTest` ran 0 of 7、印 note 不紅）。
+  - **M12 完成。** 留著的只有外部等待項：
+    - Darkfield 統一位置編碼後，把請求方向的已知限制 2 斷言翻成 UTF-16（`RtlumeStdioFakeServerDarkfieldTest`），並重看轉碼器是否該停用。
+    - 上游 slang-server 出版含 `a85abe3` 的 release 時通知 Darkfield（見「與 Darkfield session 溝通」）。
+  - 下一個里程碑還沒排：M8 要有證據才做；公開發佈前的項目使用者決定延後；其餘在「之後的候選」。
 - （歷史）接手點（2026-10-06，M12-3b 完成）：下一步 M12-3c，內容見下方「M12-3b commit 之後的下一份工作」。開工前本機 Darkfield 要先重建到 `5414039` 以後。
 - （歷史）M12-3b 收尾順序：完整閘門 `dev/gate.sh` → commit（M12-3b）→ push → 看 CI（CI 上 `RtlumeRealDarkfieldTest` 應全 skip，`check-real-server-tests.sh` 印 note；Stdio 測試的正向斷言在 Linux 驗 `commandLine()` 假設）。
   - **2026-10-04 Darkfield 通知（main `5414039`，尚未 push 到 GitHub）**：
