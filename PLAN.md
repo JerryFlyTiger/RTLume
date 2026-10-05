@@ -4044,7 +4044,18 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 已完成（2026-10-06）：完整閘門綠（`:plugin:test` 實際執行；本機 `check-real-server-tests.sh` 顯示 `RtlumeRealDarkfieldTest` ran 6 of 6）→ commit `7724b74`（M12-3b）→ push → CI 綠（run `37357271642`）。
   - CI：`RtlumeRealDarkfieldTest` ran 0 of 6、印 note 不紅；stdio 測試的正向斷言在 Linux 通過，`commandLine()` 帶腳本路徑的假設成立。
   - 同一次 push 觸發兩個 run（`37357271568` 同秒建立），被 `concurrency` 取消一個。GitHub 端重複事件，無害。
-- **接手點（2026-10-06，M12-3b 完成）：下一步 M12-3c**，內容見下方「M12-3b commit 之後的下一份工作」。開工前本機 Darkfield 要先重建到 `5414039` 以後。
+- **M12-3c 進度（2026-10-06）**
+  - 第 1 批（已 stage）：`RtlumeRealDarkfieldTest.testUvmFieldCompletionAfterCjkCommentCarriesMarkerAndApplyReplacesTypedPrefix`（真 Darkfield，field 名稱字串內請求補全，游標前有 `/*中文*/`、游標在行尾；斷言 `data.darkfield == true`、textEdit 範圍是 UTF-16）；`LspPositionTranscoderTest.testResolveResponseWithoutUriIsNotConvertedWhileCompletionResponseIs`。本機 Darkfield 執行檔已帶標記，不必重建。implementer 自跑 MA–MD 全部如預期。
+  - 第 1 輪冷讀：沒有 🔴／🟡，7 則 ⚪。
+    - 修（第 2 批，unstaged）：⚪1 註解「左移 2 欄」改 4 欄（兩個 CJK 字元）；⚪2 逾時訊息的 `seen` 在呼叫前求值永遠是 `[]`，改 catch 後重丟；⚪3 請求沒帶 `CompletionContext`，註解改成「在 field 名稱字串內請求補全」，不涵蓋觸發字元與 LookupElement 套用路徑；加直接的 range start／end 斷言；⚪5 resolve 前加一個 pending 的 completion 請求（id 13），擋「借用等待中請求的 URI」；⚪6 KDoc 說明測試的 resolve 請求刻意不帶標記。
+    - 不修：⚪4 斷言 A 只有換舊版 Darkfield 才打得到，轉碼器整個停用時這條測試仍綠；端到端換算由 definition／hover 等既有測試守。⚪7 外觀（import 順序、`FileDocumentManager` 與 `myFixture.editor.document` 不一致、同義反覆的行號斷言、區域變數與函式同名）。⚪6 後半：測試固定了「所有 resolve 回應原樣通過」，若 slang 的 resolve 其實回 byte 欄會擋住日後修正；沒有證據 slang 會這樣，記錄不處理。
+  - 主對話 mutation（第 2 批）：R1（`isDarkfieldOwned` data 規則 `return false`）紅，訊息是 `range.start column off by -4`，不是逾時；R2b（只把 fixture 中文換 ASCII）綠；R5d（沒有 URI 時借用 `clientRequests` 裡等待中的 URI）紅，在 resolve 原樣通過的斷言。三條都 skipped=0。
+  - 第 2 輪冷讀（第 2 批）：沒有 🔴／🟡，5 則 ⚪。range 預期值經 Darkfield `CompletionSite.cpp:288-297` 確認（`replaceBegin` 是引號後的 `v`；start 49、end 51，R1 下 45／47）。
+    - 修（只動 PLAN，最後一輪，只記錄）：⚪1 補接手點；⚪2 補 mutation 對偶。R2b 是對照組（綠不證明防線）；對偶是 M4。
+    - 主對話再跑兩條，都和預測一致：M4（R1 ＋ fixture 中文換 ASCII）綠，證明中文必要；M5 反向（R5d ＋ 刪掉 id 13 那行）綠，證明 pending 請求必要。都 skipped=0。
+    - 不修：⚪3 直接 range 斷言在判定上不獨立（apply 斷言也會紅），只改善訊息；也把測試綁在 Darkfield「range 不含引號」的選擇，`CompletionSite.h:35` 明文規定，可接受。⚪4 `waitWithEventsDispatching` 有 `Supplier<String>` overload，可省掉 try/catch；現行寫法可用。⚪5 單元測試 KDoc 的「比真實更嚴」只對請求方向成立，回應方向兩者相同。
+  - 接手點（2026-10-06）：兩批都已冷讀、已 `git add -A`。下一步完整閘門 `dev/gate.sh` → commit（M12-3c）→ push → 看 CI（CI 上 `RtlumeRealDarkfieldTest` 應 ran 0 of 7、印 note）。
+- （歷史）接手點（2026-10-06，M12-3b 完成）：下一步 M12-3c，內容見下方「M12-3b commit 之後的下一份工作」。開工前本機 Darkfield 要先重建到 `5414039` 以後。
 - （歷史）M12-3b 收尾順序：完整閘門 `dev/gate.sh` → commit（M12-3b）→ push → 看 CI（CI 上 `RtlumeRealDarkfieldTest` 應全 skip，`check-real-server-tests.sh` 印 note；Stdio 測試的正向斷言在 Linux 驗 `commandLine()` 假設）。
   - **2026-10-04 Darkfield 通知（main `5414039`，尚未 push 到 GitHub）**：
     - Q1 上線：Darkfield 的補全項目都帶 `"data": {"darkfield": true}`（JSON boolean），涵蓋一般候選、索引建立中佔位、slang 重啟中佔位，replace／merge 兩種形狀。診斷 `source` 仍是 `"darkfield"`。

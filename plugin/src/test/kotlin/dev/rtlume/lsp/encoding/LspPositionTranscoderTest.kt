@@ -463,4 +463,33 @@ class LspPositionTranscoderTest : TestCase() {
         val resp = bytes("""{"jsonrpc":"2.0","id":27,"result":[${item("d", """{"darkfield":true}""")},${item("e", null, "darkfield")}]}""")
         assertSame(resp, t.serverToClient(resp))
     }
+
+    /**
+     * Darkfield completion items sent by the IDE as `completionItem/resolve` are forwarded by the proxy to slang, which
+     * answers with an item that has no `data.darkfield` marker but whose textEdit is still UTF-16. The resolve request
+     * params are the item itself (no `textDocument`), so no URI is recorded and the response must pass through as is.
+     * The contrast case: the same columns in a `textDocument/completion` response are byte columns and are converted.
+     * A real IDE resolve request carries the Darkfield item's `data.darkfield` (the request side marks it to be skipped);
+     * this test's resolve request deliberately has no marker and relies only on "no URI" to be skipped, so it is
+     * stricter than the real situation.
+     */
+    fun testResolveResponseWithoutUriIsNotConvertedWhileCompletionResponseIs() {
+        val t = initialized()
+        open(t, uriA, "$emo\n")
+        t.clientToServer(bytes("""{"jsonrpc":"2.0","id":12,"method":"textDocument/completion","params":{"textDocument":{"uri":"$uriA"},"position":{"line":0,"character":26}}}"""))
+        val compResp = """{"jsonrpc":"2.0","id":12,"result":{"isIncomplete":false,"items":[{"label":"s","textEdit":{"range":${range(0, 30, 45)},"newText":"s"}}]}}"""
+        val item = json(t.serverToClient(bytes(compResp))).getAsJsonObject("result").getAsJsonArray("items")[0].asJsonObject
+        assertEquals("same document, byte columns of a completion response are converted", 26 to 41, chars(item.getAsJsonObject("textEdit").getAsJsonObject("range")))
+
+        // The IDE resolves after it has received the completion response, so a "last seen URI" is available here and
+        // a transcoder that fell back to it would convert below. Column 26 is u16 of the name, byte 30; the resolve
+        // response carries u16 columns, so a conversion would be observable.
+        // A second completion request (id 13, same uriA) is left unanswered so it is still pending during the resolve.
+        // It blocks an implementation that, lacking a URI, borrows the URI of a request that is still awaiting a response.
+        t.clientToServer(bytes("""{"jsonrpc":"2.0","id":13,"method":"textDocument/completion","params":{"textDocument":{"uri":"$uriA"},"position":{"line":0,"character":26}}}"""))
+        val resolveReq = bytes("""{"jsonrpc":"2.0","id":11,"method":"completionItem/resolve","params":{"label":"df_item","textEdit":{"range":${range(0, 26, 41)},"newText":"df_item"}}}""")
+        assertSame(resolveReq, t.clientToServer(resolveReq))
+        val resolveResp = bytes("""{"jsonrpc":"2.0","id":11,"result":{"label":"df_item","textEdit":{"range":${range(0, 26, 41)},"newText":"df_item"}}}""")
+        assertSame("resolve response has no URI context, must be forwarded unchanged", resolveResp, t.serverToClient(resolveResp))
+    }
 }

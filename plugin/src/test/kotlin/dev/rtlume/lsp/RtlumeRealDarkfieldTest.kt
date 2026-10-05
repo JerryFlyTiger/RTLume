@@ -9,6 +9,9 @@ import com.intellij.testFramework.PlatformTestUtil
 import dev.rtlume.project.RtlumeCompilationSource
 import dev.rtlume.project.RtlumeProjectSettings
 import dev.rtlume.settings.RtlumeSettings
+import com.intellij.openapi.fileEditor.FileDocumentManager
+import org.eclipse.lsp4j.CompletionItem
+import org.eclipse.lsp4j.CompletionParams
 import org.eclipse.lsp4j.DefinitionParams
 import org.eclipse.lsp4j.ExecuteCommandParams
 import org.eclipse.lsp4j.Hover
@@ -33,7 +36,7 @@ import java.io.File
  * The skip needs [JUnit38AssumeSupportRunner]: under plain JUnit3 an `Assume` failure is reported as a failure.
  * The `Assume` must come after `super.setUp()` (tearDown runs even when setUp throws, and needs `project`).
  *
- * TODO: once Darkfield marks completion items with `data.darkfield`, add a completion assertion.
+ * Darkfield must be at or after commit 5414039 (completion items carry `data.darkfield`).
  */
 @RunWith(JUnit38AssumeSupportRunner::class)
 class RtlumeRealDarkfieldTest : RtlumeHeavyLspTestCase() {
@@ -238,5 +241,110 @@ class RtlumeRealDarkfieldTest : RtlumeHeavyLspTestCase() {
         assertEquals(listOf("undef_df_x"), found.map { doc.substring(it.startOffset, it.endOffset) })
         assertEquals(doc.indexOf("undef_df_x"), found.single().startOffset)
         // No "not a Darkfield message" assertion: the matchEntire regex above already excludes Darkfield messages.
+    }
+
+    // ---- UVM field completion requested inside the field-name string (PLAN.md M12-3c; sample: Darkfield tests/ProxyIntegrationTests.cpp) ----
+
+    /**
+     * The get line has CJK before the cursor; the cursor is at the END of the line.
+     *
+     * KNOWN LIMITATION (PLAN.md M12-2 known limitation 2): the transcoder converts the completion request `position`
+     * to UTF-8 bytes (here +4 columns for the two CJK chars) and Darkfield's analyzer reads it as UTF-16. With the
+     * cursor at the end of the line the extra columns are clamped to the end of the line (Darkfield
+     * `src/lsp/Utf16.cpp`), so the request still lands in the field-name string. This test therefore only checks the
+     * RESPONSE direction: assertion A the `vif_key` item carries `data.darkfield == true`, assertion B applying its
+     * textEdit (UTF-16 range, not converted by the transcoder) turns `"vi` into `"vif_key` and leaves the CJK and
+     * everything before it unchanged. A converter that treated the range as bytes would shift start and end 4 columns
+     * left (two CJK chars, 2 columns each).
+     *
+     * The request carries no `CompletionContext`, so it is not `"`-triggered: it is a manual completion request made
+     * inside the field-name string (Darkfield's own sample sends it the same way). This test does not cover trigger
+     * characters or the platform's LookupElement apply path.
+     */
+    fun testUvmFieldCompletionAfterCjkCommentCarriesMarkerAndApplyReplacesTypedPrefix() {
+        val setText = "package pa;\n" +
+            "  import uvm_pkg::*;\n" +
+            "  class env_c;\n" +
+            "    function void build();\n" +
+            "      uvm_config_db#(int)::set(null, \"*\", \"vif_key\", 1);\n" +
+            "    endfunction\n" +
+            "  endclass\n" +
+            "endpackage\n"
+        val getLine = "      /*中文*/ uvm_config_db#(int)::get(this, \"\", \"vi"
+        val getText = "package pb;\n" +
+            "  import uvm_pkg::*;\n" +
+            "  class drv_c extends uvm_component;\n" +
+            "    function void build();\n" +
+            "      int v;\n" +
+            "$getLine\n" +
+            "    endfunction\n" +
+            "  endclass\n" +
+            "endpackage\n"
+        val setFile = myFixture.addFileToProject("df_cc_set.sv", setText)
+        val getFile = myFixture.addFileToProject("df_cc_get.sv", getText)
+        myFixture.configureFromExistingVirtualFile(setFile.virtualFile)
+        openFileAndWaitForLspClient(setFile.virtualFile, 60)
+        myFixture.configureFromExistingVirtualFile(getFile.virtualFile)
+        openFileAndWaitForLspClient(getFile.virtualFile, 60)
+
+        val doc = FileDocumentManager.getInstance().getDocument(getFile.virtualFile)!!
+        val lineNo = 5
+        assertEquals(getLine, getText.lines()[lineNo])
+        val lineEnd = doc.getLineEndOffset(lineNo)
+        val position = getLsp4jPosition(doc, lineEnd)
+        val uri = client().descriptor.getFileUri(getFile.virtualFile)
+
+        var hit: CompletionItem? = null
+        var seen: List<String> = emptyList()
+        try {
+            PlatformTestUtil.waitWithEventsDispatching(
+                "no `vif_key` completion from Darkfield within 60s",
+                {
+                    val r = client().sendRequestSync(15_000) { server ->
+                        server.textDocumentService.completion(CompletionParams(TextDocumentIdentifier(uri), position))
+                    }
+                    val items = when {
+                        r == null -> emptyList()
+                        r.isLeft -> r.left
+                        else -> r.right.items
+                    }
+                    seen = items.map { it.label }
+                    hit = items.firstOrNull { it.label == "vif_key" }
+                    hit != null
+                },
+                60,
+            )
+        } catch (e: AssertionError) {
+            // The wait message is built before waiting, so add the labels seen so far here.
+            throw AssertionError("${e.message}, last labels $seen", e)
+        }
+        val item = hit!!
+
+        // A: the marker survives the proxy and the transcoder. CompletionItem.data is a Gson JsonObject here.
+        val data = item.data as? com.google.gson.JsonObject
+        assertNotNull("vif_key item has no JSON object data: ${item.data}", data)
+        assertEquals("data.darkfield must be JSON true: $data", true, data!!.get("darkfield")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean)
+
+        // B: apply the textEdit to the document text (UTF-16 columns) and compare the whole line.
+        val edit = item.textEdit?.left ?: error("vif_key item has no textEdit: $item")
+        val text = doc.text
+        fun offsetOf(p: Position) = doc.getLineStartOffset(p.line) + p.character
+        assertEquals(
+            "range.start column off by ${edit.range.start.character - (getLine.length - 2)} (UTF-16): ${edit.range}",
+            Position(lineNo, getLine.length - 2),
+            edit.range.start,
+        )
+        assertEquals(
+            "range.end column off by ${edit.range.end.character - getLine.length} (UTF-16): ${edit.range}",
+            Position(lineNo, getLine.length),
+            edit.range.end,
+        )
+        val applied = text.substring(0, offsetOf(edit.range.start)) + edit.newText + text.substring(offsetOf(edit.range.end))
+        assertEquals(
+            "applied textEdit ${edit.range} newText='${edit.newText}' must turn `\"vi` into `\"vif_key`",
+            getLine + "f_key",
+            applied.lines()[lineNo],
+        )
+        assertEquals(text.lines().size, applied.lines().size)
     }
 }
