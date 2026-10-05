@@ -4041,9 +4041,11 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - M5 正向：`RTLUME_DARKFIELD_UVM_SRC` 從目錄 A 改成目錄 B（都存在）會重跑。原序列改的是 LSP 變數，這半補上。
   - ⚪2 舊接手點標題已標「（歷史）」（第 8 批，只動 PLAN）。
   - 不修：⚪3 `RTLUME_DARKFIELD_LSP` 指向目錄（例如 `.`）時整個目錄仍會變成 input；`RTLUME_DARKFIELD_UVM_SRC` 給相對路徑時 Gradle 以 daemon cwd、測試以 `plugin/` 解析。實務上沒人這樣設。⚪4 註解沒有守衛。`darkfieldLspEnv` 被 ABSOLUTE 路徑指紋涵蓋，是冗餘但無害。
-- **接手點（2026-10-06）**：
-  - index = 第 5–8 批，冷讀已收斂（第 8 批只有 PLAN 紀錄）。
-  - 下一步：完整閘門 `dev/gate.sh` → commit（M12-3b）→ push → 看 CI（CI 上 `RtlumeRealDarkfieldTest` 應全 skip，`check-real-server-tests.sh` 印 note；Stdio 測試的正向斷言在 Linux 驗 `commandLine()` 假設）。
+- 已完成（2026-10-06）：完整閘門綠（`:plugin:test` 實際執行；本機 `check-real-server-tests.sh` 顯示 `RtlumeRealDarkfieldTest` ran 6 of 6）→ commit `7724b74`（M12-3b）→ push → CI 綠（run `37357271642`）。
+  - CI：`RtlumeRealDarkfieldTest` ran 0 of 6、印 note 不紅；stdio 測試的正向斷言在 Linux 通過，`commandLine()` 帶腳本路徑的假設成立。
+  - 同一次 push 觸發兩個 run（`37357271568` 同秒建立），被 `concurrency` 取消一個。GitHub 端重複事件，無害。
+- **接手點（2026-10-06，M12-3b 完成）：下一步 M12-3c**，內容見下方「M12-3b commit 之後的下一份工作」。開工前本機 Darkfield 要先重建到 `5414039` 以後。
+- （歷史）M12-3b 收尾順序：完整閘門 `dev/gate.sh` → commit（M12-3b）→ push → 看 CI（CI 上 `RtlumeRealDarkfieldTest` 應全 skip，`check-real-server-tests.sh` 印 note；Stdio 測試的正向斷言在 Linux 驗 `commandLine()` 假設）。
   - **2026-10-04 Darkfield 通知（main `5414039`，尚未 push 到 GitHub）**：
     - Q1 上線：Darkfield 的補全項目都帶 `"data": {"darkfield": true}`（JSON boolean），涵蓋一般候選、索引建立中佔位、slang 重啟中佔位，replace／merge 兩種形狀。診斷 `source` 仍是 `"darkfield"`。
     - N2：macOS 上 darkfield-lsp 自己找同目錄的 analyzer，不必給 `--analyzer`。RTLume 本來就沒給，不用改。
