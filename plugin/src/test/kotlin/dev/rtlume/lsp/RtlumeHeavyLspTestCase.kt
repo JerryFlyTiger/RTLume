@@ -57,12 +57,21 @@ abstract class RtlumeHeavyLspTestCase : CodeInsightFixtureTestCase<ModuleFixture
                 { LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java).isEmpty() },
                 10,
             )
-            PlatformTestUtil.waitWithEventsDispatching(
-                "slang-server child process still alive after stopClients",
-                { slangServerChildProcesses().isEmpty() },
-                // LspClientImpl may wait up to 10 s for `shutdown`, then 1 s before force-killing.
-                20,
-            )
+            try {
+                PlatformTestUtil.waitWithEventsDispatching(
+                    "LSP child process still alive after stopClients",
+                    { lspChildProcesses().isEmpty() },
+                    // LspClientImpl may wait up to 10 s for `shutdown`, then 1 s before force-killing.
+                    20,
+                )
+            } catch (e: AssertionError) {
+                // The wait message is built before waiting, so name the survivors here, then kill them so they
+                // neither outlive the JVM nor get excluded from a later test's preexistingChildPids.
+                val survivors = lspChildProcesses()
+                val names = survivors.map { describe(it) }
+                survivors.forEach { it.destroyForcibly() }
+                throw AssertionError("${e.message}: $names", e)
+            }
         } finally {
             try {
                 super.tearDown()
@@ -117,12 +126,34 @@ abstract class RtlumeHeavyLspTestCase : CodeInsightFixtureTestCase<ModuleFixture
     }
 
     /**
-     * slang-server descendants of this JVM that did not exist before [setUp].
-     * Matches the native binary by executable path; a shell-script wrapper would not match.
+     * LSP-related descendants of this JVM that did not exist before [setUp]: slang-server, darkfield-lsp and
+     * darkfield-analyzer (native binaries, matched by executable path) and the python3 stdio fake server
+     * (`stdio_fake_server.py`; its executable is the python interpreter, so it is matched on the command line).
+     * A shell-script wrapper would not match. A grandchild whose parent died first is reparented to PID 1 and is no
+     * longer a descendant of this JVM, so this leak check cannot see it; the platform's `killProcessTree` normally
+     * kills the whole tree.
+     *
+     * Verified on macOS (2026-10-04, JDK `ProcessHandle.info()` on a shebang python script): `command()` is the
+     * Python interpreter and `commandLine()`/`arguments()` include the script path. Linux is an assumption (the JDK
+     * reads /proc/<pid>/cmdline there, which should carry the same arguments) and has not been verified.
      */
-    protected fun slangServerChildProcesses(): List<ProcessHandle> =
+    protected fun lspChildProcesses(): List<ProcessHandle> =
         ProcessHandle.current().descendants()
             .filter { it.pid() !in preexistingChildPids }
-            .filter { it.info().command().orElse("").endsWith("/slang-server") }
+            .filter { isLspProcess(it) }
             .toList()
+
+    private fun isLspProcess(handle: ProcessHandle): Boolean {
+        val info = handle.info()
+        val command = info.command().orElse("")
+        if (lspExecutableSuffixes.any { command.endsWith(it) }) return true
+        return info.commandLine().orElse("").contains("stdio_fake_server.py")
+    }
+
+    private fun describe(handle: ProcessHandle): String =
+        "pid ${handle.pid()}: ${handle.info().commandLine().orElse(handle.info().command().orElse("?"))}"
+
+    private companion object {
+        val lspExecutableSuffixes = listOf("/slang-server", "/darkfield-lsp", "/darkfield-analyzer")
+    }
 }

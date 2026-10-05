@@ -1,6 +1,7 @@
 #!/bin/bash
 # Self-test for dev/check-real-server-tests.sh: fake TEST-<fqcn>.xml reports in a temp dir
 # (via RTLUME_TEST_RESULTS_DIR) and the checker's exit code for normal and optional classes.
+# Also checks that every optional class still has its source file, declaring its package and class name.
 # Usage: dev/check-real-server-tests.test.sh
 set -u -o pipefail
 
@@ -50,6 +51,30 @@ build() {
 
 PASS=0
 FAIL=0
+
+# A missing report for an optional class is only a note, so renaming or moving its test class
+# would make the checker pass silently forever. Pin each optional class to its source file.
+for o in "${OPTIONAL[@]}"; do
+  src="$HERE/../plugin/src/test/kotlin/${o//.//}.kt"
+  if [ -f "$src" ]; then
+    echo "PASS  optional $o has a source file"; PASS=$((PASS + 1))
+  else
+    echo "FAIL  optional $o has no source file at plugin/src/test/kotlin/${o//.//}.kt"; FAIL=$((FAIL + 1))
+    continue
+  fi
+  if grep -Eq "^package ${o%.*}$" "$src"; then
+    echo "PASS  optional $o: source declares package ${o%.*}"; PASS=$((PASS + 1))
+  else
+    echo "FAIL  optional $o: source has no line 'package ${o%.*}'"; FAIL=$((FAIL + 1))
+  fi
+  # Annotations may sit on their own lines; the name may be followed by ' :', '(' or end of line.
+  if grep -Eq "^[A-Za-z ]*class ${o##*.}( *:|\(|[ {]*$)" "$src"; then
+    echo "PASS  optional $o: source declares class ${o##*.}"; PASS=$((PASS + 1))
+  else
+    echo "FAIL  optional $o: source does not declare class ${o##*.}"; FAIL=$((FAIL + 1))
+  fi
+done
+
 # expect <name> <want-exit> <class-or-empty> <kind>
 expect() {
   local name="$1" want="$2" target="$3" kind="$4" dir="$WORK/$1"

@@ -93,6 +93,14 @@ class RtlumeStdioFakeServerDarkfieldTest : RtlumeHeavyLspTestCase() {
     private fun openFixture() = myFixture.addFileToProject("darkfield_mix.sv", text).also {
         myFixture.configureFromExistingVirtualFile(it.virtualFile)
         openFileAndWaitForLspClient(it.virtualFile)
+        // Guards the `commandLine()` match on stdio_fake_server.py in RtlumeHeavyLspTestCase.lspChildProcesses: if
+        // commandLine() did not carry the script path, the tearDown leak check would silently see nothing. On the
+        // Linux CI this is what verifies the assumption "Linux commandLine() contains the script path".
+        assertTrue(
+            "lspChildProcesses() found no stdio_fake_server.py process; the leak check would be blind " +
+                "(commandLine() of a python script process does not contain the script path on this OS?)",
+            lspChildProcesses().isNotEmpty(),
+        )
     }
 
     fun testMixedDiagnosticsEachCoverExactlyTheirIdentifier() {

@@ -191,7 +191,7 @@ class RtlumeRealServerFeatureTest : RtlumeHeavyLspTestCase() {
                 },
             )
 
-            val childProcesses = slangServerChildProcesses()
+            val childProcesses = lspChildProcesses()
             assertTrue("expected at least one slang-server child process once the client reached Running", childProcesses.isNotEmpty())
             childProcesses.forEach { it.destroyForcibly() }
 

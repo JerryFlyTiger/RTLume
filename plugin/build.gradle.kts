@@ -105,6 +105,25 @@ tasks.test {
     inputs.files(fileTree("../product/resources"), file("../product/build/src/RTLumeProperties.kt"))
         .withPropertyName("productWiringFiles")
         .withPathSensitivity(PathSensitivity.RELATIVE)
+
+    // RtlumeRealDarkfieldTest reads the Darkfield binaries and two environment variables, and skips itself when they
+    // are missing. Declare them as inputs, otherwise installing or rebuilding Darkfield (or changing the variables)
+    // leaves :plugin:test UP-TO-DATE and the skipped/ran result stale. Missing files are fine for inputs.files
+    // (recorded as absent). The UVM source dir is large, so only whether it exists is recorded.
+    val darkfieldLsp = providers.environmentVariable("RTLUME_DARKFIELD_LSP")
+        // The test reads an empty value as File(""), which is not a file, and skips. Here File("") would resolve to
+        // the project dir and make all of plugin/ (build output included) an input, so map it to a missing path.
+        .map { it.ifEmpty { "/nonexistent/empty-RTLUME_DARKFIELD_LSP" } }
+        .orElse(providers.systemProperty("user.home").map { "$it/My_Projects/Darkfield/build/src/darkfield-lsp" })
+    val darkfieldUvmSrc = providers.environmentVariable("RTLUME_DARKFIELD_UVM_SRC")
+        .orElse(providers.systemProperty("user.home").map { "$it/My_Projects/Darkfield/third_party/uvm/src" })
+    inputs.property("darkfieldLspEnv", providers.environmentVariable("RTLUME_DARKFIELD_LSP").orElse(""))
+    inputs.property("darkfieldUvmSrcEnv", providers.environmentVariable("RTLUME_DARKFIELD_UVM_SRC").orElse(""))
+    inputs.property("darkfieldUvmSrcExists", darkfieldUvmSrc.map { File(it).isDirectory })
+    // darkfield-lsp finds darkfield-analyzer in its own directory.
+    inputs.files(darkfieldLsp.map { File(it) }, darkfieldLsp.map { File(File(it).parentFile, "darkfield-analyzer") })
+        .withPropertyName("darkfieldBinaries")
+        .withPathSensitivity(PathSensitivity.ABSOLUTE)
 }
 
 intellijPlatform {

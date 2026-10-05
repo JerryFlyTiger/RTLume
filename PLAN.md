@@ -3976,11 +3976,82 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 「setUp 失敗時 tearDown 清目錄」沒有回歸測試守著：S1 下測試本來就紅（紅因是 boom），平台改了 `defaultRunBare` 也只會默默洩漏。S1 是一次性手動驗證，不是覆蓋。
   - `createdDirs.add(dir)` 必須緊接 `createTempDirectory` 的順序要求沒寫進註解。往後挪才會洩漏，且不會報錯。
 - 已完成：完整閘門綠（`:plugin:test` 實際執行）→ commit `32deec7`（M12-3a）→ push → CI 綠（run `37185630972`，attempt 1）。
-- **接手點（2026-10-04，M12-3a 完成）：下一步 D3**，規格見上方「M12-3 規格決定」的 D3 與「D3 另外要做」三項。開工順序：
-  1. 先實驗 skip 機制：JUnit3（`CodeInsightFixtureTestCase`）＋ Gradle JUnit4 runner 下，`Assume` 在 XML 報 skipped 還是 error。用一個暫時的測試 class 試，結果記進 PLAN 再刪掉。
-  2. 派 implementer（60 次預算；可能要拆成「測試 class＋skip」與「洩漏檢查＋`check-real-server-tests.test.sh` 原始檔存在檢查」兩份）。
-  3. 洩漏檢查（`RtlumeHeavyLspTestCase.kt:123-127`）要認 darkfield-lsp／analyzer 與 `stdio_fake_server.py`（D2 F3），順帶處理第 2 批 ⚪5。
-  4. 驗收時看真實 XML：本機有 darkfield 時要真的跑（不是 skip）；CI 沒有 darkfield，`check-real-server-tests.sh` 要印 note 而不是紅（D1 ⚪9）。
+- （歷史）接手點（2026-10-04，M12-3a 完成）：下一步 D3，規格見上方「M12-3 規格決定」的 D3 與「D3 另外要做」三項。開工順序：
+  1. ✅ 先實驗 skip 機制（2026-10-04，暫時 class 繼承 `RtlumeHeavyLspTestCase`，XML 用 init script 導到 scratchpad 讀，已刪）：
+     - 不加 runner：`Assume` 報成 **failure**（`AssumptionViolatedException`），不能用。
+     - `shouldRunTest() = false`：報成**通過**、`skipped="0"`、time 0。檢查腳本會把它當成真的跑過，不能用。
+     - **採用 `@RunWith(com.intellij.testFramework.JUnit38AssumeSupportRunner::class)`**（`UsefulTestCase` KDoc 推薦的做法）：`Assume` 寫在測試方法裡、或寫在 `super.setUp()` 之後，都報 `skipped`；同 class 其他測試照常跑；真的 `fail()` 仍報 failure。
+     - `Assume` 要放在 `super.setUp()` **之後**：放在之前，tearDown 照樣跑（見第 3 批冷讀），`project` 還沒建，`stopClients` 會出錯。
+  - D3 實際拆法（2026-10-04）：D3a-1（implementer）洩漏檢查＋class 骨架＋descriptor＋CFGDB-001；D3a-2（implementer）經代理的 slang 回歸 4 個測試；D3b（主對話）自測加原始檔存在檢查。三份都交件後一起冷讀，算第 5 批。
+  - D3b 完成：`check-real-server-tests.test.sh` 29 條。新 class 建立前那條紅、建立後綠，兩面都看過。
+  - D3a-1 完成（未冷讀）：
+    - `RtlumeHeavyLspTestCase`：`slangServerChildProcesses` 改名 `lspChildProcesses`，認 slang-server、darkfield-lsp、darkfield-analyzer（`command()` 後綴）與 `stdio_fake_server.py`（`commandLine()`）。逾時訊息附上還活著的程序。macOS 已實驗 `commandLine()` 拿得到腳本路徑；Linux 是假設。
+    - 洩漏檢查的新分支**沒做 mutation**，冷讀時要設計。
+    - tearDown 順序讀碼確認：洩漏等待在基底 tearDown 裡，stdio 測試在它之後才刪目錄。第 2 批 ⚪5 由此解決。
+    - **規格前提錯誤**：CFGDB-001 的 range 是 get 呼叫的起點 `uvm_config_db`（Darkfield `src/analysis/ConfigDbTypeMismatch.cpp:459-520`，`anchor->location`），不是 field 字串。中文註解改放在 `void'(uvm_config_db…` 之前，斷言改成蓋到該處的 `uvm_config_db`。主對話接受：測的仍是「同一行前面有中文時，轉碼器跳過 Darkfield 項目」。
+    - 本機真的跑：tests=2 skipped=0；`RTLUME_DARKFIELD_LSP=/nonexistent` 時 tests=2 skipped=2，環境變數傳得進測試 JVM。
+  - D3a-2 完成：階層（`slang.getScopes`／`getScope`，TOP_FILE 模式）、definition、hover、slang 診斷 4 個測試，文字照抄直連範本、只改模組名。implementer 回報：連跑 3 次 tests=6 skipped=0；`/nonexistent` 時 6/6 skip；經代理與直連行為一致。經代理的 `slang.setBuildFile` 路徑沒測。
+- 第 5 批（**已 `git add`、已冷讀**）：D3a-1＋D3a-2＋D3b＋PLAN。
+- 第 5 批冷讀（沒有 🔴）：
+  - 修（第 6 批，implementer）：
+    - 🟡-1 stdio 分支沒有正向對照：把比對字串改掉所有測試仍綠，Linux `commandLine()` 假設 CI 永遠驗不到。stdio 測試加 `lspChildProcesses().isNotEmpty()`。
+    - 🟡-3 `/darkfield-analyzer` 後綴沒有測試守。descriptor 測試加 analyzer 存在斷言；KDoc 註明父程序先死時孫程序 reparent 到 PID 1，看不到。
+    - 🟡-4 自測只驗檔案存在：改檔內 class 名或 package 仍 PASS。加 `package`／`class` 比對。
+    - 🟡-5 Darkfield 執行檔與環境變數不是 `:plugin:test` 的 input：之後才裝 Darkfield 或重建 Darkfield，test 可能 UP-TO-DATE。登記 input。
+    - ⚪-6 tearDown 清設定不可觀測：setUp 先斷言兩個設定是 `""`。
+    - ⚪-7 `contains("uvm_config_db field")` 那條永遠不會失敗（regex 已排除），刪。
+    - ⚪-9 洩漏逾時時對存活程序 `destroyForcibly()`。
+  - 不修：
+    - 🟡-2「D3a-2 沒有執行紀錄」：implementer 回報有（見上），只是 PLAN 還沒寫。`RTLUME_DARKFIELD_UVM_SRC=/nonexistent` 那組由主對話 mutation 時補跑。
+    - ⚪-8 等待訊息在等待前就求值（範本同樣寫法）；⚪-10 hover／definition 輪詢沒 sleep（`sendRequestSync` 本身會等回應）；⚪-11 Darkfield 搬走時本機靜默 skip，只印 note；⚪-12 CI 上被 skip 的測試仍建 heavy fixture；⚪-13 即 D2 的 F2，另案處理。
+  - mutation 清單（reviewer 設計，主對話在第 6 批版本上跑）：A1–A4 skip 機制、B1–B7 洩漏謂詞、C1–C2 洩漏等待負向、D1–D3 轉碼器跳過規則、E1–E3 descriptor、F1–F4 自測。
+- 第 6 批（修復輪，implementer；**已 `git add`、已冷讀**）：上面「修」的 7 項。
+  - 檔案：`RtlumeStdioFakeServerDarkfieldTest.kt`（`openFixture()` 加正向斷言）、`RtlumeRealDarkfieldTest.kt`（analyzer 斷言、setUp 斷言設定為空、刪不會失敗的斷言，另刪一條 `groupValues[1]` 斷言。它驗訊息點名的 identifier，留下的 `substring` 斷言驗 range 蓋到的文字；不是字面重複，但 fixture 只有一個未宣告 identifier，所以在這裡等價）、`RtlumeHeavyLspTestCase.kt`（KDoc、catch 裡 `destroyForcibly`）、`check-real-server-tests.test.sh`（package／class 比對，31 條）、`plugin/build.gradle.kts`（`tasks.test` 加 Darkfield inputs）。
+  - implementer 驗證：自測改 class 名、改 package 各出現對應 FAIL；Gradle 第二次 UP-TO-DATE，`touch` 執行檔仍 UP-TO-DATE（看內容 hash），改環境變數會重跑。執行檔內容改變那半沒實測。
+- 主對話 mutation（第 6 批版本，2026-10-04 17:15–17:25，`--rerun`，XML 用 init script 導出；**14 條全部符合預期**，跑完工作樹還原成第 6 批原樣，無殘留程序）：
+  - BASE：Real 6/0、Stdio 3/0、Feature 5/0 全綠。`RTLUME_DARKFIELD_UVM_SRC=/nonexistent`：6/6 skip。
+  - A1 拿掉 `@RunWith`（LSP=/nonexistent）：6 failure（`AssumptionViolatedException`）。A3 拿掉 lsp 的 `Assume`：6 failure（client 60 秒沒開檔）。
+  - B1 拿掉 `/darkfield-lsp` 後綴：descriptor 測試紅。B3 拿掉 `/darkfield-analyzer`：descriptor 測試紅（新斷言生效）。B4 改 `stdio_fake_server.py` 字串：stdio 3 條紅（新斷言生效）。
+  - C1 fake server 不回 `shutdown`＋等待 20→2 秒：stdio 3 條紅，訊息列出 python 程序的 pid 與命令列；之後沒有殘留 python（`destroyForcibly` 生效）。
+  - C2 等待 20→0：Real 6 條紅，但訊息是 `still alive after stopClients: []`——catch 拍快照時程序已死。⚪ 訊息可能是空清單，不影響紅綠；analyzer 孫程序是否被涵蓋，C2 沒看出來（B3 已從正向證明 `descendants()` 看得到它）。
+  - D1 拿掉 `source == "darkfield"` 規則：CFGDB 紅（`expected:<[uvm_config_db]> but was:<[id'(uvm_confi]>`，和 reviewer 預測一字不差），stdio 混合診斷紅。D2 同 D1 但中文註解改 ASCII：綠，證明中文註解是讓錯誤可見的關鍵。
+  - D3 所有項目都當 Darkfield 的（slang 也不轉）：hover、definition、slang 診斷 3 條紅，CFGDB 與階層綠。
+  - E2 拿掉 `--uvm-src`：CFGDB 60 秒逾時紅，只看到 slang 的 `unknown package 'uvm_pkg'`。
+  - W6 拿掉 tearDown 的設定重設：後 5 條在 setUp 紅（`previous test did not clear the darkfield settings`），第 1 條綠。
+- 第 6 批冷讀（2026-10-06，沒有 🔴／🟡，全是 ⚪）：
+  - 修（第 7 批，主對話）：
+    - ⚪1 `RTLUME_DARKFIELD_LSP=` 空字串時，Gradle 端 `File("")` 以專案目錄解析，整個 `plugin/`（含 build 輸出）變成 input，`:plugin:test` 永遠不 UP-TO-DATE。空值改對應到不存在的路徑（測試端把空值當 `File("")`，同樣 skip）。
+    - ⚪10 自測檔頭註解補上 package／class 比對。
+    - ⚪11 本段接手點過期、舊的 D3 編號步驟夾在中間：已整理。⚪6「重複」措辭已改。
+  - 不修：
+    - ⚪2 環境變數指到 symlink 時，analyzer 路徑沒取 canonical，只重建 analyzer 不會失效。預設路徑不是 symlink。
+    - ⚪3 只翻轉執行位元不在 Gradle 指紋裡。機率極低。
+    - ⚪4 預設路徑在 `build.gradle.kts` 與 `RtlumeRealDarkfieldTest.kt` 各寫一份，沒有東西釘住相等。目前一致。
+    - ⚪5 configuration cache 開啟時 `isDirectory` 會被凍結。目前 `gradle.properties` 關閉 CC。
+    - ⚪7 `destroyForcibly` 只涵蓋洩漏等待逾時；clients 10 秒沒清空那條路徑直接進 `finally`。結構本來如此，非本批引入。`destroyForcibly` 刪掉也沒有測試會紅，只有 C1 時人工看 `ps`。
+    - ⚪8 KDoc 的 `killProcessTree` 說法未查平台原始碼（已用 normally 保留）。
+    - ⚪9 analyzer 30 秒等待沒有連跑統計；綁 macOS 上 darkfield-lsp 自己找 analyzer。本機只有 macOS，CI 一律 skip。
+    - 自測 regex：`subclass X` 這類字母前綴、無星號的 block comment、`.` 是 ERE 萬用字元，理論上騙得過，沒有實際情境。
+- 第 7 批（**已 `git add`、未冷讀**）：`plugin/build.gradle.kts` 空值對應、`check-real-server-tests.test.sh` 檔頭註解、PLAN 本段。
+- 主對話 Gradle 驗證（第 7 批版本，`--tests RtlumeDarkfieldPathResolverTest`，scratchpad 假執行檔，2026-10-06）：
+  - 序列全部符合預期：第二次 UP-TO-DATE；改 lsp 內容、改 analyzer 內容、刪 UVM 目錄、改環境變數各自重跑；空字串連跑兩次，第二次 UP-TO-DATE。補上 implementer 沒實測的「執行檔內容改變 → 重跑」。
+  - mutation（trap 還原）：M1 拿掉空值對應 → 空字串第二次仍重跑（證實 ⚪1）。M2 拿掉 `inputs.files` → 改 lsp 內容後 UP-TO-DATE。M3 拿掉 `darkfieldUvmSrcExists` → 刪 UVM 目錄後 UP-TO-DATE。
+- 第 7 批冷讀（2026-10-06，沒有 🔴／🟡）：冷讀迴圈收斂。
+  - ⚪1 空字串在測試 JVM 的行為只是讀碼推論 → 主對話實跑：`RTLUME_DARKFIELD_LSP=` 時 `RtlumeRealDarkfieldTest` tests=6 skipped=6，原因 `darkfield-lsp not found`。
+  - M5 正向：`RTLUME_DARKFIELD_UVM_SRC` 從目錄 A 改成目錄 B（都存在）會重跑。原序列改的是 LSP 變數，這半補上。
+  - ⚪2 舊接手點標題已標「（歷史）」（第 8 批，只動 PLAN）。
+  - 不修：⚪3 `RTLUME_DARKFIELD_LSP` 指向目錄（例如 `.`）時整個目錄仍會變成 input；`RTLUME_DARKFIELD_UVM_SRC` 給相對路徑時 Gradle 以 daemon cwd、測試以 `plugin/` 解析。實務上沒人這樣設。⚪4 註解沒有守衛。`darkfieldLspEnv` 被 ABSOLUTE 路徑指紋涵蓋，是冗餘但無害。
+- **接手點（2026-10-06）**：
+  - index = 第 5–8 批，冷讀已收斂（第 8 批只有 PLAN 紀錄）。
+  - 下一步：完整閘門 `dev/gate.sh` → commit（M12-3b）→ push → 看 CI（CI 上 `RtlumeRealDarkfieldTest` 應全 skip，`check-real-server-tests.sh` 印 note；Stdio 測試的正向斷言在 Linux 驗 `commandLine()` 假設）。
+  - **2026-10-04 Darkfield 通知（main `5414039`，尚未 push 到 GitHub）**：
+    - Q1 上線：Darkfield 的補全項目都帶 `"data": {"darkfield": true}`（JSON boolean），涵蓋一般候選、索引建立中佔位、slang 重啟中佔位，replace／merge 兩種形狀。診斷 `source` 仍是 `"darkfield"`。
+    - N2：macOS 上 darkfield-lsp 自己找同目錄的 analyzer，不必給 `--analyzer`。RTLume 本來就沒給，不用改。
+    - Darkfield 問 `completionItem/resolve`：代理把 resolve 轉給 slang，slang 會清掉 `data` 再回傳，所以回應裡的 Darkfield 項目沒有標記，但 textEdit 仍是 UTF-16。**主對話已讀碼確認不會被換算兩次**：resolve 的 params 沒有 `textDocument`，轉碼器沒記 URI（`LspPositionTranscoder.kt:74-77`），回應位置原樣通過（`:232` 記成 `no URI context`）。已回覆 Darkfield。沒有測試守這件事。
+    - M12-3b commit 之後的下一份工作（M12-3c）：
+      - `RtlumeRealDarkfieldTest` 加 `"` 觸發的 UVM field 補全斷言：標記存在、同一行前面有中文時 textEdit 範圍正確。Darkfield 樣本在 `tests/ProxyIntegrationTests.cpp:508-529`。本機 Darkfield 要先重建到 `5414039` 以後。
+      - 加 resolve 的轉碼器單元測試：沒有 URI 的 resolve 回應不轉換。
+  - 讀 `plugin/build/` 底下的 JUnit XML：用 init script `allprojects { tasks.withType<Test>().configureEach { reports.junitXml.outputLocation.set(file("<scratchpad>/xml")) } }`，加 `--init-script`。
 - 主對話 D2 mutation（reviewer P1–P12，對第 2 批的 tearDown 修法跑）：**12 條全紅，且紅的測試和 reviewer 預測完全一致**；BASE 綠。
   - P1 守衛拿掉、P2 `source` 規則拿掉、P3 `data.darkfield` 規則拿掉、P4 繞過轉碼器、P5 不記請求 URI、P6 請求方向不轉、P7 方向反轉、P8 fixture 改純 ASCII、P9a／P9b 劇本拿掉標記、P10 不發診斷、P11 不 flush log、P12 不刪暫存目錄。
   - 修法後除了 P12 故意留下的，暫存目錄不再洩漏。
