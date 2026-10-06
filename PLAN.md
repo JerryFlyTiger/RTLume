@@ -4193,7 +4193,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
 **接手點（2026-10-06，M13-1／M13-4 完成、CI 綠）**
-- **現況（2026-10-06 晚）**：M13-2 第 1、2 輪已冷讀並 stage（`git diff --cached`）。M13-2 第 3 輪冷讀已收斂、全部 stage。M13-2 已 commit（`4c960ee`，未 push，等 race 修復一起 push）。race 修復已 stage、第 1 輪冷讀完成，修復輪待派（見 flaky 段「下一步」）（`RtlumeLspClientDescriptor.kt` ＋測試，implementer 在做）。兩者檔案不重疊，各自 commit。commit 前閘門要綠，hierarchy flaky 靠 race 修復解掉。
+- **現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者一起 push，看 CI。之後做 M13-3。
 - 下一步：M13-2（新檔案樣板，進行中，見下方「M13-2 實作與第 1 輪冷讀」），之後 M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
 - 每份派工照「M13 第 1 類規格決定」「M13 第 2 類決定」寫；偵察細節（範例 `file:line`、測試基底）在上方兩段結論。
 
@@ -4250,6 +4250,13 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - 不修：逾時訊息只提示「換了 read action API」，沒提「pooled task 搬出 `RtlumeLspClientDescriptor` 類別」也會 10 秒假紅（例如搬進 `RtlumeLspClientDescriptorKt` 頂層函式）。重構當下閘門就會紅，看測試即可知道。`ReadAction.compute`（deprecated）內部呼叫 `computeBlocking`，換成它不會紅。
 
 - 注意：`./gradlew :plugin:test --tests X` 不加 `--rerun` 會 UP-TO-DATE、根本不跑。
+
+**`RealIverilogRunConfigurationTest` 輸出遺失，第 2 次（2026-10-07，race 修復 commit 前的閘門）**
+- `testDisplayAndFinishProducesOutputAndExitsZero` 紅在 `:56`：輸出缺 `hello from rtlume`（`$display` 那行）。重跑閘門綠（603 tests）。
+- 和 M12 收尾時 CI 那次（`testFilelistModeWithNestedIncdirAndDefineCompilesAndRuns`，Linux）同一型。**這次是 macOS，負載 148**，所以不只發生在 Linux。
+- 支持「PTY 最後一段輸出比結束事件晚到」的假設（`RtlumeIverilogProcessHandler.kt:67-70`），但仍未證實。真是這樣，使用者的短模擬最後輸出會從 console 消失。
+- 和 race 修復無關（沒碰 `run/`）。仍另開一項；兩次都在高負載或 CI 慢機器上，查的時候要在高負載下重複跑量機率。
+
 
 ### M8 — 淺層 PSI（有證據才做）
 
