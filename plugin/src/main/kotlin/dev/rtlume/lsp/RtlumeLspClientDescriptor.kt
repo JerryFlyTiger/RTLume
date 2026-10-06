@@ -7,6 +7,7 @@ import com.intellij.execution.process.BaseProcessHandler
 import com.intellij.execution.process.OSProcessHandler
 import com.intellij.lang.annotation.AnnotationHolder
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.progress.ProcessCanceledException
@@ -14,6 +15,7 @@ import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspCommunicationChannel
 import com.intellij.platform.lsp.api.LspServerListener
@@ -196,8 +198,8 @@ class RtlumeLspClientDescriptor(
          * and are lost on every restart (M3 開工前偵察). `serverInitialized`
          * itself is not passed the [com.intellij.platform.lsp.api.LspClient]
          * it fired for, so it's found by identity among
-         * [LspClientManager.getClients] - no existing call site in this
-         * codebase needed that before M3.
+         * [LspClientManager.getClients] - inside the pooled task's read action,
+         * see the comment there. A miss is logged at WARN, never silent.
          *
          * The actual send is dispatched onto a pooled thread rather than run
          * inline here (第 1 輪冷讀 item 1): this callback runs on lsp4j's
@@ -216,12 +218,29 @@ class RtlumeLspClientDescriptor(
          * this code runs well after the server has already started fine.
          */
         override fun serverInitialized(params: InitializeResult) {
-            val client = LspClientManager.getInstance(project)
-                .getClients(RtlumeLspIntegrationProvider::class.java)
-                .firstOrNull { it.descriptor === this@RtlumeLspClientDescriptor }
-                ?: return
             ApplicationManager.getApplication().executeOnPooledThread {
                 try {
+                    // Looked up inside a blocking read action on purpose. The platform's
+                    // `LspClientManagerImpl.ensureStarted` calls `client.start()` and then
+                    // `lspClients.add(client)` inside the *same* write action. Causal chain:
+                    // write lock held -> start() submits the connect -> lsp4j's listener
+                    // thread calls serverInitialized -> this task is submitted. So this
+                    // task's read lock is always queued behind that write action, and by the
+                    // time the lookup runs the client is registered. A lookup outside it (or
+                    // on the lsp4j thread) can run before `add` under load and silently miss.
+                    // Relies on that platform implementation detail.
+                    val client = ReadAction.computeBlocking<LspClient?, RuntimeException> {
+                        LspClientManager.getInstance(project)
+                            .getClients(RtlumeLspIntegrationProvider::class.java)
+                            .firstOrNull { it.descriptor === this@RtlumeLspClientDescriptor }
+                    }
+                    if (client == null) {
+                        thisLogger().warn(
+                            "RTLume LSP client was not registered (or already stopped) in LspClientManager when serverInitialized ran; " +
+                                "skipping compilation source sync (setTopLevel/setBuildFile not sent)",
+                        )
+                        return@executeOnPooledThread
+                    }
                     RtlumeCompilationSourceSync.onServerInitialized(project, client)
                 } catch (e: ProcessCanceledException) {
                     throw e

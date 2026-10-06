@@ -4227,7 +4227,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 修法（已派 implementer，2026-10-06）：查找移進既有的 `executeOnPooledThread`，包 `ReadAction.computeBlocking`（read lock 要等 write action 結束，`add` 在裡面），找不到改 WARN。依賴平台「`start()` 與 `add` 同一 write action」的實作。加確定性 WARN 測試；壓力測試命中率約 1/650，不收。
   - architect 的實驗 worktree 已移除（2026-10-06）。
   - **第 1 輪冷讀（race 修復，2026-10-06）**：產品碼沒有 bug、沒有死鎖；論點成立（reviewer 在副本實測：EDT 持有 write action 時，pooled blocking read 會等到結束）。正常路徑沒有誤報 WARN。EOFException 找不到機制，判斷是環境（信心低）。
-  - **下一步（新 session 派 implementer，race 修復已 stage，修復輪留 unstaged）**：
+  - **（已完成，見下方第 1 輪修復輪）下一步（新 session 派 implementer，race 修復已 stage，修復輪留 unstaged）**：
     1. #1 新增確定性測試守 `ReadAction` 包裝：在 `WriteAction.run { }` 內呼叫一個未註冊 descriptor 的 `serverInitialized`，write action 內等 1.5 秒斷言 WARN 還沒出現；離開後 `waitWithEventsDispatching` 等 WARN 出現。驗收：拿掉 `ReadAction.computeBlocking` 直接查找 → 紅；查找移到 `executeOnPooledThread` 外 → 紅。
     2. #2 強化「沒送 command」：先 `installFakeServer()`、設 `BUILD_FILE`、開檔註冊真 client，等它自己的 `setBuildFile` 到達後 `executeCommandRequests.clear()`，再用另一個未註冊 descriptor 呼叫 `serverInitialized`，等 WARN 後斷言 fake server 沒收到指令。驗收：`descriptor === this` 改 `firstOrNull()` → 紅。
     3. #3 WARN 文字改成涵蓋「已被 stop 移出清單」的情況（例如 `not registered (or already stopped)`），測試比對的子字串跟著改。
@@ -4235,6 +4235,19 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - 修完：主對話跑 #1、#2 的驗收 mutation → 尾段交 reviewer → 閘門 → commit race 修復 → 一起 push `4c960ee` 與 race 修復 → 看 CI。
   - 第 1 輪不修：#4 平台把 `start()` 移出 write action 時保證失效（WARN 會讓它可見；不加重試）；#7 新測試用 heavy fixture、`LoggedErrorProcessor.executeWith` 暫時取代 `UltimateStubErrorProcessor`（實測無影響）。
   - implementer 實作（2026-10-06）：閘門綠 602 tests、0 skip；hierarchy `--rerun` 單跑 3 次全綠（不能證明 race 消失）。mutation：WARN 改靜默 → 新測試紅；查找移回 read action 外 → 存活。（冷讀證偽「確定性測試抓不到」：在 write action 內呼叫，見下方 #1。）新測試初次單跑 2 次 Gradle worker `EOFException`，之後不再出現，原因未查明。
+  - **第 1 輪修復輪（2026-10-06）**：implementer 做完 #1、#2、#3、#5，閘門綠。主對話 mutation（行號是修復輪當時）：拿掉 `ReadAction` → `:75` 紅；查找移到 lsp4j thread → `:75` 紅；`firstOrNull()` → `:56`（等 WARN）紅。已冷讀、已 stage。
+  - **第 2 輪冷讀（只審修復輪）**：沒有正確性 bug、沒有死鎖或洩漏。註解因果鏈對照 `idea/2026.2.3` 原始碼成立（`LspClientImpl.kt:233` 的 `start()` 在 write action 內同步提交 connect）。
+    - 修（主對話）：A `isEmpty()` 斷言沒有獨立偵測力（miss 不能送出是型別系統擋的），加註解說明；B `testLookupWaitsForWriteAction` 在 write action 內先等一個不需鎖的 pooled probe（第 3 輪冷讀證偽，已改掉，見下）；E 拿掉多餘的 `fakeServer.start()`。
+    - 不修：C「已 stop」沒有專屬測試（走同一條 null 分支，對應的 mutation 是假想的）；F `executeWith` 期間的 ERROR 不經 Ultimate workaround（舊測試相同）；G project 關閉時 lookup 例外會記成「onServerInitialized failed」WARN（比修法前好）。
+    - D 平台前提沒有測試守護：**平台升級時重驗 `LspClientManagerImpl.ensureStarted` 仍在同一個 write action 內 `start()` 與 `add`**，否則 race 會靜默回歸、測試不會紅。
+    - 第 2 輪修復後 mutation（行號是當時）：拿掉 `ReadAction` → `:85` 紅；WARN 靜默 → `:87`、`:59` 紅。已冷讀、已 stage。
+  - **第 3 輪冷讀（只審第 2 輪修復）**：F1 probe 的保證比註解弱。pool 是 `SynchronousQueue` 直接交棒、無上限，probe 和查找 task 在不同執行緒、沒有先後保證；「拿掉 `ReadAction` 再讓 task 開頭 sleep 3 秒」預期存活。F2 PLAN 行號過時（已標「修復輪當時」）。
+    - 修（主對話）：probe 與 1.5 秒窗口換成輪詢 `Thread.getAllStackTraces()`，等到有執行緒同時含 `ReadAction.computeBlocking` frame 與 `RtlumeLspClientDescriptor` 的 frame（證明查找 task 停在 read lock 上），再斷言沒有 WARN；上限 10 秒。依賴平台 frame 名稱，**也依賴產品碼用 `ReadAction.computeBlocking`**：改成 `runReadActionBlocking` 等 API 會在 10 秒後假紅，失敗訊息有提示。
+    - 第 3 輪修復後 mutation（行號是當時）：基準 3 次綠；拿掉 `ReadAction` → `:87` 紅；再讓 task 開頭 sleep 3 秒 → `:87` 紅（舊 probe 版會存活的那條）；`firstOrNull()` → `:62` 紅；WARN 靜默 → `:93`、`:62` 紅。已冷讀、已 stage。
+  - **第 4 輪冷讀（只審第 3 輪修復）**：沒有正確性 bug。修（主對話）：F1 frame 類別比對收緊為等於 descriptor 或以 `RtlumeLspClientDescriptor$` 開頭（防禦性：原本字面上會匹配 `RtlumeLspClientDescriptorTest`，但測試類別循序執行，實際不可達）；F2 逾時訊息提示「換了 read action API 要改述詞」；F3 註解寫明判定靠測試持有 write lock 才成立；F4 PLAN 補記錄。
+    - 第 4 輪修復後 mutation（行號是當時）：基準 2 次綠；拿掉 `ReadAction` → `:93` 紅；再讓 task 開頭 sleep 3 秒 → `:93` 紅；測試端 `"computeBlocking"` 改 `"computeBlockingX"` → `:94`（逾時）紅。
+  - **第 5 輪冷讀（只審第 4 輪修復）**：沒有正確性 bug，只記錄不修，冷讀迴圈收斂。
+    - 不修：逾時訊息只提示「換了 read action API」，沒提「pooled task 搬出 `RtlumeLspClientDescriptor` 類別」也會 10 秒假紅（例如搬進 `RtlumeLspClientDescriptorKt` 頂層函式）。重構當下閘門就會紅，看測試即可知道。`ReadAction.compute`（deprecated）內部呼叫 `computeBlocking`，換成它不會紅。
 
 - 注意：`./gradlew :plugin:test --tests X` 不加 `--rerun` 會 UP-TO-DATE、根本不跑。
 
