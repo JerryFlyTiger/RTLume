@@ -4103,6 +4103,71 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - RTLume 轉碼器已跳過 `source == "darkfield"` 與 `data.darkfield == true`（嚴格 boolean）。
   - N2 補充：RTLume 傳 `canonicalPath`，symlink 情況不會發生。
 
+### M13 — 常見 IDE 功能補齊（2026-10-06 使用者決定開工）
+
+目標：補上熱門 IDE 應有、RTLume 還沒有的日常功能。先做不依賴上游的部分，依賴 slang-server 的部分先查證。
+
+- 第 1 類（不依賴上游，要做）：
+  - Live template：`always_ff`、`always_comb`、`module` 骨架、`case`、FSM 骨架等。功能歸屬表早就寫「樣板補全用 live template」，一直沒做。
+  - 新檔案樣板：New → module／package／interface／testbench。
+  - 編輯器邊欄執行圖示：top module 或 testbench 旁點一下就模擬（接既有 iverilog run configuration）。
+  - 模擬輸出可點擊：iverilog 錯誤與 `$error`／`$fatal` 的 `file:line` 在 console 可點（先查現況）。
+- 第 2 類（依賴 slang-server，先查證再決定）：quick fix／code action、semantic highlighting、signature help、`include` 檔名跳轉。查 slang-server 宣告的 capabilities 和平台 LSP API 預設行為，分成「已經能用、缺測試」「上游沒做」「要 RTLume 接」三類。
+- 第 3、4 類（Verilator run config、測試結果樹、cocotb、schematic、FSM 圖、Yosys 快速檢查）不在 M13，留在候選。
+- 限制：M7 獨立 IDE 是 PyCharm 底，不能用 Java 外掛 API（`verifyPlugin` 會擋）。
+
+**M13-0 偵察（2026-10-06）**：兩個 surveyor 平行，A 測繪第 1 類要動的程式碼，B 查第 2 類。
+
+**M13-0 偵察結論 A（第 1 類）**
+- 模擬輸出可點擊大半已有（M5b）：`run/iverilog/RtlumeIverilogConsoleFilter.kt:35-66`，掛在 `RtlumeIverilogRunProfileState.kt:56`，測試 12 條。缺口：vvp 的 `WARNING:`／`INFO:` 前綴（`$warning`／`$info`）沒有連結，regex 在 `:64` 只認 `ERROR|FATAL`；filter 測試全是手寫字串，沒有用真輸出。
+- 右鍵 Run 已有：`RtlumeIverilogRunConfigurationProducer.kt:17-55`。run config 已有 `topModule`（`RtlumeIverilogRunOptions.kt:27-28` → `-s`），但 producer 沒設，`isConfigurationFromContext`（`:46-55`）也不比對。
+- 四項都在 platform 層（`PlatformLangPlugin.xml`），PyCharm 與獨立 IDE 都能用，不必加 `<depends>`。
+- 沒有現成的「top module」資訊：`topFile` 是檔案、`RtlumeUnitScopeIndex` 沒有 module 名稱、PSI 規則禁止 `PsiNamedElement`。
+- lexer：`KEYWORD_MODULE`／`KEYWORD_MACROMODULE` → `IDENTIFIER`／`ESCAPED_IDENTIFIER`（`lang/TokenTypes.kt:24-25,64-65`）；`COMMENTS`／`STRINGS` token set 在 `:131,134`。
+- 範例：live template 照 `plugins/sh`（`ShContextType.java:13-28`）；新檔案照 `CreatePythonFileAction.java:17-41`、`NewGroup` anchor before `NewFile`；邊欄照 `PyRunLineMarkerContributor.java:23-53`。測試基底 `RtlumePlatformTestCase`（light）。
+
+**M13 第 1 類規格決定（主對話，2026-10-06）**
+- 派工順序：`plugin.xml` 是共用檔。M13-1（live template）與 M13-4（filter）平行；之後 M13-2（新檔案樣板）、M13-3（邊欄）依序。
+- M13-1 live template：
+  - 三個 context（新式 `TemplateContextType`，`contextId` 寫在 plugin.xml）：`RTLUME_HDL`（兩種語言）、`RTLUME_SV`（`.sv`／`.svh`，base 是 `RTLUME_HDL`）、`RTLUME_VERILOG`（`.v`／`.vh`，base 是 `RTLUME_HDL`）。註解與字串內不生效。
+  - SV：`aff`（always_ff，非同步低態 reset）、`ac`（always_comb）、`mod`（ANSI port，`logic`）、`fsm`（typedef enum、state_q／state_d、always_ff ＋ always_comb case）、`uc`（unique case）、`intf`、`pkg`、`tb`（無 port、時脈產生、`$finish`）、`gen`（`for (genvar …)`）。
+  - Verilog：`mod`（`wire`／`reg`）。
+  - 兩者：`alw`（`always @(posedge …)`）、`case`（含 `default`）、`ini`（initial）、`beg`（begin／end）。
+- M13-2 新檔案樣板：一個 action 掛 `NewGroup`（before `NewFile`），五種：SV Module、SV Interface、SV Package、SV Testbench（`.sv`）、Verilog Module（`.v`）。`${NAME}` 當名稱。
+- M13-3 邊欄執行：
+  - 只標**沒有 port** 的 `module`／`macromodule`：名稱後（跳過平衡的 `#(...)`）下一個有意義的 token 是 `;`，或是 `()` 接 `;`。`extern module` 不標。圖示放在名稱 token。
+  - 理由：testbench 幾乎都沒有 port。只用 lexer、不碰 LSP、DUT 不會被標。
+  - 跑法：專案 `buildFile`（`.f`）解析後含這個檔 → filelist 模式；否則單檔模式。兩者都設 `topModule`。producer 的 `isConfigurationFromContext` 要比對 `topModule`。從檔案層級右鍵的既有行為不變。
+- M13-4 filter：`WARNING:`／`INFO:` 前綴也給連結；用偵察實測的真 iverilog 13.0 輸出當測試樣本。
+  - 實測樣本（iverilog 13.0，路徑照傳給 iverilog 的字面值印出，相對路徑相對於 cwd）：`bad.sv:2: syntax error`、`bad2.sv:6: Include file nonexist.svh not found`、`sem.sv:4: error: Unknown module type: foo`、`ERROR: tb.sv:8: bad thing 5`（下一行 `       Time: 1000  Scope: tb`）、`FATAL: tb.sv:12: fatal thing`、`ERROR: tb.sv:11: assert failed`、`WARNING: tb.sv:9: warn thing`、`INFO: tb.sv:10: info thing`。無位置的摘要行：`2 error(s) during elaboration.`、`*** These modules were missing:`、`        foo referenced 1 times.`。
+  - 未驗證：PTY 折行時 filter 看到的是不是折後的行。
+
+**M13-0 偵察結論 B（第 2 類，slang-server v0.3.0+34c5373 實測 initialize 與請求）**
+- 宣告：completion、hover、definition、references、documentHighlight、documentSymbol、codeAction、codeLens、documentLink、workspaceSymbol、rename、executeCommand（21 個 `slang.*`）、callHierarchy、inlayHint。沒宣告：semanticTokens、signatureHelp、foldingRange、selectionRange、typeHierarchy、positionEncoding。
+- **slang-server 對沒實作的方法不回應也不回錯誤**，請求會一直掛著。直接 `sendRequest` 的測試要加短 timeout；證明「沒實作」只能靠 capability 缺席。
+- 分類：
+  - `include` 檔名跳轉：**已能用、缺測試**。靠 documentLink（`ShallowAnalysis.cpp:1047-1060` 只涵蓋 include）；definition 在檔名上回 `[]`。平台預設開（`LspCustomization.kt:177`），RTLume 沒關。找不到的 include 回 `target: ""`（不是 null），平台推斷會 warn 後回 null，未在 IDE 驗證。
+  - code action：「Expand macro」（kind `refactor`，帶 `edit.changes`）**已能用、缺測試**，走 Alt+Enter 意圖路徑。「Add define」（kind `quickfix`、只有 `command`、不對應診斷）推斷**平台接不到**（`LspIntentionActionService.kt:99-106` 濾掉 quickfix），customizer 管不到，低價值，不做。
+  - 依診斷的 quick fix：**上游沒做**（`CodeActionDispatch.cpp` TODO 註解掉），5 種診斷實測都回 null。
+  - semantic highlighting：**上游沒做**（features.md 列為 planned）。上游補上時 RTLume 要做兩件事：轉碼器處理 `SemanticTokens.data`（相對編碼 int 陣列，`walk()` 看不到，非 ASCII 行會錯位），以及 override `shouldAskServerForSemanticTokens`（預設只對 TEXT／textmate 為 true）。
+  - signature help：**上游沒做**，連 planned 都沒有。上游補上後平台自動接。
+  - documentHighlight（游標下同名符號標記）：**要 RTLume 接**。server 實測有回範圍，但平台 `shouldAskServerForDocumentHighlights` 預設只對 TEXT／textmate 為 true，RTLume 沒 override，所以現在是關的。約 5 行。
+  - workspaceSymbol、documentSymbol：已能用、沒有測試。
+  - codeLens：不確定。沒有 design 時回 null；有 design 時帶 client 端指令（`slang.showInHierarchy` 不在 server 指令清單），點了推斷無效。未實測。
+  - callHierarchy：宣告了，只試了 `module` 一個位置回 null，涵蓋範圍未知。
+- 轉碼器涵蓋：documentLink、codeAction 請求 range 與 `edit.changes`、documentHighlight、definition、codeLens 都走 `walk()`。實測 codeAction 請求 range 若沒轉成 byte，非 ASCII 行的 action 會消失，是好的測試切入點。
+
+**M13 第 2 類決定（主對話，2026-10-06）**
+- M13-5（要做）：
+  - 接 documentHighlight：`RtlumeLspClientDescriptor` 的 customization 加 `documentHighlightsCustomizer`，對 RTLume 檔回 true。真 server 測試含一條前面有中文的行。
+  - 補真 server 測試：include documentLink（含中文行；找不到的 include 不丟例外）、Expand macro 意圖（含中文行，執行後比對文字）、workspaceSymbol。
+- 不做：依診斷的 quick fix、semantic highlighting、signature help（上游沒做）；Add define（平台接不到、低價值）。
+- 待查（不擋 M13）：codeLens 有 design 時的行為、callHierarchy 的涵蓋範圍。
+
+**接手點（2026-10-06，M13-0 偵察完成、規格已定，還沒派任何實作）**
+- 下一步：平行派 M13-1（live template）與 M13-4（filter）；兩者不共用檔案。之後依序 M13-2、M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
+- 每份派工照「M13 第 1 類規格決定」「M13 第 2 類決定」寫；偵察細節（範例 `file:line`、測試基底）在上方兩段結論。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
