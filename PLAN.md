@@ -4190,8 +4190,10 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - F4 KDoc 說 `logic` 洩漏由 `RtlumeLiveTemplateTest` 守，實際只守 `.v` 的 `mod`；共用樣板目前沒有 `logic`。
   - F5 `Found.path` 在 PATH 含相對項目時不是絕對路徑：產品程式碼同樣用法，CI 與本機都不成立。
 
-**接手點（2026-10-06，M13-1／M13-4 完成並 commit）**
-- 下一步：確認 CI（特別是 `RealIverilogLiveTemplateTest` 在 iverilog 12.0 的結果，解析 artifact 的 XML）。之後依序 M13-2、M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
+- CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
+
+**接手點（2026-10-06，M13-1／M13-4 完成、CI 綠）**
+- 下一步：M13-2（新檔案樣板），之後 M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
 - 每份派工照「M13 第 1 類規格決定」「M13 第 2 類決定」寫；偵察細節（範例 `file:line`、測試基底）在上方兩段結論。
 
 ### M8 — 淺層 PSI（有證據才做）
