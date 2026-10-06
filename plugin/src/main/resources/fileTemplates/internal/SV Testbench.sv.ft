@@ -1,0 +1,15 @@
+#set( $D = '$' )
+module ${NAME};
+    logic clk = 1'b0;
+    logic rst_n;
+
+    always #5 clk = ~clk;
+
+    initial begin
+        rst_n = 1'b0;
+        #20 rst_n = 1'b1;
+
+        #100;
+        ${D}finish;
+    end
+endmodule

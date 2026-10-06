@@ -4193,8 +4193,41 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
 **接手點（2026-10-06，M13-1／M13-4 完成、CI 綠）**
-- 下一步：M13-2（新檔案樣板），之後 M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
+- **現況（2026-10-06 晚）**：M13-2 第 1、2 輪已冷讀並 stage（`git diff --cached`）。M13-2 第 3 輪冷讀已收斂、全部 stage。尚未冷讀：race 修復（`RtlumeLspClientDescriptor.kt` ＋測試，implementer 在做）。兩者檔案不重疊，各自 commit。commit 前閘門要綠，hierarchy flaky 靠 race 修復解掉。
+- 下一步：M13-2（新檔案樣板，進行中，見下方「M13-2 實作與第 1 輪冷讀」），之後 M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
 - 每份派工照「M13 第 1 類規格決定」「M13 第 2 類決定」寫；偵察細節（範例 `file:line`、測試基底）在上方兩段結論。
+
+**M13-2 實作與第 1 輪冷讀（2026-10-06）**
+- 實作：`lang/RtlumeCreateHdlFileAction.kt`、`fileTemplates/internal/` 五個 `.ft`、`RtlumeCreateHdlFileActionTest`、`RealIverilogFileTemplateTest`（已登記 `check-real-server-tests.sh`）。Testbench 用 `#set( $D = '$' )` 寫 `$finish`（Velocity 會吃 `$finish`）。閘門綠，592 tests、0 skip。
+- 第 1 輪冷讀已 stage（`git diff --cached`）；修復輪留在 unstaged（`git diff`）。
+- 修：F1 名稱沒驗證（`foo.sv`、`my-mod`、`a b`、`9lives` 會產生非法 HDL）；F2 testbench 檔名改 `tb_<name>.sv`、免得和 DUT 撞檔；F4／F9 `<internalFileTemplate>` 註冊沒測試可觀測（刪掉仍綠）；F5 `buildDialog`／kind 對應沒測；F6 interface 與 package 內容互換測不出；F7 真 iverilog 測試沒走真實建檔流程（未跳脫 `$finish` 測不出）；F8 KDoc 沒寫 `-g2005` 擋不住 `logic`；F10 action 沒實例化；F11 plugin.xml 註解錯位、`wrap_top` 只給 intf／pkg。
+- 不修：
+  - F3 建檔後平台會呼叫 verible 重排版（SV Testbench 4 格變 2 格）：平台預設行為，套用使用者的 formatter 是對的。
+  - M20 `check-real-server-tests.sh` 清單沒被 pin：既有設計（M13-1 第 2 輪 #9 同理）。
+  - 樣板縮排風格、icon、標題文字沒測；不記住上次選的 kind；沒實作 `NewFileActionWithCategory`：nit。
+
+- 第 1 輪修復（implementer）加主對話的 `wrap_top` 只給 intf／pkg：已 stage。驗收 mutation：刪 `<internalFileTemplate name="SV Module"/>` 紅 6 條；`${D}finish` 改 `$finish` 紅 2 條（建檔流程中 Velocity 會把 `$finish` 吃成空字串）。
+- 第 2 輪冷讀（只審修復輪）：沒有正確性 bug。修（主對話）：#1 `canClose` 沒有負向測試（平台 popup 只呼叫 `canClose`，改成恆 true 全綠）；#3 `createFile` 改呼叫 `super.createFile`。
+- 第 2 輪不修：
+  - #2 validator 與 `withTbPrefix` 的 `trim()` 在真實流程是死碼：平台 `getEnteredName()` 已 trim，無害。
+  - #4 `TB_x` 會變 `tb_TB_x`、`tb_` 本身過得了驗證、`getActionName` 對 testbench 顯示原名：外觀與極端輸入。
+  - #5 擋掉 `../x`、沒擋保留字（`module`）：前者是 F1 規格，後者 iverilog 會報錯。
+  - #6 `internalTemplates` 用 `SV `／`Verilog ` 前綴過濾：新樣板換前綴時要記得改。
+  - #7 Proxy fake Builder 吞掉 `setDefaultText`／`setDialogOwner`：日後 `buildDialog` 加呼叫時看不到。
+
+- 第 2 輪修復的 mutation（主對話）：`canClose` 改恆 true → `test name validator rejects bad names` 紅。兩類 18 條全綠。
+- 第 3 輪冷讀（只審 `super.createFile` 與 `canClose` 斷言）：沒有發現，迴圈收斂。M13-2 全部已 stage，等閘門綠（要先修好 hierarchy race）再 commit。
+
+**`RtlumeHierarchyFakeServerTest.kt:68` flaky 新證據（2026-10-06，M13-2 期間）**
+- 負載 50–125（別的專案在跑 pytest／yosys／clang）：閘門 4 次全掛（每次 1–2 條、條目不同）；`--rerun` 單跑該類 6 次掛 1 次（負載 109）。單跑時不載入 M13-2 測試，判斷與 M13-2 無關。
+- 等待拉到 60 秒仍掛，失敗的兩條各跑 61 秒，其他條約 1 秒：**事件不是晚到，是沒發出來或發在訂閱前。是 race，拉長等待沒用**，已還原。
+- **根因（architect，信心高）：產品 race。** `RtlumeLspClientDescriptor.serverInitialized`（`:218-222`）用 `getClients()` 找自己的 client，找不到就靜默 `?: return`，`setTopLevel`／`setBuildFile` 整個 session 不送、TOPIC 不發。平台 `LspClientManagerImpl.ensureStarted`（idea/2026.2.3 `:149-163`）在同一個 EDT write action 裡先 `client.start()` 再 `lspClients.add(client)`；`start()` 把 initialize 丟 pooled thread（fake server 4ms），負載高時 `serverInitialized` 比 `add` 先跑。
+  - 證據：失敗的 idea.log 是 `LSP server initialized in 0.004s` 先於 `Write action finish: ensureStarted`；加 log 單跑，失敗與 `found=false clients=0` 一一對應（21 次啟動 1 次）；壓力測試 651 次啟動，原寫法漏 1 次，read action 查找 0 次。
+  - 產品影響：server 停在 explore 模式、診斷用錯編譯範圍、沒有任何 log。真 server initialize 較慢，真實發生率較低（推測）。
+  - 修法（已派 implementer，2026-10-06）：查找移進既有的 `executeOnPooledThread`，包 `ReadAction.computeBlocking`（read lock 要等 write action 結束，`add` 在裡面），找不到改 WARN。依賴平台「`start()` 與 `add` 同一 write action」的實作。加確定性 WARN 測試；壓力測試命中率約 1/650，不收。
+  - architect 的實驗原型在 `.claude/worktrees/agent-afa6493d458b2256f`（夾實驗 log，不合併），收尾時移除。
+
+- 注意：`./gradlew :plugin:test --tests X` 不加 `--rerun` 會 UP-TO-DATE、根本不跑。
 
 ### M8 — 淺層 PSI（有證據才做）
 

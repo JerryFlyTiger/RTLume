@@ -25,6 +25,7 @@ CLASSES=(
     dev.rtlume.run.filelist.RealIverilogFilelistTest
     dev.rtlume.run.iverilog.RealIverilogRunConfigurationTest
     dev.rtlume.lang.RealIverilogLiveTemplateTest
+    dev.rtlume.lang.RealIverilogFileTemplateTest
 )
 
 # Optional classes: Darkfield is a private repo, so CI cannot get darkfield-lsp

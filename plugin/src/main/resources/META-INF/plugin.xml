@@ -138,6 +138,13 @@
         <!-- Separate group: same-key templates in one group overwrite each other
              (SV and Verilog both define "mod"). -->
         <defaultLiveTemplates file="liveTemplates/RTLumeVerilog.xml"/>
+
+        <!-- PLAN.md §4 M13-2: New > SystemVerilog/Verilog File templates. -->
+        <internalFileTemplate name="SV Module"/>
+        <internalFileTemplate name="SV Interface"/>
+        <internalFileTemplate name="SV Package"/>
+        <internalFileTemplate name="SV Testbench"/>
+        <internalFileTemplate name="Verilog Module"/>
     </extensions>
 
     <!-- Only in the RTLume IDE product itself, on a brand-new install, before
@@ -149,8 +156,13 @@
                    topic="com.intellij.ide.AppLifecycleListener"/>
     </applicationListeners>
 
-    <!-- PLAN.md §4 M5c spec 3: "Open Waveform" on .vcd/.fst files, project view and editor popups. -->
     <actions>
+        <!-- PLAN.md §4 M13-2: New > SystemVerilog/Verilog File dialog. -->
+        <action id="dev.rtlume.lang.RtlumeCreateHdlFile"
+                class="dev.rtlume.lang.RtlumeCreateHdlFileAction">
+            <add-to-group group-id="NewGroup" anchor="before" relative-to-action="NewFile"/>
+        </action>
+        <!-- PLAN.md §4 M5c spec 3: "Open Waveform" on .vcd/.fst files, project view and editor popups. -->
         <action id="dev.rtlume.run.waveform.OpenWaveform"
                 class="dev.rtlume.run.waveform.RtlumeOpenWaveformAction"
                 text="Open Waveform"

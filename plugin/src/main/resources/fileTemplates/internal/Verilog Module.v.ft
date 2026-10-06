@@ -1,0 +1,8 @@
+module ${NAME} (
+    input  wire       clk,
+    input  wire       rst_n,
+    input  wire [7:0] data_i,
+    output reg  [7:0] data_o
+);
+
+endmodule
