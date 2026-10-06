@@ -4164,8 +4164,34 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 不做：依診斷的 quick fix、semantic highlighting、signature help（上游沒做）；Add define（平台接不到、低價值）。
 - 待查（不擋 M13）：codeLens 有 design 時的行為、callHierarchy 的涵蓋範圍。
 
-**接手點（2026-10-06，M13-0 偵察完成、規格已定，還沒派任何實作）**
-- 下一步：平行派 M13-1（live template）與 M13-4（filter）；兩者不共用檔案。之後依序 M13-2、M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
+**M13-1／M13-4 實作與第 1 輪冷讀（2026-10-06）**
+- M13-4：regex 前綴加 `WARNING|INFO`；測試用 iverilog 13.0 真輸出，反射讀 `FileHyperlinkInfoBase.documentLine` 驗行號（欄位改名時 `assertEquals` 會明確失敗）。
+- M13-1：`lang/RtlumeTemplateContexts.kt`、`liveTemplates/RTLume.xml`。偏離規格一處：Verilog 版 `mod` 放在另一個 group `RTLume Verilog`（`RTLumeVerilog.xml`），因為平台以 (group, key) 為唯一鍵，同 group 同 key 會互蓋（`TemplateSettings.mergeParsedGroup`）。
+- 閘門（第 1 輪前）：綠，576 tests、0 skip。
+- 冷讀：沒有會壞功能的 bug。修：F1（真 iverilog 編譯每個展開後的樣板）、F2（`/* c */alw`、多行註解中間的展開測試）、F3（`.sv`／`.v` 的 `mod` 候選各恰好 1 個）、F6（`aff` reset 預設值 `'0`）、F10（filter 連結起點斷言精確值）。
+- 不修：
+  - F5 `inCode` 的 EOF fallback 在不帶 dummy identifier 的路徑（SurroundWith）不一致：RTLume 樣板沒有 `$SELECTION$`，沒意義。
+  - F7 短 key（`case`、`tb`…）與識別字撞名：規格指定，與 Java 的 `if`／`for` 同一取捨。
+  - F8 Settings 的 group 呈現、F13 樣板編輯器沒上色：外觀。
+  - F9 `$display("INFO: tb.sv:99: …")` 會有連結：與 `$info` 輸出無法區分，要修只能漏掉真的 `$info`；誤報還要求檔案存在且是 RTLume 類型。
+  - F11 Windows 上 `Path.of` 對含 `:` 的路徑丟例外：既有問題，不在本次範圍。
+  - F12 `$$finish` 跳脫不必要：等價、無害。
+
+- 第 1 輪修復後 mutation（主對話執行）：M3、M9、M11、M26、M28 紅；M14（`aff` reset 極性反轉）原本存活，主對話在 `aff` 展開斷言加 `if (!rst_n)` 後紅。閘門綠，582 tests、0 skip，`check-real-server-tests.sh` 認到 `RealIverilogLiveTemplateTest`。
+- 第 2 輪冷讀（只審修復輪）：沒有假綠、沒有功能 bug。修（主對話自己改 `RealIverilogLiveTemplateTest.kt`）：#2 樣板 key 集合要等於測試清單、#3 KDoc 寫明 `-g2005` 擋不住 `logic`、#4 收集所有失敗再一次斷言、#5 逾時連子程序一起砍、#6 過時註解與 `vvp` 改用 `RtlumeVvpPathResolver`。不修：#8 reset 值是 `'0` 還是 `0` 屬使用者選擇；#9 `check-real-server-tests` 自測不 pin 類別，是既有設計。
+- **CI 的 iverilog 是 12.0（`apt` 的 `12.0-2build2`），本機 13.0。** `RealIverilogLiveTemplateTest` 只在 13.0 驗證過（interface 加 `wrap_top`、`unique case` 的 `sorry:` exit 0、`'0`、`genvar i++`）。push 後解析 CI artifact 裡這個類別的 XML 再下結論。
+
+- 第 2 輪的 #1（CI iverilog 12.0）見上一條，push 後驗；#7（接手點過時）已更新。#6 實際是 iverilog 和 vvp 都改用 resolver。
+- 第 2 輪修復的 mutation（主對話）：從 `svFragments` 拿掉 `gen` → `test every RTLume template is compiled here` 紅；`RTLume.xml` 前兩個 `endcase` 改 `endcasex` → SV 編譯測試紅，訊息 `2 template(s) failed`（sv_fsm、sv_uc）。閘門綠，583 tests、0 skip。
+- 第 3 輪冷讀（只審第 2 輪修復）：沒有假綠、沒有功能 bug。全部只記錄、不修，這是最後一輪：
+  - F1 集合比對用 key，Verilog 版 `mod` 消失時這條不紅：由 `test exactly one mod candidate per language`、`test mod expands to Verilog version in v`、`.v` 的 g2005 編譯測試抓（`mod\t` 殘留是 syntax error）。
+  - F2 HDL 共用樣板只要出現在一份清單就過關：日後新增共用樣板時要兩份清單都加。目前 alw／ini／case／beg 兩邊都有。
+  - F3 逾時 `fail` 與 `requireVvp` 的 `error` 不進聚合：只影響診斷，不會假綠。
+  - F4 KDoc 說 `logic` 洩漏由 `RtlumeLiveTemplateTest` 守，實際只守 `.v` 的 `mod`；共用樣板目前沒有 `logic`。
+  - F5 `Found.path` 在 PATH 含相對項目時不是絕對路徑：產品程式碼同樣用法，CI 與本機都不成立。
+
+**接手點（2026-10-06，M13-1／M13-4 完成並 commit）**
+- 下一步：確認 CI（特別是 `RealIverilogLiveTemplateTest` 在 iverilog 12.0 的結果，解析 artifact 的 XML）。之後依序 M13-2、M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
 - 每份派工照「M13 第 1 類規格決定」「M13 第 2 類決定」寫；偵察細節（範例 `file:line`、測試基底）在上方兩段結論。
 
 ### M8 — 淺層 PSI（有證據才做）

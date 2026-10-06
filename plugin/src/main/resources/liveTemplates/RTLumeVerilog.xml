@@ -1,0 +1,8 @@
+<templateSet group="RTLume Verilog">
+  <template name="mod" value="module $NAME$ (&#10;    input  wire       clk,&#10;    input  wire       rst_n,&#10;    input  wire [7:0] data_i,&#10;    output reg  [7:0] data_o&#10;);&#10;    $END$&#10;endmodule" description="Verilog-2001 module skeleton with ANSI ports" toReformat="false" toShortenFQNames="false">
+    <variable name="NAME" expression="" defaultValue="&quot;name&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="RTLUME_VERILOG" value="true" />
+    </context>
+  </template>
+</templateSet>

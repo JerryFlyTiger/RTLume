@@ -121,6 +121,23 @@
             anchor="right"
             factoryClass="dev.rtlume.hierarchy.RtlumeHierarchyToolWindowFactory"
             icon="/icons/rtlume.svg"/>
+
+        <!-- PLAN.md §4 M13-1: live templates (lexer-token contexts, no PSI). -->
+        <liveTemplateContext
+            contextId="RTLUME_HDL"
+            implementation="dev.rtlume.lang.RtlumeHdlContextType"/>
+        <liveTemplateContext
+            contextId="RTLUME_SV"
+            baseContextId="RTLUME_HDL"
+            implementation="dev.rtlume.lang.RtlumeSvContextType"/>
+        <liveTemplateContext
+            contextId="RTLUME_VERILOG"
+            baseContextId="RTLUME_HDL"
+            implementation="dev.rtlume.lang.RtlumeVerilogContextType"/>
+        <defaultLiveTemplates file="liveTemplates/RTLume.xml"/>
+        <!-- Separate group: same-key templates in one group overwrite each other
+             (SV and Verilog both define "mod"). -->
+        <defaultLiveTemplates file="liveTemplates/RTLumeVerilog.xml"/>
     </extensions>
 
     <!-- Only in the RTLume IDE product itself, on a brand-new install, before

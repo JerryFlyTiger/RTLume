@@ -1,0 +1,82 @@
+<templateSet group="RTLume">
+  <template name="aff" value="always_ff @(posedge clk or negedge rst_n) begin&#10;    if (!rst_n) begin&#10;        $Q$ &lt;= $RESET$;&#10;    end else begin&#10;        $Q$ &lt;= $D$;$END$&#10;    end&#10;end" description="always_ff with async active-low reset" toReformat="false" toShortenFQNames="false">
+    <variable name="Q" expression="" defaultValue="&quot;q&quot;" alwaysStopAt="true" />
+    <variable name="RESET" expression="" defaultValue="&quot;'0&quot;" alwaysStopAt="true" />
+    <variable name="D" expression="" defaultValue="&quot;d&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="RTLUME_SV" value="true" />
+    </context>
+  </template>
+  <template name="ac" value="always_comb begin&#10;    $END$&#10;end" description="always_comb block" toReformat="false" toShortenFQNames="false">
+    <context>
+      <option name="RTLUME_SV" value="true" />
+    </context>
+  </template>
+  <template name="mod" value="module $NAME$ (&#10;    input  logic       clk,&#10;    input  logic       rst_n,&#10;    input  logic [7:0] data_i,&#10;    output logic [7:0] data_o&#10;);&#10;    $END$&#10;endmodule" description="SystemVerilog module skeleton with ANSI ports" toReformat="false" toShortenFQNames="false">
+    <variable name="NAME" expression="" defaultValue="&quot;name&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="RTLUME_SV" value="true" />
+    </context>
+  </template>
+  <template name="fsm" value="typedef enum logic [1:0] {IDLE, $S1$, $S2$} state_t;&#10;state_t state_q, state_d;&#10;&#10;always_ff @(posedge clk or negedge rst_n) begin&#10;    if (!rst_n) begin&#10;        state_q &lt;= IDLE;&#10;    end else begin&#10;        state_q &lt;= state_d;&#10;    end&#10;end&#10;&#10;always_comb begin&#10;    state_d = state_q;&#10;    case (state_q)&#10;        IDLE: begin&#10;            $END$&#10;        end&#10;        $S1$: begin&#10;        end&#10;        $S2$: begin&#10;        end&#10;        default: state_d = IDLE;&#10;    endcase&#10;end" description="FSM with enum state, sequential and combinational blocks" toReformat="false" toShortenFQNames="false">
+    <variable name="S1" expression="" defaultValue="&quot;s1&quot;" alwaysStopAt="true" />
+    <variable name="S2" expression="" defaultValue="&quot;s2&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="RTLUME_SV" value="true" />
+    </context>
+  </template>
+  <template name="uc" value="unique case ($EXPR$)&#10;    $VAL$: begin&#10;        $END$&#10;    end&#10;    default: begin&#10;    end&#10;endcase" description="unique case statement" toReformat="false" toShortenFQNames="false">
+    <variable name="EXPR" expression="" defaultValue="&quot;expr&quot;" alwaysStopAt="true" />
+    <variable name="VAL" expression="" defaultValue="&quot;val&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="RTLUME_SV" value="true" />
+    </context>
+  </template>
+  <template name="intf" value="interface $NAME$;&#10;    $END$&#10;endinterface" description="interface declaration" toReformat="false" toShortenFQNames="false">
+    <variable name="NAME" expression="" defaultValue="&quot;name&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="RTLUME_SV" value="true" />
+    </context>
+  </template>
+  <template name="pkg" value="package $NAME$;&#10;    $END$&#10;endpackage" description="package declaration" toReformat="false" toShortenFQNames="false">
+    <variable name="NAME" expression="" defaultValue="&quot;name&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="RTLUME_SV" value="true" />
+    </context>
+  </template>
+  <template name="tb" value="module tb_$NAME$;&#10;    logic clk = 1'b0;&#10;    logic rst_n;&#10;&#10;    always #5 clk = ~clk;&#10;&#10;    initial begin&#10;        rst_n = 1'b0;&#10;        #20 rst_n = 1'b1;&#10;        $END$&#10;        #100;&#10;        $$finish;&#10;    end&#10;endmodule" description="testbench module with clock and initial block" toReformat="false" toShortenFQNames="false">
+    <variable name="NAME" expression="" defaultValue="&quot;name&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="RTLUME_SV" value="true" />
+    </context>
+  </template>
+  <template name="gen" value="for (genvar i = 0; i &lt; $N$; i++) begin : g_$NAME$&#10;    $END$&#10;end" description="generate for loop" toReformat="false" toShortenFQNames="false">
+    <variable name="N" expression="" defaultValue="&quot;n&quot;" alwaysStopAt="true" />
+    <variable name="NAME" expression="" defaultValue="&quot;name&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="RTLUME_SV" value="true" />
+    </context>
+  </template>
+  <template name="alw" value="always @(posedge clk) begin&#10;    $END$&#10;end" description="always @(posedge clk) block" toReformat="false" toShortenFQNames="false">
+    <context>
+      <option name="RTLUME_HDL" value="true" />
+    </context>
+  </template>
+  <template name="case" value="case ($EXPR$)&#10;    $VAL$: begin&#10;        $END$&#10;    end&#10;    default: begin&#10;    end&#10;endcase" description="case statement" toReformat="false" toShortenFQNames="false">
+    <variable name="EXPR" expression="" defaultValue="&quot;expr&quot;" alwaysStopAt="true" />
+    <variable name="VAL" expression="" defaultValue="&quot;val&quot;" alwaysStopAt="true" />
+    <context>
+      <option name="RTLUME_HDL" value="true" />
+    </context>
+  </template>
+  <template name="ini" value="initial begin&#10;    $END$&#10;end" description="initial block" toReformat="false" toShortenFQNames="false">
+    <context>
+      <option name="RTLUME_HDL" value="true" />
+    </context>
+  </template>
+  <template name="beg" value="begin&#10;    $END$&#10;end" description="begin/end block" toReformat="false" toShortenFQNames="false">
+    <context>
+      <option name="RTLUME_HDL" value="true" />
+    </context>
+  </template>
+</templateSet>

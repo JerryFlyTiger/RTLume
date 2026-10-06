@@ -16,7 +16,8 @@ import java.nio.file.Path
  *
  * Covers both dialects (M5 開工前偵察 2):
  * - iverilog (stderr): `path:line: error|warning|syntax error|Include file ... not found`.
- * - vvp (stdout): `ERROR: path:line:`, `FATAL: path:line:`, `path:line: $finish called at ...`.
+ * - vvp (stdout): `ERROR: path:line:`, `FATAL: path:line:`, `WARNING: path:line:`
+ *   (`$warning`), `INFO: path:line:` (`$info`), `path:line: $finish called at ...`.
  *
  * `RegexpFilter`'s `$FILE_PATH$` only matches absolute paths
  * (`RegexpFilter.java:31`), but both tools emit paths relative to
@@ -54,13 +55,13 @@ class RtlumeIverilogConsoleFilter(private val project: Project, private val work
 
     companion object {
         /**
-         * An optional `ERROR: `/`FATAL: ` prefix (vvp), then `path:line:` -
-         * that shape alone is common to all five message forms from the
-         * spec's two dialects (iverilog's `error|warning|syntax error|
-         * Include file ... not found`, vvp's `ERROR:`/`FATAL:`/`$finish
-         * called at ...`), so the trailing text after `path:line:` doesn't
+         * An optional `ERROR: `/`FATAL: `/`WARNING: `/`INFO: ` prefix (vvp's
+         * four severity prefixes), then `path:line:` - that shape alone is
+         * common to all message forms from the spec's two dialects
+         * (iverilog's `error|warning|syntax error|Include file ... not
+         * found`, vvp's four prefixes and `$finish called at ...`), so the trailing text after `path:line:` doesn't
          * need to be matched to build a link.
          */
-        private val LINE_PATTERN = Regex("""^(?:(?:ERROR|FATAL): )?(?<path>.+?):(?<ln>\d+):""")
+        private val LINE_PATTERN = Regex("""^(?:(?:ERROR|FATAL|WARNING|INFO): )?(?<path>.+?):(?<ln>\d+):""")
     }
 }
