@@ -966,8 +966,8 @@ verible（本機 `v0.0-4126-g2b611e4d`，實際執行驗證）：
 
 不修（理由）：
 - 多根目錄專案 `firstOrNull()` 不穩定：RTLume 是單根「開資料夾」模式。
-- `serverInitialized` 時 client 還沒進清單的競態：client 在程序啟動前就加入清單，時間差遠大於加入耗時。
-- mutation「`descriptor === this` 改成 `firstOrNull()`」測不到：每個專案只有一個 RTLume client，觀察不到差異。
+- `serverInitialized` 時 client 還沒進清單的競態：client 在程序啟動前就加入清單，時間差遠大於加入耗時。**（2026-10-06 證偽：`start()` 先於 `add`，負載高時真的會撞，見 M13「flaky 新證據」。）**
+- mutation「`descriptor === this` 改成 `firstOrNull()`」測不到：每個專案只有一個 RTLume client，觀察不到差異。**（2026-10-06 證偽：用另一個未註冊的 descriptor 呼叫 `serverInitialized` 就測得到，見 race 修復第 1 輪冷讀。）**
 - 假 server 測不到延遲改 0：由真 server 的 `RtlumeRealServerTopFileBugTest` 守。
 
 mutation 清單（主對話在修復輪之後執行）：延遲改 0、拿掉 token 移除、移除所有同名 token、NONE 一律送、拿掉檔案存在檢查、改寫 `.slang/server.json`、`sourceChanged` 一律 true / 只比 enum、拿掉 pooled thread（回到同步）。
@@ -4193,7 +4193,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
 **接手點（2026-10-06，M13-1／M13-4 完成、CI 綠）**
-- **現況（2026-10-06 晚）**：M13-2 第 1、2 輪已冷讀並 stage（`git diff --cached`）。M13-2 第 3 輪冷讀已收斂、全部 stage。尚未冷讀：race 修復（`RtlumeLspClientDescriptor.kt` ＋測試，implementer 在做）。兩者檔案不重疊，各自 commit。commit 前閘門要綠，hierarchy flaky 靠 race 修復解掉。
+- **現況（2026-10-06 晚）**：M13-2 第 1、2 輪已冷讀並 stage（`git diff --cached`）。M13-2 第 3 輪冷讀已收斂、全部 stage。M13-2 已 commit（`4c960ee`，未 push，等 race 修復一起 push）。race 修復已 stage、第 1 輪冷讀完成，修復輪待派（見 flaky 段「下一步」）（`RtlumeLspClientDescriptor.kt` ＋測試，implementer 在做）。兩者檔案不重疊，各自 commit。commit 前閘門要綠，hierarchy flaky 靠 race 修復解掉。
 - 下一步：M13-2（新檔案樣板，進行中，見下方「M13-2 實作與第 1 輪冷讀」），之後 M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
 - 每份派工照「M13 第 1 類規格決定」「M13 第 2 類決定」寫；偵察細節（範例 `file:line`、測試基底）在上方兩段結論。
 
@@ -4225,7 +4225,16 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 證據：失敗的 idea.log 是 `LSP server initialized in 0.004s` 先於 `Write action finish: ensureStarted`；加 log 單跑，失敗與 `found=false clients=0` 一一對應（21 次啟動 1 次）；壓力測試 651 次啟動，原寫法漏 1 次，read action 查找 0 次。
   - 產品影響：server 停在 explore 模式、診斷用錯編譯範圍、沒有任何 log。真 server initialize 較慢，真實發生率較低（推測）。
   - 修法（已派 implementer，2026-10-06）：查找移進既有的 `executeOnPooledThread`，包 `ReadAction.computeBlocking`（read lock 要等 write action 結束，`add` 在裡面），找不到改 WARN。依賴平台「`start()` 與 `add` 同一 write action」的實作。加確定性 WARN 測試；壓力測試命中率約 1/650，不收。
-  - architect 的實驗原型在 `.claude/worktrees/agent-afa6493d458b2256f`（夾實驗 log，不合併），收尾時移除。
+  - architect 的實驗 worktree 已移除（2026-10-06）。
+  - **第 1 輪冷讀（race 修復，2026-10-06）**：產品碼沒有 bug、沒有死鎖；論點成立（reviewer 在副本實測：EDT 持有 write action 時，pooled blocking read 會等到結束）。正常路徑沒有誤報 WARN。EOFException 找不到機制，判斷是環境（信心低）。
+  - **下一步（新 session 派 implementer，race 修復已 stage，修復輪留 unstaged）**：
+    1. #1 新增確定性測試守 `ReadAction` 包裝：在 `WriteAction.run { }` 內呼叫一個未註冊 descriptor 的 `serverInitialized`，write action 內等 1.5 秒斷言 WARN 還沒出現；離開後 `waitWithEventsDispatching` 等 WARN 出現。驗收：拿掉 `ReadAction.computeBlocking` 直接查找 → 紅；查找移到 `executeOnPooledThread` 外 → 紅。
+    2. #2 強化「沒送 command」：先 `installFakeServer()`、設 `BUILD_FILE`、開檔註冊真 client，等它自己的 `setBuildFile` 到達後 `executeCommandRequests.clear()`，再用另一個未註冊 descriptor 呼叫 `serverInitialized`，等 WARN 後斷言 fake server 沒收到指令。驗收：`descriptor === this` 改 `firstOrNull()` → 紅。
+    3. #3 WARN 文字改成涵蓋「已被 stop 移出清單」的情況（例如 `not registered (or already stopped)`），測試比對的子字串跟著改。
+    4. #5 `RtlumeLspClientDescriptor.kt:224` 註解改寫因果鏈：write lock 持有中 → `start()` 提交 connect → lsp4j listener thread 呼叫 `serverInitialized` → 提交本 task；所以本 task 的 read lock 一定排在該 write action 之後。不是「在 write action 執行緒內提交」。
+    - 修完：主對話跑 #1、#2 的驗收 mutation → 尾段交 reviewer → 閘門 → commit race 修復 → 一起 push `4c960ee` 與 race 修復 → 看 CI。
+  - 第 1 輪不修：#4 平台把 `start()` 移出 write action 時保證失效（WARN 會讓它可見；不加重試）；#7 新測試用 heavy fixture、`LoggedErrorProcessor.executeWith` 暫時取代 `UltimateStubErrorProcessor`（實測無影響）。
+  - implementer 實作（2026-10-06）：閘門綠 602 tests、0 skip；hierarchy `--rerun` 單跑 3 次全綠（不能證明 race 消失）。mutation：WARN 改靜默 → 新測試紅；查找移回 read action 外 → 存活。（冷讀證偽「確定性測試抓不到」：在 write action 內呼叫，見下方 #1。）新測試初次單跑 2 次 Gradle worker `EOFException`，之後不再出現，原因未查明。
 
 - 注意：`./gradlew :plugin:test --tests X` 不加 `--rerun` 會 UP-TO-DATE、根本不跑。
 
