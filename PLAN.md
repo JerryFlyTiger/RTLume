@@ -4138,6 +4138,11 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 只標**沒有 port** 的 `module`／`macromodule`：名稱後（跳過平衡的 `#(...)`）下一個有意義的 token 是 `;`，或是 `()` 接 `;`。`extern module` 不標。圖示放在名稱 token。
   - 理由：testbench 幾乎都沒有 port。只用 lexer、不碰 LSP、DUT 不會被標。
   - 跑法：專案 `buildFile`（`.f`）解析後含這個檔 → filelist 模式；否則單檔模式。兩者都設 `topModule`。producer 的 `isConfigurationFromContext` 要比對 `topModule`。從檔案層級右鍵的既有行為不變。
+  - 細節補定（主對話，2026-10-07）：
+    - 「專案 buildFile」只在 `compilationSource == BUILD_FILE` 時算數；切到別的模式時欄位殘值不算。filelist 模式的 `workingDirectory` 與解析 cwd 都用 `.f` 所在目錄（與右鍵 `.f` 一致）。解析失敗退回單檔模式。
+    - escaped identifier 的 module 不標（避開 `-s` 跳脫）。`automatic`／`static` lifetime 允許夾在 `module` 與名稱間；`import` 子句不標。
+    - 檔案層級 context 只認領 `topModule` 為空的設定，免得同檔兩個 testbench 互相認領。
+    - 分兩次派工：M13-3a（偵測、contributor、producer、light 測試，2026-10-07 已派）；M13-3b（真 iverilog：同檔兩個 portless module，從其中一個邊欄跑，輸出只含它的字串，驗 `-s`；登記 `check-real-server-tests.sh`）。
 - M13-4 filter：`WARNING:`／`INFO:` 前綴也給連結；用偵察實測的真 iverilog 13.0 輸出當測試樣本。
   - 實測樣本（iverilog 13.0，路徑照傳給 iverilog 的字面值印出，相對路徑相對於 cwd）：`bad.sv:2: syntax error`、`bad2.sv:6: Include file nonexist.svh not found`、`sem.sv:4: error: Unknown module type: foo`、`ERROR: tb.sv:8: bad thing 5`（下一行 `       Time: 1000  Scope: tb`）、`FATAL: tb.sv:12: fatal thing`、`ERROR: tb.sv:11: assert failed`、`WARNING: tb.sv:9: warn thing`、`INFO: tb.sv:10: info thing`。無位置的摘要行：`2 error(s) during elaboration.`、`*** These modules were missing:`、`        foo referenced 1 times.`。
   - 未驗證：PTY 折行時 filter 看到的是不是折後的行。
@@ -4193,9 +4198,77 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
 **接手點（2026-10-06，M13-1／M13-4 完成、CI 綠）**
-- **現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**下一步：M13-3（邊欄執行）**，規格見上方「M13 第 1 類規格決定」的 M13-3。
+- **現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**M13-3a 已 commit（2026-10-08，七輪冷讀收斂）**。下一步 M13-3b（未 push），之後 M13-5。
 - 下一步：M13-2（新檔案樣板，進行中，見下方「M13-2 實作與第 1 輪冷讀」），之後 M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
 - 每份派工照「M13 第 1 類規格決定」「M13 第 2 類決定」寫；偵察細節（範例 `file:line`、測試基底）在上方兩段結論。
+
+**M13-3a 實作與第 1 輪冷讀（2026-10-07）**
+- 實作：`run/iverilog/RtlumePortlessModule.kt`（偵測）、`RtlumeIverilogRunLineMarkerContributor.kt`、`RtlumeIverilogFilelistLoader.kt`、producer 模組路徑、兩個 light 測試類別。閘門綠 618 tests、0 skip。第 1 輪已 stage；修復輪留 unstaged。
+- 第 1 輪冷讀（reviewer 讀平台原始碼，沒跑）：**F1 邊欄圖示在真 IDE 永遠不出現**：lexer token 語言是 `Language.ANY`，`RunLineMarkerProvider` 用葉節點語言查 contributor，只找得到 `language=""` 的註冊。測試直接呼叫 `getInfo`，繞過查找。
+- 修（已派 implementer）：F1 改 `language=""`＋`findAllGutters()` 測試（修前要紅）；F2 `producesAllPossibleConfigurations=false`；F3 tooltip lambda 破壞 `Info.equals`；F4 `CAST_APOSTROPHE`（`int'(8)`）讓括號計數提早歸零；F5 `` `define `` 本體誤標；F6 測試傳錯葉節點（假綠）；F8 相對 `buildFile` 沒測（抽純函式）；補測試殺三條存活 mutation（filelist 分支負向、跨檔認領、`.f` 相對條目 cwd）；F12 刪 `STRING` 死碼。
+- 不修：
+  - F7 `.f` 右鍵不再認領手填 `-s` 的設定：守衛必要，否則 `.f` 右鍵會認領邊欄建的 (build.f, tb) 設定。
+  - F9 `.f` 條目以 `.f` 目錄為 cwd：規格選的；slang-server 的 cwd 未查。
+  - F10 點擊時在 EDT 讀 `.f`：次數有限、用 `java.nio`。
+  - F11 Windows 路徑分隔符：不支援 Windows。
+  - F12 其餘等價死碼（`firstChild != null`、`buildFile.isBlank()`、`isRegularFile`、單檔分支的 `filelistPath.isBlank()`）：保留，但不算有測試守。
+
+- 第 1 輪修復後 mutation（主對話，19 條）：18 紅（F1–F5、escaped、extern、lifetime、depth、`;`、topModule 比對、檔案層級守衛、BUILD_FILE、`contains`、filelist 分支、sourceFiles 比對、相對 root）。存活 1：拿掉 `( )` 的 RPAREN 檢查，只有非法的 `module tb ( x ;` 能殺，記錄不修。F1 修前 `findAllGutters()` 測試紅（implementer 實測）。
+- 第 2 輪冷讀（只審修復輪）：沒有功能 bug。
+  - 修（已派 implementer）：R2-1 `producesAllPossibleConfigurations` 的唯一呼叫端（`RunnableStatusListener.java:57-62`）用 `allForLanguage(file.language)`，不含 `language=""`，覆寫在正式環境無效 → 另加 SV／Verilog 語言註冊，測試走 `EXTENSION.allForLanguage`；R2-2 `` `define `` 後空行／縮排；R2-3 同行 `` `ifdef `` 不算；R2-4 `insideDefine` 移到 module 關鍵字檢查之後；R2-6 tooltip 文字斷言；R2-7 單檔分支 `filelistPath.isBlank()`；R2-8 不吞 `ProcessCanceledException`。
+  - 不修：R2-5 contributor 不是 `DumbAware`（索引期間 gutter 消失；要改得 producer 一起改，否則有圖示點了沒反應）；測試 `tempDir` 單一 var 將來可能洩漏；同一行兩個 portless module 的 gutter 會被 `MergeableLineMarkerInfo` 合併。
+
+- 第 2 輪修復（implementer）：7 項都做，閘門 EXIT=0。主對話 mutation 5 條全紅：`insideDefine` 換行判斷改 `== "\n"` → `testDefineThenBlankLineOrIndentedModuleIsMarked`；拿掉 `` == "`define" `` → `testNonDefineDirectiveOnSameLineIsMarked`；單檔分支拿掉 `filelistPath.isBlank()` → `testSingleFileBranchDoesNotClaimFilelistConfiguration`；刪 SV／Verilog 兩條註冊 → `testDoesNotProduceAllPossibleConfigurations`；tooltip 改空字串 → `testGutterAppearsOnceForSv`、`testInfoIsEqualForSameLeaf`。R2-4（掃描順序）與 R2-8（PCE 重拋）無法用 mutation 觀測。
+- 第 3 輪冷讀（只審第 2 輪修復）：沒有功能 bug。已 `git add -A`。
+  - 三條註冊不重複：IDENTIFIER 葉節點語言是 `Language.ANY`，`allForLanguageOrAny(ANY)` 只回 `language=""` 那條。SV／Verilog 註冊只碰到 `PsiFile` 與 whitespace，`nameOf` 回 null。
+  - R2-4 搬位置是純函式重排，語意不變，只省掃描。
+  - 修（第 3 輪修復，派 implementer）：F1 補測試：覆寫 `projectRootPath` 丟 PCE，相對 `buildFile`，斷言 PCE 往外傳（R2-8 原本說無法觀測，不成立）；F2 catch 改 `CancellationException`；F3 tooltip 斷言收緊（檔名 `tb.sv` 與 module `tb` 同名，退回檔案層級設定也會綠）；F4 斷言 `allForLanguageOrAny(nameLeaf.language)` 只有一個本 contributor。
+  - 不修：F5 define 內基底字面量（`8'hFF`）讓 lexer 丟掉 `DEFINE_LINE_STATE`，之後續行內的 `module` 會被標記：根因在 lexer、真實碼幾乎不出現（推論未實測）。tooltip 在 EDT 讀 `.f`：檔案小，和平台 producer 同型。`FilelistLoader` 的 `catch (RuntimeException)` 會吞 PCE：`FilelistParser` 是純 JDK，不可達。
+- 第 3 輪修復（implementer）：F1／F2／F4 完成，F1 驗收（刪 catch → `testCancellationIsNotSwallowed` 紅）。閘門第 2 次綠 634 tests、0 skip；第 1 次 `testGutterAppearsOnceForSv` 紅在 `AlreadyDisposedException`（`MessageBusImpl.kt:280`），只出現一次。
+  - **F3 發現產品問題**：檔名改 `top.sv` 後 tooltip 是 `Run 'top.sv'`。平台原始碼：tooltip 走 `RunLineMarkerContributor.createActionEvent`，DataContext 只有 `PROJECT`＋`PSI_ELEMENT`，`ConfigurationContext.getSelectedPsiElement` 不讀 `PSI_ELEMENT`，退回成檔案 → producer 走檔案層級。點擊走 `LineMarkerActionWrapper.dataSnapshot`，給 `Location.DATA_KEY = PsiLocation(葉節點)` → module 路徑。所以 tooltip 寫跑檔案、點下去跑 module。
+  - 修（第 3b 輪，派 implementer）：contributor 自己給 tooltip `Run '<module>'`（要能 equals）；新增點擊路徑測試：從 gutter 的 action group 取 `LineMarkerActionWrapper`，用它的 data 建 `ConfigurationContext`，斷言 `topModule == "tb"`。
+- 第 3b 輪（implementer）：contributor 自給 tooltip（單例 `ModuleTooltip`，文字用 `ExecutionBundle` 的 `before.launch.run.certain.configuration` = `Run ''{0}''`）；`testGutterAppearsOnceForSv` 斷言 `Run 'tb'`；新增 `testClickPathCreatesModuleConfiguration`（location 來自 gutter 的 `LineMarkerActionWrapper.dataSnapshot`）。閘門 EXIT 0，`AlreadyDisposedException` 沒再出現。
+  - mutation：`moduleNameAt` 回 null → 點擊路徑測試紅；tooltip 改回預設 → `:26` 紅；tooltip 改捕獲 `element` 的 lambda → `testInfoIsEqualForSameLeaf` 紅（不捕獲變數的 lambda 會被 Kotlin 快取成單例，不算 mutation）；主對話 F4：`RtlumeTokenType` 語言改 SV → `testGutterAppearsOnceForSv` 紅在 `:26`（tooltip 字串先紅，數量斷言 `:32` 被它擋在後面）。
+- 第 4 輪冷讀（只審第 3／3b 輪）：沒有中高嚴重度。已 `git add -A`。
+  - 平台查證：`calcLocation` 先取 `Location.DATA_KEY`，有就不看 editor caret，所以「caret 在別的 module、點這個 gutter」不會跑錯。預設 tooltip 在 RTLume 本來也只有 Run 一行（沒有 Debug／Coverage runner）。`appendShortcut` 套在最終結果上，自給 tooltip 不影響。
+  - 修（第 4 輪修復，派 implementer）：#3 `CancellationException` 放寬沒有測試鎖（catch 改回 PCE 仍全綠）→ 加 `java.util.concurrent.CancellationException` case；#5 數量斷言搬到 tooltip 斷言前（SV mutation 先紅在 tooltip）；#4 `ModuleTooltip` 在 `nameOf` 為 null 時回 null（過時元素現在顯示 `Run ''`）。
+  - 不修：#1 使用者把設定改名後 popup 顯示新名、tooltip 仍是 module 名：只是文字，要對齊得在 tooltip 內重查 `ConfigurationContext`。#2 借用 `before.launch.run.certain.configuration`：升版改字時 `:26` 會紅。#6 點擊測試沒有 editor，鎖不到「producer 改讀 caret」：假想退化，平台 `calcLocation` 已優先 Location。#8 測試裡的全限定名與 import 順序。範圍外：contributor 不是 `DumbAware`（同 R2-5）。
+  - #7 `AlreadyDisposedException` 未解釋：修完後主對話單獨連跑該類 15 次。
+- 第 4 輪修復（implementer）：#3 抽 `assertCancellationPropagates`，PCE 與 `java.util.concurrent.CancellationException` 各一個測試；#4 `ModuleTooltip` 改 `Function<PsiElement, String?>`，新增 `testTooltipIsNullForStaleElement`；#5 數量斷言移到 `:28`。閘門 EXIT 0。
+  - 偏離規格（主對話接受）：非 PCE 的 `CancellationException` 會被平台在 `createConfigurationFromContext` 中途攔下並 `LOG.error`，不會往外拋。判準改成「往外拋，或被 `LoggedErrorProcessor` 收到 cause 鏈含該例外的錯誤」。被 fallback 吞掉時兩者都不成立，仍守得住。
+  - mutation（implementer）：catch 改回 PCE → `testPlainCancellationExceptionIsNotSwallowed` 紅；tooltip 改回 `?: ""` 等價 → `testTooltipIsNullForStaleElement` 紅；`RtlumeTokenType` 語言改 SV → `testGutterAppearsOnceForSv` 紅在 `:28`（數量斷言）。
+- **接手點（2026-10-08，context 過 150K 停在這裡）**：index = 第 1～4 輪冷讀過的全部。第 4 輪修復留在 unstaged（`git diff`，3 個檔案、+58/−14），**未冷讀**。下一步依序：
+  1. 派 reviewer 第 5 輪只審 `git diff`（附上面第 4 輪清單、偏離規格與 mutation 結果；請它看 `LoggedErrorProcessor` 判準有沒有假綠、`String?` 與 `Info` 建構子的相容性）。有修就再一輪。
+  2. 第 4 輪 #7：`RtlumeIverilogRunLineMarkerContributorTest` 單獨 `--rerun` 連跑 15 次，看 `AlreadyDisposedException`（`MessageBusImpl.kt:280`）是否再出現。指令包 `timeout`，輸出進 scratchpad。
+     - 結果（2026-10-08）：15/15 綠，每次 7 tests、0 failure，task 都有執行。只排除「單獨跑就會壞」。原本那次紅是在整套閘門裡，若是跨測試類污染，單獨跑重現不了。之後每次閘門都記一次這個類有沒有紅。
+  3. `git add -A`、閘門、commit M13-3a → 派 M13-3b。修完：主對話跑 mutation（刪 PCE catch → F1 測試紅；`moduleNameAt` 回 null → F3 測試紅；`TokenTypes.kt:14` 改 SV 語言 → F4 斷言紅）→ 尾段交 reviewer 第 4 輪 → 沒修就閘門、commit M13-3a → 派 M13-3b。
+- 第 5 輪冷讀（2026-10-08，只審第 4 輪修復）：沒有中高嚴重度。已 `git add -A`，index = 第 1～5 輪冷讀過的全部。
+  - 修 F1（低，信心中）：tooltip 回 null 時，`RunLineMarkerInfo.createSupplier` 的無障礙名稱 supplier 也回 null，`LineMarkerGutterIconRenderer.getAccessibleName()`（`@NotNull`）丟 ISE。觸發要過時元素加上螢幕閱讀器或 UI Inspector。`""` 會被 `EquatableTooltipProvider` 折成 null，繞不過。→ 過時時回非空備援字串。
+  - 修 F2（低，信心中）：`assertCancellationPropagates` 的 processor 判準，會被「production fallback 自己 `LOG.error(e)`」騙過。→ processor 另外要求呼叫堆疊含 `RunConfigurationProducer`。
+  - 不修 F3（資訊）：plain `CancellationException` 重拋會讓平台 `LOG.error`。`containingBuildFilelist` 只有同步 JDK/VFS 呼叫，實務上不可達。
+  - 第 5 輪修復（implementer，unstaged，**未冷讀**）：
+    - F1：過時分支回 `ExecutionBundle` 的 `run.dashboard.run.action.name`（= `Run`），型別改回 `Function<PsiElement, String>`。測試改名 `testTooltipFallsBackToGenericRunForStaleElement`；新增 `testAccessibleNameSurvivesStaleElement`（插入 `(input a)` 後呼叫 `accessibleName`，修前確認丟 ISE）。
+    - F2：processor 取第一個非 logger 的 frame，是平台 `RunConfigurationProducer` 才算 `reachedPlatform`。偏離規格：只靠這條仍假綠——我們自己的 `LOG.error` 預設會 rethrow，平台 `:118` 再 log 一次。所以另加 `loggedByProducer`：cause 鏈含 `thrown` 但呼叫者不是平台就記下並回 `Action.NONE`，測試末尾 `assertFalse`。
+    - mutation：M-F1（過時回 `""`）兩個 tooltip 測試紅；M-F2（加 `LOG.error(e)` 並刪 CE catch）兩個取消測試紅；M-reg（只刪 CE catch）兩個紅，但是在 F2 改完前跑的。完整閘門 EXIT 0（LineMarker 類沒紅）。
+- 第 6 輪冷讀（2026-10-08，只審第 5 輪修復）：沒有正確性 bug。已 `git add -A`，index = 第 1～6 輪冷讀過的全部。
+  - 修 F-A（低）：「`throw IllegalStateException(e)` 包裝重拋」騙得過兩個取消測試（平台 log 包裝物件，cause 鏈含 `thrown`）。→ 平台分支改成 `t === thrown`，且 PCE 不接受被 log（平台對 PCE 一律重拋）。
+  - 修 F-B（低）：`run.dashboard.run.action.name` 只有 Services dashboard 在用，可能被改字或移除。→ 改用 `DefaultRunExecutor.getRunExecutorInstance().actionName`（公開 API，= `Run`）。
+  - 修 F-D／F-F：`loggedByProducer` 改成存 `producerLog`，失敗訊息帶它的 stack；刪掉 tooltip 測試裡同式比較的重言斷言。
+  - 不修 F-C：跳過清單（`com.intellij.openapi.diagnostic.`、`TestLoggerFactory`）在平台換 logger 時只會假紅、不會假綠，升版重跑就會發現。
+  - 不修 F-G：`assertNull(producerLog)` 只獨立守「log 後重拋」這一型，其他型由 `reachedPlatform` 守。
+  - F-E：新的 `testAccessibleNameSurvivesStaleElement` 有寫 document，可能加重 `AlreadyDisposedException` flake。→ 修完再單獨連跑該類 15 次。
+  - 第 6 輪修復由主對話自己改（3 處、很小），unstaged，**未冷讀**。
+  - mutation（主對話，兩個測試類，baseline 綠）：包裝重拋 `IllegalStateException(e)` → 兩個取消測試紅（F-A 收緊生效）；刪 CE catch → 兩個取消測試紅（新判準下 M-reg 重跑）；備援改 `""` → `testTooltipFallsBack…` 與 `testAccessibleNameSurvivesStaleElement` 紅。還原後 producer 不在 diff 裡。
+  - F-E：第 6 輪改完後 `RtlumeIverilogRunLineMarkerContributorTest` 單獨 `--rerun` 連跑 15 次，15/15 綠，`AlreadyDisposedException` 0 次。
+- 第 7 輪冷讀（2026-10-08，只審第 6 輪修復）：沒有正確性 bug。全部記錄不修，所以這是最後一輪。已 `git add -A`。
+  - 不修 F7-1（低）：producer 包裝重拋時，測試正確變紅，但訊息寫「was swallowed」，包裝物件在 `Action.NONE` 被丟掉。只影響診斷。
+  - 不修 F7-2（資訊）：`thrown !is ProcessCanceledException` 黑箱不可觀測（平台對 PCE 一律重拋），是冗餘防線，不算進 mutation 覆蓋。
+  - 不修 F7-3（極低）：processor 上方註解「it must have left the producer」沒寫出「必須是同一個物件」。
+  - 不修 F7-4（極低）：`getRunExecutorInstance()` 沒有 `@NotNull`，Run executor 沒註冊時 `.actionName` 會 NPE。所有 IDE 都註冊它；要封死得加未本地化字面值，不值得。
+  - 主對話補跑 M3：CE catch 改成「先 `LOG.error(e)` 再重拋」→ 兩個取消測試紅，證明 `assertNull(producerLog)` 能獨立抓到這一型。
+  - 閘門（還原後）EXIT 0，`BUILD SUCCESSFUL`。LineMarker 類沒紅（閘門內 `AlreadyDisposedException` 的累計：紅 1 次，之後綠 3 次）。
+- **M13-3a 已 commit（2026-10-08）**。下一步：派 M13-3b（規格見 :4145）。尚未 push。
+  - 平台事實（reviewer 用 `javap` 查 2026.2.3）：`createConfigurationFromContext` 的例外表是 CCE→LOG.error、`IndexNotReadyException`→null、PCE→重拋、`Throwable`→`LOG.error`。`TestLogger.error` 傳原始 `t` 給 `processError`。`executeWith` 的 token `finish()` 會還原。
 
 **M13-2 實作與第 1 輪冷讀（2026-10-06）**
 - 實作：`lang/RtlumeCreateHdlFileAction.kt`、`fileTemplates/internal/` 五個 `.ft`、`RtlumeCreateHdlFileActionTest`、`RealIverilogFileTemplateTest`（已登記 `check-real-server-tests.sh`）。Testbench 用 `#set( $D = '$' )` 寫 `$finish`（Velocity 會吃 `$finish`）。閘門綠，592 tests、0 skip。
