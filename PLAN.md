@@ -4198,7 +4198,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
 **接手點（2026-10-06，M13-1／M13-4 完成、CI 綠）**
-- **現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**M13-3a 已 commit（2026-10-08，七輪冷讀收斂）**。M13-3b 已 commit（2026-10-09）。下一步 push 兩者、看 CI，之後 M13-5。
+- **現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**M13-3a 已 commit（2026-10-08，七輪冷讀收斂）**。M13-3b 已 commit 並 push（`4c0bed8`），CI 綠。**下一步 M13-5**。
 - 下一步：M13-2（新檔案樣板，進行中，見下方「M13-2 實作與第 1 輪冷讀」），之後 M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
 - 每份派工照「M13 第 1 類規格決定」「M13 第 2 類決定」寫；偵察細節（範例 `file:line`、測試基底）在上方兩段結論。
 
@@ -4267,7 +4267,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 不修 F7-4（極低）：`getRunExecutorInstance()` 沒有 `@NotNull`，Run executor 沒註冊時 `.actionName` 會 NPE。所有 IDE 都註冊它；要封死得加未本地化字面值，不值得。
   - 主對話補跑 M3：CE catch 改成「先 `LOG.error(e)` 再重拋」→ 兩個取消測試紅，證明 `assertNull(producerLog)` 能獨立抓到這一型。
   - 閘門（還原後）EXIT 0，`BUILD SUCCESSFUL`。LineMarker 類沒紅（閘門內 `AlreadyDisposedException` 的累計：紅 1 次，之後綠 3 次）。
-- **M13-3a 已 commit（2026-10-08）**。M13-3b 已 commit（2026-10-09，三輪冷讀收斂、閘門綠），見下方「M13-3b 實作與冷讀」。下一步：push M13-3a＋M13-3b、看 CI（解析新類別在 iverilog 12.0 上的結果），之後 M13-5。
+- **M13-3a 已 commit（2026-10-08）**。M13-3b 已 commit（2026-10-09，三輪冷讀收斂、閘門綠），見下方「M13-3b 實作與冷讀」。已一起 push（`4c0bed8`），CI run `37839923742` 綠：`RealIverilogRunLineMarkerTest: ran 3 of 3 tests, 0 failures`（iverilog 12.0）。**下一步 M13-5**（規格見「M13 第 2 類決定」）。
   - 平台事實（reviewer 用 `javap` 查 2026.2.3）：`createConfigurationFromContext` 的例外表是 CCE→LOG.error、`IndexNotReadyException`→null、PCE→重拋、`Throwable`→`LOG.error`。`TestLogger.error` 傳原始 `t` 給 `processError`。`executeWith` 的 token `finish()` 會還原。
 
 **M13-3b 實作與冷讀（2026-10-08～09）**
