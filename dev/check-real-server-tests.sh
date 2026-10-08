@@ -24,6 +24,7 @@ CLASSES=(
     dev.rtlume.lint.RtlumeRealVeribleLintTest
     dev.rtlume.run.filelist.RealIverilogFilelistTest
     dev.rtlume.run.iverilog.RealIverilogRunConfigurationTest
+    dev.rtlume.run.iverilog.RealIverilogRunLineMarkerTest
     dev.rtlume.lang.RealIverilogLiveTemplateTest
     dev.rtlume.lang.RealIverilogFileTemplateTest
 )

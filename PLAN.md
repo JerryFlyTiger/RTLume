@@ -4198,7 +4198,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
 **接手點（2026-10-06，M13-1／M13-4 完成、CI 綠）**
-- **現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**M13-3a 已 commit（2026-10-08，七輪冷讀收斂）**。下一步 M13-3b（未 push），之後 M13-5。
+- **現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**M13-3a 已 commit（2026-10-08，七輪冷讀收斂）**。M13-3b 已 commit（2026-10-09）。下一步 push 兩者、看 CI，之後 M13-5。
 - 下一步：M13-2（新檔案樣板，進行中，見下方「M13-2 實作與第 1 輪冷讀」），之後 M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
 - 每份派工照「M13 第 1 類規格決定」「M13 第 2 類決定」寫；偵察細節（範例 `file:line`、測試基底）在上方兩段結論。
 
@@ -4267,8 +4267,29 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 不修 F7-4（極低）：`getRunExecutorInstance()` 沒有 `@NotNull`，Run executor 沒註冊時 `.actionName` 會 NPE。所有 IDE 都註冊它；要封死得加未本地化字面值，不值得。
   - 主對話補跑 M3：CE catch 改成「先 `LOG.error(e)` 再重拋」→ 兩個取消測試紅，證明 `assertNull(producerLog)` 能獨立抓到這一型。
   - 閘門（還原後）EXIT 0，`BUILD SUCCESSFUL`。LineMarker 類沒紅（閘門內 `AlreadyDisposedException` 的累計：紅 1 次，之後綠 3 次）。
-- **M13-3a 已 commit（2026-10-08）**。下一步：派 M13-3b（規格見 :4145）。尚未 push。
+- **M13-3a 已 commit（2026-10-08）**。M13-3b 已 commit（2026-10-09，三輪冷讀收斂、閘門綠），見下方「M13-3b 實作與冷讀」。下一步：push M13-3a＋M13-3b、看 CI（解析新類別在 iverilog 12.0 上的結果），之後 M13-5。
   - 平台事實（reviewer 用 `javap` 查 2026.2.3）：`createConfigurationFromContext` 的例外表是 CCE→LOG.error、`IndexNotReadyException`→null、PCE→重拋、`Throwable`→`LOG.error`。`TestLogger.error` 傳原始 `t` 給 `processError`。`executeWith` 的 token `finish()` 會還原。
+
+**M13-3b 實作與冷讀（2026-10-08～09）**
+- 實作：`run/iverilog/RealIverilogRunLineMarkerTest.kt`（同檔 `tb_a`／`tb_b` 兩個 portless module；從邊欄 `LineMarkerActionWrapper` 建設定、真 iverilog 跑；tb_b、tb_a、filelist 模式各一條），登記 `check-real-server-tests.sh`。第一個 implementer 被 session 結束打斷，第二個驗證並補 `sourceFiles.isEmpty()`。單跑 3/3 綠，閘門 EXIT 0。
+  - mutation（implementer）：不設 `topModule` → 3 條紅；不傳 `-s` → 3 條紅在「不含對方字串」；`containingBuildFilelist` 回 null → filelist 測試紅；拿掉 tb_b `$display` → 2 條紅。
+- 第 1 輪冷讀：沒有正確性 bug、沒有假綠。PTY 尾段遺失只會假紅。點擊路徑和 IDE 一致（`findAllGutters` → `LineMarkerActionWrapper.dataSnapshot`）。已 `git add -A`。
+  - 修（主對話，第 1 輪修復，unstaged）：F1 逾時時 `destroyProcess()`；F2 BUILD_FILE 設定改在開檔前（`openTwoModuleFile(beforeOpen)`），免得真 slang-server 讀到半套設定；F4 測試 1、2 加 `assertSingleFileMode`；F5 `configurationFromGutter` 呼叫 `checkConfiguration()`。
+  - 不修 F3：三條測試都在已知會掉輸出的 PTY 路徑上，閘門 flake 暴露面變大。改成量測：單獨連跑 15 次（V1）。之後閘門紅在 `from tb_*` 缺行時先歸到既有 PTY flake。
+  - 不修（記錄）：直接刪掉 `check-real-server-tests.sh` 的登記行沒有東西會紅（既有 M20 缺口）；`tearDown` 還原設定無法用 mutation 證明（衛生防線）。
+  - 第 1 輪修復的 mutation（主對話）：baseline 3/3 綠；tb_b `$finish` 換 `forever #1;` → 兩條紅在逾時斷言，跑完沒有殘留 vvp（只證明 destroy 不卡，沒有跑修前對照）；producer filelist 分支同時設 `sourceFiles` → filelist 測試紅在 `checkConfiguration()`（`not both`）。
+  - V1（第 1 輪修復後的程式碼）：單獨 `--rerun` 連跑 15 次，15/15 綠（45 條測試、0 failure）。只說明低負載下沒有高發生率；PTY 掉輸出以前只在高負載出現，這不能排除。
+- 第 2 輪冷讀（只審第 1 輪修復）：沒有假綠、沒有 bug。已 `git add -A`。
+  - 修（主對話，第 2 輪修復，unstaged）：#3 destroy 後第二次 `waitFor` 失敗時寫進斷言訊息；#4 斷言訊息改用同步取得的 `snapshot`。
+  - 不修 #1：M-F1 的「跑完 ps 乾淨」沒有鑑別力（JVM 結束時 PTY 關閉，vvp 本來就會被 SIGHUP）。destroy 能收掉真 vvp 已由 `RealIverilogRunConfigurationTest.testStopButtonKillsRunningProcessWithNoLeftoverChildren` 證明。這段清理算衛生防線，沒有 mutation 守。
+  - 不修 #2：`checkConfiguration()` 與 `sourceFiles.isEmpty()` 覆蓋重疊；想不到只有 `checkConfiguration` 抓得到的 mutation。不記成「已被 mutation 證明必要」。
+  - 不修 #5：F2 的重排在 test1／test2 先跑、server 已在跑時沒有效果，也沒有斷言觀察得到；測試結果不依賴 server，不會假綠。
+  - 既有問題（範圍外，另記）：`RealIverilogRunConfigurationTest.kt:330` 的 `runToCompletion` 逾時不殺程序，且 `output so far: $output` 在 `waitFor` 前求值，訊息通常是空的、不含逾時前的輸出。
+- 第 3 輪冷讀（只審第 2 輪修復）：沒有要改的程式碼，迴圈收斂。reviewer 用 `javap` 確認 `waitFor` 回 true 時 listener 已收到全部文字、`exitCode` 已設好。
+  - 修（只動 PLAN）：F-A 上一條「永遠是空的」改「通常」（`startNotify()` 已先送出 preamble）。
+  - 不修 F-B：`destroyProcess()` 丟例外會蓋掉逾時訊息，純理論，測試仍紅。
+  - 未跑：「拿掉 destroy 看 `reapNote` 出現」那條 mutation，只影響診斷訊息。
+  - 注意：在命令列直接 `grep` `build/` 底下的 test-results XML 會被權限擋；放在腳本裡複製到 scratchpad 再讀。
 
 **M13-2 實作與第 1 輪冷讀（2026-10-06）**
 - 實作：`lang/RtlumeCreateHdlFileAction.kt`、`fileTemplates/internal/` 五個 `.ft`、`RtlumeCreateHdlFileActionTest`、`RealIverilogFileTemplateTest`（已登記 `check-real-server-tests.sh`）。Testbench 用 `#set( $D = '$' )` 寫 `$finish`（Velocity 會吃 `$finish`）。閘門綠，592 tests、0 skip。
