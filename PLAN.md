@@ -4260,7 +4260,9 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
 **接手點（2026-10-06，M13-1／M13-4 完成、CI 綠）**
-- **現況（2026-10-09）**：M13-5a 已 commit（`dd8c3d9`，未 push）。M13-5b 第 1 版已 stage，四輪冷讀收斂、全部已 stage，**下一步：閘門**，收斂後閘門、commit、M13-5a＋5b 一起 push、確認 CI。
+- **現況（2026-10-09，M13 完成）**：M13-5a（`dd8c3d9`）與 M13-5b（`15f29f7`，四輪冷讀收斂、閘門綠 648 tests、0 skip）已一起 push。CI run `37884729653` 綠：`RtlumeRealServerDocumentHighlightTest: ran 2 of 2`、`RtlumeRealServerNavigationTest: ran 4 of 4`。**M13 第 1、2 類全部完成。**
+  - 下一個里程碑還沒定。候選：M13「待查」兩項（codeLens 有 design 時的行為、callHierarchy 涵蓋範圍）；第 3、4 類（Verilator run config、測試結果樹、cocotb、schematic、FSM 圖、Yosys 快速檢查）。
+  - 小尾巴：`RtlumeRealServerNavigationTest.kt:141` 的 `ReadAction.run` 有 deprecation 警告（不影響閘門），下次動這個檔時順手換。
 - **現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**M13-3a 已 commit（2026-10-08，七輪冷讀收斂）**。M13-3b 已 commit 並 push（`4c0bed8`），CI 綠。**下一步 M13-5**。
 - 下一步：M13-2（新檔案樣板，進行中，見下方「M13-2 實作與第 1 輪冷讀」），之後 M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
 - 每份派工照「M13 第 1 類規格決定」「M13 第 2 類決定」寫；偵察細節（範例 `file:line`、測試基底）在上方兩段結論。
