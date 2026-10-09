@@ -20,6 +20,8 @@ import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspCommunicationChannel
 import com.intellij.platform.lsp.api.LspServerListener
 import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
+import com.intellij.platform.lsp.api.customization.LspCallHierarchyDisabled
+import com.intellij.platform.lsp.api.customization.LspCodeLensSupport
 import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspDiagnosticsSupport
 import com.intellij.platform.lsp.api.customization.LspDocumentHighlightsSupport
@@ -38,9 +40,13 @@ import dev.rtlume.lang.isRtlumeFileType
 import dev.rtlume.lsp.encoding.LspTranscodingProcess
 import dev.rtlume.project.RtlumeCompilationSourceSync
 import java.util.concurrent.atomic.AtomicBoolean
+import org.eclipse.lsp4j.CodeLens
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.InitializeResult
 import org.jetbrains.annotations.TestOnly
+
+/** The command of slang-server's "Go to Instantiation" code lens (PLAN.md M13-6). */
+private const val COMMAND_GO_TO_INSTANTIATION = "slang.activateInstance"
 
 /**
  * The two false-positive diagnostic shapes from PLAN.md §4 M2 未解決事項 4
@@ -303,6 +309,23 @@ class RtlumeLspClientDescriptor(
         override val documentHighlightsCustomizer = object : LspDocumentHighlightsSupport() {
             override fun shouldAskServerForDocumentHighlights(psiFile: PsiFile): Boolean = isRtlumeFileType(psiFile.fileType)
         }
+
+        /**
+         * Only the "Go to Instantiation" lens works (PLAN.md M13-6). `slang.showInHierarchy` and
+         * `slang.quickPick` are VS Code-side commands the server doesn't know, so clicking them
+         * does nothing. `shouldAskServerForCodeLenses` keeps the platform default.
+         */
+        override val codeLensCustomizer = object : LspCodeLensSupport() {
+            override fun shouldDisplayCodeLens(file: VirtualFile, codeLens: CodeLens): Boolean =
+                codeLens.command?.command == COMMAND_GO_TO_INSTANTIATION
+        }
+
+        /**
+         * slang-server's callHierarchy is signal driver tracing, not a call hierarchy: functions,
+         * tasks and modules return nothing and the root node jumps to the file head, which would
+         * mislead (PLAN.md M13-6).
+         */
+        override val callHierarchyCustomizer = LspCallHierarchyDisabled
 
         /**
          * `.vh`/`.svh` header files have no compilation context on their own and

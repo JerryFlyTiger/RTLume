@@ -3,11 +3,17 @@ package dev.rtlume.lsp
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
 import com.intellij.openapi.util.Disposer
+import com.intellij.platform.lsp.api.customization.LspCallHierarchyDisabled
+import com.intellij.platform.lsp.api.customization.LspCodeLensSupport
 import com.intellij.platform.lsp.api.customization.LspDocumentHighlightsSupport
 import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
 import com.intellij.platform.lsp.api.customization.LspFormattingDisabled
 import com.intellij.platform.lsp.api.customization.LspRenameSupport
 import dev.rtlume.RtlumePlatformTestCase
+import org.eclipse.lsp4j.CodeLens
+import org.eclipse.lsp4j.Command
+import org.eclipse.lsp4j.Position
+import org.eclipse.lsp4j.Range
 
 /**
  * Compile-level / construction-level evidence for M0 checklist items that
@@ -162,6 +168,33 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
         assertTrue(customizer.shouldAskServerForDocumentHighlights(vFile))
         assertFalse(customizer.shouldAskServerForDocumentHighlights(pyFile))
         assertFalse(customizer.shouldAskServerForDocumentHighlights(txtFile))
+    }
+
+    /**
+     * PLAN.md M13-6: only the "Go to Instantiation" lens (`slang.activateInstance`) is
+     * displayed; `slang.showInHierarchy` and `slang.quickPick` are VS Code-side commands.
+     */
+    fun testCodeLensOnlyDisplaysGoToInstantiation() {
+        val svFile = myFixture.configureByText("top.sv", "module top; endmodule").virtualFile
+        val vFile = myFixture.configureByText("top.v", "module top; endmodule").virtualFile
+
+        val descriptor = RtlumeLspClientDescriptor(project, "slang-server")
+        val customizer = descriptor.lspCustomization.codeLensCustomizer as LspCodeLensSupport
+        val range = Range(Position(0, 7), Position(0, 10))
+        fun lens(command: String?) = CodeLens(range, command?.let { Command("title", it) }, null)
+        for (file in listOf(svFile, vFile)) {
+            assertTrue(customizer.shouldAskServerForCodeLenses(file))
+            assertTrue(customizer.shouldDisplayCodeLens(file, lens("slang.activateInstance")))
+            assertFalse(customizer.shouldDisplayCodeLens(file, lens("slang.showInHierarchy")))
+            assertFalse(customizer.shouldDisplayCodeLens(file, lens("slang.quickPick")))
+            assertFalse(customizer.shouldDisplayCodeLens(file, lens(null)))
+        }
+    }
+
+    /** PLAN.md M13-6: slang-server's callHierarchy is signal driver tracing, so it is turned off. */
+    fun testCallHierarchyIsDisabled() {
+        val descriptor = RtlumeLspClientDescriptor(project, "slang-server")
+        assertSame(LspCallHierarchyDisabled, descriptor.lspCustomization.callHierarchyCustomizer)
     }
 
     private fun collectNotifications(block: () -> Unit): List<Notification> {

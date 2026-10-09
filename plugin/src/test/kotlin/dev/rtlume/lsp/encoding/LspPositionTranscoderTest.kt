@@ -348,6 +348,17 @@ class LspPositionTranscoderTest : TestCase() {
         assertSame(resp, t.clientToServer(resp))
     }
 
+    fun testCodeLensResponseRangeConvertedAndCommandUntouched() {
+        val t = initialized()
+        open(t, uriA, "module x;\n/* 中文 */ module top(input logic a);\n")
+        t.clientToServer(bytes("""{"jsonrpc":"2.0","id":12,"method":"textDocument/codeLens","params":{"textDocument":{"uri":"$uriA"}}}"""))
+        val cmd = """{"title":"Go to Instantiation","command":"slang.activateInstance","arguments":[{"hierPath":"top.u0","interactionSource":2}]}"""
+        val resp = """{"jsonrpc":"2.0","id":12,"result":[{"range":${range(1, 20, 23)},"command":$cmd}]}"""
+        val lens = json(t.serverToClient(bytes(resp))).getAsJsonArray("result")[0].asJsonObject
+        assertEquals(16 to 19, chars(lens.getAsJsonObject("range")))
+        assertEquals(JsonParser.parseString(cmd), lens.get("command"))
+    }
+
     fun testHoverResponseRangeConvertedBackToUtf16() {
         val t = initialized()
         open(t, uriA, "$emo\n")

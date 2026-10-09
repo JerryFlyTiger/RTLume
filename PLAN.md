@@ -4259,13 +4259,13 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
-**接手點（2026-10-06，M13-1／M13-4 完成、CI 綠）**
-- **現況（2026-10-09，M13 完成）**：M13-5a（`dd8c3d9`）與 M13-5b（`15f29f7`，四輪冷讀收斂、閘門綠 648 tests、0 skip）已一起 push。CI run `37884729653` 綠：`RtlumeRealServerDocumentHighlightTest: ran 2 of 2`、`RtlumeRealServerNavigationTest: ran 4 of 4`。**M13 第 1、2 類全部完成。**
-  - **下一步（使用者 2026-10-09 決定）：先做 M13「待查」兩項**——codeLens 有 design 時的行為、callHierarchy 的涵蓋範圍（見「M13 第 2 類決定」）。新 session 開工。查完再決定 M13 是否結案、下一個里程碑選什麼。
+**接手點（最新在最上面；2026-10-09 更新）**
+- **現況（2026-10-09，M13 第 1、2 類完成）**：M13-5a（`dd8c3d9`）與 M13-5b（`15f29f7`，四輪冷讀收斂、閘門綠 648 tests、0 skip）已一起 push。CI run `37884729653` 綠：`RtlumeRealServerDocumentHighlightTest: ran 2 of 2`、`RtlumeRealServerNavigationTest: ran 4 of 4`。**M13 第 1、2 類全部完成。**
+  - **待查兩項已查完（2026-10-09），結論與決定見下方「M13 待查兩項的偵察結論」「M13-6 決定」。M13 還沒結案：剩 M13-6b。M13-6a 已 commit（閘門綠 651 tests），push 後看 CI。下一步：CI 綠就派 M13-6b（規格見「M13-6 決定」，新 session 開工）。**
   - 原本列的候選：M13「待查」兩項（codeLens 有 design 時的行為、callHierarchy 涵蓋範圍）；第 3、4 類（Verilator run config、測試結果樹、cocotb、schematic、FSM 圖、Yosys 快速檢查）。
   - 小尾巴：`RtlumeRealServerNavigationTest.kt:141` 的 `ReadAction.run` 有 deprecation 警告（不影響閘門），下次動這個檔時順手換。
-- **現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**M13-3a 已 commit（2026-10-08，七輪冷讀收斂）**。M13-3b 已 commit 並 push（`4c0bed8`），CI 綠。**下一步 M13-5**。
-- 下一步：M13-2（新檔案樣板，進行中，見下方「M13-2 實作與第 1 輪冷讀」），之後 M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
+- **（歷史）現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**M13-3a 已 commit（2026-10-08，七輪冷讀收斂）**。M13-3b 已 commit 並 push（`4c0bed8`），CI 綠。**下一步 M13-5**。
+- （歷史）下一步：M13-2（新檔案樣板，進行中，見下方「M13-2 實作與第 1 輪冷讀」），之後 M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
 - 每份派工照「M13 第 1 類規格決定」「M13 第 2 類決定」寫；偵察細節（範例 `file:line`、測試基底）在上方兩段結論。
 
 **M13-3a 實作與第 1 輪冷讀（2026-10-07）**
@@ -4417,6 +4417,41 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 支持「PTY 最後一段輸出比結束事件晚到」的假設（`RtlumeIverilogProcessHandler.kt:67-70`），但仍未證實。真是這樣，使用者的短模擬最後輸出會從 console 消失。
 - 和 race 修復無關（沒碰 `run/`）。仍另開一項；兩次都在高負載或 CI 慢機器上，查的時候要在高負載下重複跑量機率。
 
+
+**M13 待查兩項的偵察結論（2026-10-09，兩個 surveyor，真 slang-server 實測）**
+- codeLens（探針在 session scratchpad，已不保留）：
+  - 只在 server 有 design 時才有，沒 design 回 null。design 的來源：`.slang/server.json` 的 `build`，或 `slang.setBuildFile`／`slang.setTopLevel`。**編譯來源選了 build file 或 top file、且檔案存在時，RTLume 會送這兩個指令**（設定頁 Apply：`RtlumeCompilationSourceSync.kt:28` → `send` `:48-55`；server 啟動時 `onServerInitialized`；路徑空白不送、檔案不存在只跳通知，`:64-69`），這些使用者會看到 lens。預設編譯來源是 `NONE`（`RtlumeProjectSettings.kt:31`），不送，看不到。M7d 冒煙（`TOP_FILE` 寫進 `workspace.xml`）看過 `top.u_counter (1)` 與 `Go to Instantiation`。（surveyor 原本寫「RTLume 不呼叫、一般使用者看不到」，冷讀證偽。）
+  - 每個 module 名稱上的 lens：只有 1 個 instance → `slang.showInHierarchy`；多個 instance → `slang.quickPick`；不是 top → `Go to Instantiation`（`slang.activateInstance`）；generate-for 在 `for` 上 → `slang.quickPick`（`SlangServer.cpp:1056-1154`）。
+  - `showInHierarchy`、`quickPick` 是 VS Code 端指令，不在 server 的 21 個指令內。server 對未知 `executeCommand` 立刻回 `null`，不會掛住（「不回應」只適用於未實作的 LSP 方法）。平台送 `executeCommand` 是 fire-and-forget（`LspCommandsCustomizer.kt:49`、`LspRequestExecutorBase.kt:23-27`），點了沒反應，也不卡。
+  - `Go to Instantiation` 有效：探針實測 server 回 `true`，接著送 `window/showDocument`。平台會開檔跳到實例化那行是讀原始碼推論（`LspServerNotificationsHandlerImpl.kt:161-210`，`openFile` 在 `:177-210`），端到端未實測，留給 M13-6b。
+  - 平台預設開（`LspCustomization.kt:309`），RTLume 沒 override。沒有 resolve（`resolveProvider: false`）。
+  - range 是 UTF-8 byte（`/* 中文 */ module top` 的 `top` 回 20-23，UTF-16 是 16-19）。轉碼器的 `walk()` 會轉。`showDocument` 的 `selection` 也會轉：目標檔沒開時改讀磁碟（`LspDocumentTextStore.kt:101-134`；surveyor 說「沒開就略過」，主對話核對後不成立）。磁碟檔超過 `MAX_DISK_BYTES` 或不是合法 UTF-8 時不轉，selection 維持 byte 欄位。
+  - 目前沒有任何 codeLens 測試。
+- callHierarchy：
+  - slang-server 拿它做**訊號 driver 追蹤**，不是函式呼叫階層。function、task、module、instance、class method 全回 `[]`；class 名稱回 `-32603` 錯誤；只有 design 內的 logic 訊號有結果。沒 design 全回 null。
+  - outgoing 永遠 null，並送「Load tracing … not currently supported」警告。prepare 回的 item `range` 是 0:0 假值、`uri` 是請求檔，點根節點跳到檔頭。
+  - 平台已內建（`LspCallHierarchyProvider.kt`），預設開（`LspCustomization.kt:267`），RTLume 沒關。
+  - 轉碼器缺口：incoming 回應的 `fromRanges` 不轉（同層沒有 `uri`，請求也沒有 `textDocument`）。平台不讀 `fromRanges`，沒有實際影響。
+  - 範圍外：`slang.getDriversWithLocation`／`slang.getLoadsWithLocation` 兩個指令可以查 driver 和 load，實測可用。之後要做訊號追蹤功能，走這兩個指令，另開里程碑。
+
+**M13-6 決定（主對話，2026-10-09）**
+- codeLens：保持開，`codeLensCustomizer` 用 `LspCodeLensSupport` 子類別，`shouldDisplayCodeLens` 只放行 `slang.activateInstance`。整個關掉會丟掉唯一有用的 `Go to Instantiation`。
+  - 代價（冷讀 F7）：被濾掉的 `top.u_counter (1)` 這類 lens 標題本身有資訊（active instance 路徑與實例數），設了 design 的使用者會少看到它。
+  - 接上它們另立 M13-7 候選：`codeLensClicked` 對 `slang.showInHierarchy` 改成在 RTLume 階層面板定位該路徑。面板內部已有「依 hierPath 展開並選取」（`RtlumeHierarchyPanel.kt:233-269`，private），開成對外入口即可，這半是小修。`slang.quickPick` 要自己做選單，選了再送 `slang.activateInstance`，這半才是大頭。合起來不併進 M13-6。
+- callHierarchy：關掉（`LspCallHierarchyDisabled`）。名稱叫 Call Hierarchy、內容卻是訊號 driver，根節點跳檔頭，class 名稱還會丟錯，會誤導。`fromRanges` 缺口因此不修。
+  - 關掉後 Call Hierarchy 動作在 SV 檔停用（主選單變灰、右鍵選單隱藏），不丟例外（冷讀核對 `LspCallHierarchyProvider.kt:35-40`、`BrowseHierarchyActionBase.java:112-134`）。代價：有 design 時對 logic 訊號查 driver 的入口也沒了，等訊號追蹤里程碑補。
+- 派工切法：依序兩次，不平行（同一個 `plugin/build`）。
+  - M13-6a：兩個 customizer ＋ light 測試（`RtlumeLspClientDescriptorTest`：codeLens 只放行 `activateInstance`，含 `.sv` 與 `.v`；callHierarchy 是 disabled）＋ `LspPositionTranscoderTest` 加一條 codeLens 回應（中文行 20-23 → 16-19，`command.arguments` 不變）。
+  - M13-6b：真 server 測試（workspace 放 `.slang/server.json` `{"build":"d.f"}`，含中文前綴行）：`Go to Instantiation` lens 的 range 落在 module 名稱上；有 `showInHierarchy` 的 lens 被濾掉。能走公開路徑執行 command 的話，再斷言 `showDocument` 跳到實例化那行的正確 UTF-16 欄位。登記 `check-real-server-tests.sh`。
+- 做完後 M13 結案。下一個里程碑由使用者從候選裡選（見接手點）。
+- **M13-6a 實作與第 1 輪冷讀（2026-10-09）**
+  - 實作（implementer）：兩個 customizer、light 測試 2 條、轉碼器 codeLens 測試 1 條。閘門 EXIT 0，651 tests、0 skip。已 `git add -A`。
+  - 第 1 輪冷讀：產品碼沒有 bug。修（主對話）：F1 PLAN 誤寫「一般使用者看不到 lens」（設定頁會送 `setBuildFile`／`setTopLevel`）；F2 light 測試加 `shouldAskServerForCodeLenses` 為 true 的斷言；F3 接手點兩個矛盾的「下一步」；F4 行號與磁碟讀檔的限制條件；F6 常數改檔案頂層 `private const val`（同檔慣例）。
+  - 不修：F5 轉碼器測試主要是 characterization，`command` 不變的斷言沒有 mutation 能讓它紅；F7 改記成 M13-7 候選；F8 關掉 callHierarchy 會一併拿掉「對訊號查 driver」的入口，已知取捨（見上方 M13-6 決定）；F9 是平台行為核對結果，全部成立，沒有要改的；F10 資訊性（標頭檔仍問 codeLens、轉碼器不處理 `codeLens/resolve`，server 沒宣告 resolve）。
+  - 主對話 mutation（修復後行號）：`==`→`!=` 紅 `:187`；改比 title 紅 `:187`；`startsWith("slang.")` 紅 `:188`；command null 放行紅 `:190`；只認 `.sv` 紅 `:187`；常數值改 `showInHierarchy` 紅 `:187`；`LspCodeLensDisabled` → ClassCastException `:182`；`shouldAskServerForCodeLenses` 回 false 紅 `:186`；callHierarchy 改 `LspCallHierarchySupport()` 紅 `:197`；`walk()` 跳過含 `command` 的物件 → 轉碼器測試紅 `:358`。
+  - 第 1 輪修復已 `git add -A`。修復後只跑了 mutation 用的兩個測試類別，**完整閘門還沒重跑**。
+  - **第 2 輪冷讀（只審第 1 輪修復）**：產品碼與測試沒有 bug。只有 PLAN 措辭：F1 修法翻到另一個極端（預設 `NONE` 看不到）、接手點兩行過期「下一步」、沒寫哪批未冷讀、F9 漏記、M13-7 高估 showInHierarchy 那半、行號範圍、右鍵選單是隱藏不是變灰。全部改在 PLAN（主對話），這一輪只動 PLAN.md，不再送冷讀，冷讀迴圈收斂。
+  - 完整閘門（第 2 輪修復後）：第 1 次紅 4 條，全是 `AlreadyDisposedException`（`MessageBusImpl.kt:280`）：`RealIverilogRunLineMarkerTest` 三條、`RtlumeIverilogRunLineMarkerContributorTest.testClickPathCreatesModuleConfiguration`，負載 18。和這批無關（沒碰 `run/`；implementer 的閘門用同一份 customizer 是綠的）。重跑綠：651 tests、EXIT 0。**這是 run line marker 測試第 2 次出現這個例外**（第 1 次見 M13-3 的「第 3 輪修復」，`testGutterAppearsOnceForSv`）。原因未查，另開一項：看這幾個測試的 fixture 是否在專案 dispose 後還有東西發訊息到 message bus。
 
 ### M8 — 淺層 PSI（有證據才做）
 
