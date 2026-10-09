@@ -22,6 +22,7 @@ import com.intellij.platform.lsp.api.LspServerListener
 import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
 import com.intellij.platform.lsp.api.customization.LspCustomization
 import com.intellij.platform.lsp.api.customization.LspDiagnosticsSupport
+import com.intellij.platform.lsp.api.customization.LspDocumentHighlightsSupport
 import com.intellij.platform.lsp.api.customization.LspFormattingDisabled
 import com.intellij.platform.lsp.api.customization.LspRenameSupport
 import com.intellij.psi.PsiDocumentManager
@@ -292,6 +293,15 @@ class RtlumeLspClientDescriptor(
                     RtlumeTokenTypes.IDENTIFIER, RtlumeTokenTypes.ESCAPED_IDENTIFIER -> true
                     else -> false
                 }
+        }
+
+        /**
+         * Same-symbol highlighting under the caret (PLAN.md M13 第 2 類): the platform default of
+         * `shouldAskServerForDocumentHighlights` is true only for TEXT/textmate files, so RTLume
+         * files must opt in. slang-server declares documentHighlight.
+         */
+        override val documentHighlightsCustomizer = object : LspDocumentHighlightsSupport() {
+            override fun shouldAskServerForDocumentHighlights(psiFile: PsiFile): Boolean = isRtlumeFileType(psiFile.fileType)
         }
 
         /**

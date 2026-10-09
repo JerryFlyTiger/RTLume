@@ -4168,6 +4168,21 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 補真 server 測試：include documentLink（含中文行；找不到的 include 不丟例外）、Expand macro 意圖（含中文行，執行後比對文字）、workspaceSymbol。
 - 不做：依診斷的 quick fix、semantic highlighting、signature help（上游沒做）；Add define（平台接不到、低價值）。
 - 待查（不擋 M13）：codeLens 有 design 時的行為、callHierarchy 的涵蓋範圍。
+- M13-5 派工切法（主對話，2026-10-09）：依序兩次，不平行（兩個 gradle 會搶同一個 `plugin/build`）。
+  - M13-5a：`documentHighlightsCustomizer` ＋ light 測試（descriptor）＋ 新類別 `RtlumeRealServerDocumentHighlightTest`（真 server，含中文行），登記 `check-real-server-tests.sh`。
+  - M13-5b：新類別 `RtlumeRealServerNavigationTest`：include documentLink（含中文行、找不到的 include 不丟例外）、Expand macro 意圖（含中文行，執行後比對文字）、workspaceSymbol。登記 `check-real-server-tests.sh`。
+- **M13-5a 實作與第 1 輪冷讀（2026-10-09）**
+  - 實作：`RtlumeLspClientDescriptor.kt` 加 `documentHighlightsCustomizer`（`LspDocumentHighlightsSupport`，`isRtlumeFileType`）；light 測試；`RtlumeRealServerDocumentHighlightTest`（`HighlightUsagesHandler.invoke` ＋ markup 差集）；登記 `check-real-server-tests.sh`。閘門 EXIT 0。已 `git add -A`。
+  - 平台事實（reviewer javap）：LSP 路徑全同步（`sendRequestSync`，10 秒 timeout，逾時回 null 不丟例外）；customizer 為 false 時落到 `EditorSearchSession` 文字搜尋後備；游標在既有高亮 ±1 內再 invoke 會清除。真 server 的 documentHighlight 回應沒有 `kind`（「有 range 和 kind 才轉」的 mutation 是等價突變）。
+  - 修（第 1 輪修復，派 implementer，unstaged）：F1 測資加誘餌（註解內 `sig_x`、另一 module 同名 `sig_x`），讓文字搜尋後備數量不同；F2 負向測試先做正向對照；F3 上限 30 秒改 8 秒；F4 游標改到中文行的 `sig_x`（請求方向也覆蓋）；F6 light 測試加 `.v`。
+  - 不修：F5、F7（header 不需特例，rename 也沒特例）、F8、F9（資訊性；Darkfield 模式未覆蓋）。
+  - 收尾要手動跑一次 `dev/check-real-server-tests.sh`（本機閘門不跑它）。
+  - 第 1 輪修復（implementer）：F1、F2、F3、F4、F6 照建議修；偏離：`HighlightManager` 沒有 `hideHighlights`，改送 Escape 清高亮。mutation：customizer false → 正向紅（文字後備 7 個，含 `LivePreview` 游標 highlighter）、負向紅在正向對照；只認 SV → `.v` 紅；回應不轉 → `x = 1`；請求不轉 → 0 個；加 `dispatchAllEventsInIdeEventQueue()` 仍紅。閘門 EXIT 0；`check-real-server-tests.sh` 新類別 2 of 2。
+- **M13-5a 第 2 輪冷讀（只審第 1 輪修復）**：沒有假綠，可以過。
+  - 修（主對話，第 2 輪修復）：#1 rename light 測試多了沒用的 `vFile` → 補 `assertTrue(shouldRunRename(vFile))`（順便補上 rename 對 `.v` 的既有缺口）；#3 KDoc 的 Escape 理由改成實際理由（讓差集從乾淨狀態算起）。
+  - 不修：#2 `lingering` 用 `allHighlighters` 比較寬（此 fixture 不跑 daemon，不會假紅）；#4 8 秒與平台 10 秒 timeout 耦合（KDoc 已寫）；#5 CI 冷啟動實測 2–3 ms，餘裕三個數量級；#6 誘餌數量斷言是 fixture 自檢。
+  - 主對話 mutation（2026-10-09）：baseline 16/16 綠；M3（highlight customizer 全回 true）→ light 測試紅；M6（拿掉 Escape）→ `Escape must clear the previous highlights` 紅；M7（探測點放 `sig_y`）→ `unexpected highlights at offset 21` 紅；M10（rename 只認 SV）→ rename light 測試紅。**4 條全紅**。
+- **M13-5a 第 3 輪冷讀（只審第 2 輪修復 27 行）**：沒有要改的，迴圈收斂。不修：KDoc 沒提「探測點離 control 夠遠所以不會觸發 `isClearHighlights`」（遺漏不是不實）；差集那層在現行測試永遠由 `lingering` 先攔，不是獨立防線。
 
 **M13-1／M13-4 實作與第 1 輪冷讀（2026-10-06）**
 - M13-4：regex 前綴加 `WARNING|INFO`；測試用 iverilog 13.0 真輸出，反射讀 `FileHyperlinkInfoBase.documentLine` 驗行號（欄位改名時 `assertEquals` 會明確失敗）。

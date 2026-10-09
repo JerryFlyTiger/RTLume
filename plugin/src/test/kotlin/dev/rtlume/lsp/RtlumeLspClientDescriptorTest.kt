@@ -3,6 +3,7 @@ package dev.rtlume.lsp
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
 import com.intellij.openapi.util.Disposer
+import com.intellij.platform.lsp.api.customization.LspDocumentHighlightsSupport
 import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
 import com.intellij.platform.lsp.api.customization.LspFormattingDisabled
 import com.intellij.platform.lsp.api.customization.LspRenameSupport
@@ -96,11 +97,13 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
      */
     fun testShouldRunRenameIsTrueForRtlumeFilesOnly() {
         val svFile = myFixture.configureByText("top.sv", "module top; endmodule")
+        val vFile = myFixture.configureByText("top.v", "module top; endmodule")
         val txtFile = myFixture.configureByText("notes.txt", "not verilog")
 
         val descriptor = RtlumeLspClientDescriptor(project, "slang-server")
         val renameCustomizer = descriptor.lspCustomization.renameCustomizer as LspRenameSupport
         assertTrue(renameCustomizer.shouldRunRename(svFile))
+        assertTrue(renameCustomizer.shouldRunRename(vFile))
         assertFalse(renameCustomizer.shouldRunRename(txtFile))
     }
 
@@ -141,6 +144,24 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
         assertTrue(diagnosticsCustomizer.shouldAskServerForDiagnostics(svFile))
         assertFalse(diagnosticsCustomizer.shouldAskServerForDiagnostics(svhFile))
         assertFalse(diagnosticsCustomizer.shouldAskServerForDiagnostics(vhFile))
+    }
+
+    /**
+     * PLAN.md M13-5a: the platform default of `shouldAskServerForDocumentHighlights` is true
+     * only for TEXT/textmate files, so RTLume files must opt in and others must not.
+     */
+    fun testShouldAskServerForDocumentHighlightsIsTrueForRtlumeFilesOnly() {
+        val svFile = myFixture.configureByText("top.sv", "module top; endmodule")
+        val vFile = myFixture.configureByText("top.v", "module top; endmodule")
+        val txtFile = myFixture.configureByText("notes.txt", "not verilog")
+        val pyFile = myFixture.configureByText("script.py", "x = 1\n")
+
+        val descriptor = RtlumeLspClientDescriptor(project, "slang-server")
+        val customizer = descriptor.lspCustomization.documentHighlightsCustomizer as LspDocumentHighlightsSupport
+        assertTrue(customizer.shouldAskServerForDocumentHighlights(svFile))
+        assertTrue(customizer.shouldAskServerForDocumentHighlights(vFile))
+        assertFalse(customizer.shouldAskServerForDocumentHighlights(pyFile))
+        assertFalse(customizer.shouldAskServerForDocumentHighlights(txtFile))
     }
 
     private fun collectNotifications(block: () -> Unit): List<Notification> {

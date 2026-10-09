@@ -15,6 +15,7 @@ RESULTS_DIR="${RTLUME_TEST_RESULTS_DIR:-$REPO_ROOT/plugin/build/test-results/tes
 CLASSES=(
     dev.rtlume.lsp.RtlumeLspIntegrationTest
     dev.rtlume.lsp.RtlumeRealServerFeatureTest
+    dev.rtlume.lsp.RtlumeRealServerDocumentHighlightTest
     dev.rtlume.lsp.RtlumeRealServerInlayHintTest
     dev.rtlume.lsp.RtlumeRealServerPositionEncodingTest
     dev.rtlume.project.RtlumeRealServerCompilationSourceTest
