@@ -4261,7 +4261,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 
 **接手點（最新在最上面；2026-10-09 更新）**
 - **現況（2026-10-09，M13 第 1、2 類完成）**：M13-5a（`dd8c3d9`）與 M13-5b（`15f29f7`，四輪冷讀收斂、閘門綠 648 tests、0 skip）已一起 push。CI run `37884729653` 綠：`RtlumeRealServerDocumentHighlightTest: ran 2 of 2`、`RtlumeRealServerNavigationTest: ran 4 of 4`。**M13 第 1、2 類全部完成。**
-  - **待查兩項已查完（2026-10-09），結論與決定見下方「M13 待查兩項的偵察結論」「M13-6 決定」。M13 還沒結案：剩 M13-6b。M13-6a 已 commit 並 push（`2691e43`，閘門綠 651 tests），CI run `37898362642` 綠。下一步：派 M13-6b（規格見「M13-6 決定」，新 session 開工）。**
+  - **待查兩項已查完（2026-10-09），結論與決定見下方「M13 待查兩項的偵察結論」「M13-6 決定」。M13-6a 已 commit 並 push（`2691e43`，閘門綠 651 tests），CI run `37898362642` 綠。**M13-6b 實作完、冷讀兩輪完**（見下方「M13-6b 實作與冷讀」）。第 2 輪修復只動 PLAN.md。完整閘門 EXIT 0，652 tests、0 skip，`check-real-server-tests.sh` 全過。下一步：push 後查 CI，綠了 M13 結案。**
   - 原本列的候選：M13「待查」兩項（codeLens 有 design 時的行為、callHierarchy 涵蓋範圍）；第 3、4 類（Verilator run config、測試結果樹、cocotb、schematic、FSM 圖、Yosys 快速檢查）。
   - 小尾巴：`RtlumeRealServerNavigationTest.kt:141` 的 `ReadAction.run` 有 deprecation 警告（不影響閘門），下次動這個檔時順手換。
 - **（歷史）現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**M13-3a 已 commit（2026-10-08，七輪冷讀收斂）**。M13-3b 已 commit 並 push（`4c0bed8`），CI 綠。**下一步 M13-5**。
@@ -4423,7 +4423,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 只在 server 有 design 時才有，沒 design 回 null。design 的來源：`.slang/server.json` 的 `build`，或 `slang.setBuildFile`／`slang.setTopLevel`。**編譯來源選了 build file 或 top file、且檔案存在時，RTLume 會送這兩個指令**（設定頁 Apply：`RtlumeCompilationSourceSync.kt:28` → `send` `:48-55`；server 啟動時 `onServerInitialized`；路徑空白不送、檔案不存在只跳通知，`:64-69`），這些使用者會看到 lens。預設編譯來源是 `NONE`（`RtlumeProjectSettings.kt:31`），不送，看不到。M7d 冒煙（`TOP_FILE` 寫進 `workspace.xml`）看過 `top.u_counter (1)` 與 `Go to Instantiation`。（surveyor 原本寫「RTLume 不呼叫、一般使用者看不到」，冷讀證偽。）
   - 每個 module 名稱上的 lens：只有 1 個 instance → `slang.showInHierarchy`；多個 instance → `slang.quickPick`；不是 top → `Go to Instantiation`（`slang.activateInstance`）；generate-for 在 `for` 上 → `slang.quickPick`（`SlangServer.cpp:1056-1154`）。
   - `showInHierarchy`、`quickPick` 是 VS Code 端指令，不在 server 的 21 個指令內。server 對未知 `executeCommand` 立刻回 `null`，不會掛住（「不回應」只適用於未實作的 LSP 方法）。平台送 `executeCommand` 是 fire-and-forget（`LspCommandsCustomizer.kt:49`、`LspRequestExecutorBase.kt:23-27`），點了沒反應，也不卡。
-  - `Go to Instantiation` 有效：探針實測 server 回 `true`，接著送 `window/showDocument`。平台會開檔跳到實例化那行是讀原始碼推論（`LspServerNotificationsHandlerImpl.kt:161-210`，`openFile` 在 `:177-210`），端到端未實測，留給 M13-6b。
+  - `Go to Instantiation` 有效：探針實測 server 回 `true`，接著送 `window/showDocument`。平台會開檔跳到實例化那行是讀原始碼推論（`LspServerNotificationsHandlerImpl.kt:161-210`，`openFile` 在 `:177-210`），端到端未實測，留給 M13-6b（M13-6b 已實測確認）。
   - 平台預設開（`LspCustomization.kt:309`），RTLume 沒 override。沒有 resolve（`resolveProvider: false`）。
   - range 是 UTF-8 byte（`/* 中文 */ module top` 的 `top` 回 20-23，UTF-16 是 16-19）。轉碼器的 `walk()` 會轉。`showDocument` 的 `selection` 也會轉：目標檔沒開時改讀磁碟（`LspDocumentTextStore.kt:101-134`；surveyor 說「沒開就略過」，主對話核對後不成立）。磁碟檔超過 `MAX_DISK_BYTES` 或不是合法 UTF-8 時不轉，selection 維持 byte 欄位。
   - 目前沒有任何 codeLens 測試。
@@ -4452,6 +4452,36 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 第 1 輪修復已 `git add -A`。修復後只跑了 mutation 用的兩個測試類別，**完整閘門還沒重跑**。
   - **第 2 輪冷讀（只審第 1 輪修復）**：產品碼與測試沒有 bug。只有 PLAN 措辭：F1 修法翻到另一個極端（預設 `NONE` 看不到）、接手點兩行過期「下一步」、沒寫哪批未冷讀、F9 漏記、M13-7 高估 showInHierarchy 那半、行號範圍、右鍵選單是隱藏不是變灰。全部改在 PLAN（主對話），這一輪只動 PLAN.md，不再送冷讀，冷讀迴圈收斂。
   - 完整閘門（第 2 輪修復後）：第 1 次紅 4 條，全是 `AlreadyDisposedException`（`MessageBusImpl.kt:280`）：`RealIverilogRunLineMarkerTest` 三條、`RtlumeIverilogRunLineMarkerContributorTest.testClickPathCreatesModuleConfiguration`，負載 18。和這批無關（沒碰 `run/`；implementer 的閘門用同一份 customizer 是綠的）。重跑綠：651 tests、EXIT 0。**這是 run line marker 測試第 2 次出現這個例外**（第 1 次見 M13-3 的「第 3 輪修復」，`testGutterAppearsOnceForSv`）。原因未查，另開一項：看這幾個測試的 fixture 是否在專案 dispose 後還有東西發訊息到 message bus。
+- **M13-6b 實作與冷讀（2026-10-09）**
+  - 實作（implementer）：`RtlumeRealServerCodeLensTest`（1 個測試），登記 `check-real-server-tests.sh`。沒改產品碼。
+    - 取 lens：經 EP `codeVisionProvider` 找 simpleName `LspCodeVisionProvider`（internal class），呼叫 `computeCodeVision(editor, Unit)`。這是編輯器渲染 lens 的路，經過 `LspCodeLensCache`、`shouldDisplayCodeLens`、轉碼器。
+    - 防假綠：`client.sendRequestSync` 直送 `textDocument/codeLens`，先確認 server 確實回了要被濾掉的 lens。
+    - 點擊：`ClickableTextCodeVisionEntry.onClick(editor)` → `executeCommand` → server 送 `showDocument` → 斷言 `top.sv` 的 `selectionStart == indexOf("u_sub")`。端到端實測成立，M13 偵察時的推論確認。
+    - 閘門 EXIT 0，652 tests、0 skip。
+  - 第 1 輪冷讀：沒有假綠、沒有 bug。冷讀已核對：server 在 `initialize` 內同步建好 build design，輪詢不會提早成立；`indexOf` 不會先命中別處；server 的 selection 從實例名起算。
+  - 修（主對話）：F1 點擊前先關掉 `top.sv`，讓 `showDocument` 的轉碼走磁碟讀檔分支（原本只測到已開檔）；F3 top 端加 lens 文字斷言；F4 刪掉被 `assertEquals` 蓋住的死斷言；F5 `leaf` 實例化兩次，raw 多斷言 `slang.quickPick`（測試名稱說「其他 lens 被濾掉」，原本只有 `showInHierarchy`）；F7 改用 `CodeVisionProvider.providersExtensionPoint`，找不到 provider 時訊息列出所有 provider；F10 刪重複的 `openFile` 與 `dispatchAllEventsInIdeEventQueue`、FQN 改 import。
+  - 不修：
+    - F2 `sub` 那條 range 斷言在「轉碼器整體壞掉」時被 top 那條先蓋住。它的獨立價值是第 0 行邊界，由下方「`lineAt` 把第 0 行當越界」那條 mutation 證明。
+    - F6 slang-server 設定層是 workspace → user（`~/.slang/server.json`）→ local，後者覆蓋前者。開發機若有 `~/.slang/server.json` 帶 `build`，會蓋掉這個 fixture。本機與 CI 都沒有，先記著。
+    - F8 Linux CI 待 push 後確認。
+    - F9（M13-7 會遇到）：server 送 `workspace/codeLens/refresh` 時，平台只 poke `CodeVisionHost`，不讓 `LspCodeLensCache` 失效，快取只在 PSI 修改計數變動才重打（`LspServerNotificationsHandlerImpl.kt:308-311`、`LspCodeLensCache.kt`，讀碼推論未實測）。點了 Go to Instantiation 後 server 因 `setActiveInstance` 送 refresh，lens 標題會是舊的。M13-7 要顯示 active instance 路徑時要處理。
+    - 冷讀提醒：點擊後 server 送 codeLens／inlayHint refresh，平台 `refreshCodeLenses()` 沒有 `isDisposed` 守衛，理論上可能出現同型 `AlreadyDisposedException`。CI 第一次出現這個例外時先懷疑這裡。
+  - 第 1 輪修復後 mutation（主對話，只跑本類別，行號是目前檔案）。修復後未 mutate 的本類別先跑一次，綠：
+    - `shouldDisplayCodeLens` 永遠 true → `:105` 紅；永遠 false → `:99` 逾時紅；只放行 `showInHierarchy` → `:105` 紅；只放行 `quickPick` → `:110`（F3 新加的文字斷言）紅；拿掉 customizer override → `:105` 紅。
+    - `LspDocumentText.lineAt` 把第 0 行當越界 → `:123`（sub range，16-19 變 20-23）紅，`:105` 綠。證明 F2 那條有獨立價值。
+    - `walk()` 跳過含 `command` 的物件 → `:105` 紅；`showDocument` 不轉 → `:133` 紅（sel 51-60 是 byte 欄位）；磁碟讀檔永遠回 null → `:133` 紅，訊息 `file=top.sv sel=51-60`（server 的 byte 欄位）。
+    - 測試端（這幾條刪了測試檔的行，報告的行號跟著位移，所以只寫斷言）：拿掉 `.slang/server.json` → raw 等待逾時（`raw=[]`）；拿掉兩個 leaf 實例化、只留一個 → 都紅在 raw 的 `slang.quickPick` 斷言（`:94`）。
+  - **第 2 輪冷讀（只審第 1 輪修復）**：測試沒有 bug。核對成立：`closeFile` 在同一個呼叫堆疊內送 `didClose`，平台送請求的 executor 是單執行緒 FIFO，所以 `didClose` 一定比點擊的 `executeCommand` 先到轉碼器，沒有時序窗；leaf 兩個實例後 `:105` 的預期仍正確。
+    - 修（主對話）：PLAN 措辭（接手點過期、漏記基準綠、測試端 mutation 行號位移、M13 偵察那行「端到端未實測」加註已確認）。補跑 mutation（行號是目前檔案）：
+      - 磁碟讀檔回 null 再連跑 3 次：每次都紅在 `:133`、`sel=51-60`。
+      - 對照組：同一個 mutation 套在 implementer 版測試（點擊前沒關 `top.sv`）→ 綠。證明 F1 修法讓磁碟分支變得可觀測。
+      - 拿掉 `closeFile(top)` → `:129` 的 `assertFalse(isFileOpen)` 紅。
+      - provider 名稱改成 `LspCodeVisionProviderX` → `:55` 紅，訊息列出所有 provider（F7 診斷訊息有效）。
+    - 不修：
+      - F-E 測試裡沒有正向證據證明 `didClose` 到了轉碼器。平台在幾種情況下不送 `didClose`（`getCachedDocument` 回 null、文件未存、另一個 editor 還開著），這時測試會靜默改走開檔分支，仍然綠。沒有便宜的修法（`isFileOpened` 是 internal，`LspClientManagerListener` 沒有 `fileClosed`）。**磁碟分支只由上面那條 mutation 守著，平台升級後要重跑它。**
+      - F-H 重開 `top.sv` 讓 teardown 前的活動略增，對已知 `AlreadyDisposedException` 的曝險略增。沒有證據，先記著。
+      - 轉碼器 `store.close` 弄成 no-op 這個測試抓不到（開檔文字與磁碟文字相同），由 `LspDocumentTextStoreTest`、`LspPositionTranscoderTest` 守。
+    - 這一輪只動 PLAN.md，不再送冷讀，冷讀迴圈收斂。
 
 ### M8 — 淺層 PSI（有證據才做）
 
