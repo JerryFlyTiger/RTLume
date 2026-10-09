@@ -4183,6 +4183,53 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 不修：#2 `lingering` 用 `allHighlighters` 比較寬（此 fixture 不跑 daemon，不會假紅）；#4 8 秒與平台 10 秒 timeout 耦合（KDoc 已寫）；#5 CI 冷啟動實測 2–3 ms，餘裕三個數量級；#6 誘餌數量斷言是 fixture 自檢。
   - 主對話 mutation（2026-10-09）：baseline 16/16 綠；M3（highlight customizer 全回 true）→ light 測試紅；M6（拿掉 Escape）→ `Escape must clear the previous highlights` 紅；M7（探測點放 `sig_y`）→ `unexpected highlights at offset 21` 紅；M10（rename 只認 SV）→ rename light 測試紅。**4 條全紅**。
 - **M13-5a 第 3 輪冷讀（只審第 2 輪修復 27 行）**：沒有要改的，迴圈收斂。不修：KDoc 沒提「探測點離 control 夠遠所以不會觸發 `isClearHighlights`」（遺漏不是不實）；差集那層在現行測試永遠由 `lingering` 先攔，不是獨立防線。
+- **M13-5a 已 commit（`dd8c3d9`，2026-10-09）**，閘門綠，未 push（與 M13-5b 一起 push）。
+- **M13-5b 實作（2026-10-09）**：`RtlumeRealServerNavigationTest`（4 條），登記 `check-real-server-tests.sh`。只加測試，沒有產品 bug。閘門 EXIT 0，新類別 4 of 4。已 `git add -A`。
+  - documentLink：經 `ImplicitReferenceProvider.EP_NAME` 找 `LspDocumentLinkReferenceProvider`（internal），`getImplicitReference(file, offset)`；導向用 `GotoDeclarationAction`。server 回的 range 含引號。找不到的 include：平台照樣建 reference（`target: ""`），`resolveReference()` 為空，沒有 `LOG.error`。
+  - Expand macro：`availableIntentions` ＋ `launchAction`，比對展開後整份文字。
+  - workspaceSymbol：經 `ChooseByNameContributor` EP 找 `LspGoTo*`（internal），pooled thread ＋ ReadAction 呼叫 `processElementsWithName`。**server 回的 `WorkspaceSymbolLocation` 只有 URI 沒有 range**，平台開檔後 caret 在 0，回應方向的位置轉換在這條路徑上無從驗證。
+  - mutation（implementer）：回應不轉 → 3 紅（workspaceSymbol 不紅，因為沒有 range）；請求不轉 → Expand macro 紅（意圖消失）；`changes` 分支不轉 → Expand macro 紅；`LspDocumentLinkDisabled` → 兩條 documentLink 紅。
+- **M13-5b 第 1 輪冷讀（2026-10-09）**：沒有產品 bug；一個假綠。
+  - 平台事實（javap／探測）：RTLume 沒有別的 include 導向（`definition` 在檔名上回 `[]`），documentLink 正向的導航斷言有鑑別力；`waitWithEventsDispatching(String…)` 的訊息在呼叫時就求值；`LspIntentionActionService` 在 EDT 只回快取；`executeOnPooledThread` 吞 PCE、其他例外走 `Logger.error` 重拋（不會假綠）；server 的 workspaceSymbol 索引在啟動時讀磁碟（沒開的檔也查得到），fuzzy 是 subsequence。
+  - 修（第 1 輪修復，派 implementer，unstaged）：F1 workspaceSymbol 的 `navigate` 斷言空轉（target 早已開啟）→ 先選另一檔再導航；F2 等待訊息改 Supplier；F3 缺檔 include 改用同檔有效 include 當正向對照並條件輪詢，缺檔斷言改 `ref == null || 解析為空`；F4 `toString()` 型態比對改掉；F5 workspaceSymbol 測試改名（CJK 沒被觀測）；F6 加 `ws_` 查詢正向對照；F8 只查實際產生結果的那個 EP；F9 清掉沒用的 import 與殘留 KDoc。
+  - 不修：F7（找不到 internal 實作會明確失敗，只是訊息泛用）；F10（登記沒有自動守衛，既有設計）。
+  - 無法用 mutation 證明：轉碼器對 `workspace/symbol` 回應不轉（server 沒回 range）。
+  - 修復細節（給下一個 implementer，行號指 `RtlumeRealServerNavigationTest.kt` 第 1 版）：
+    - F1 `:163-165`：找到 hit 後先開 `ws_other.sv` 並斷言它是選取檔，再 `navigate(true)`，斷言選取檔變成 `ws_target.sv`。（平台對無 range 的 `WorkspaceSymbolLocation` 只做 `openFile(vf, true)`。）
+    - F2 `:64`、`:110`、`:154`：改用 `waitWithEventsDispatching` 的 Supplier 多載（`RtlumeHeavyLspTestCase.kt` 註解寫過同一件事）。
+    - F3 `:81-94`：同檔另放一個有效 include（也在 CJK 行）當正向對照，條件輪詢到它的 reference 出現；缺檔那個斷言 `ref == null || ref.resolveReference().isEmpty()`。
+    - F4 `:168-169`：拿掉 `toString()` 比對，改 `canNavigate()`。
+    - F5 `:144`：測試名稱拿掉 CJK 字樣（KDoc 已寫 workspaceSymbol 例外）。
+    - F6 `:162`：另查 `ws_`，斷言兩個 module 都在（證明誘餌有被索引）。
+    - F8 `:156-157`：先確認 CLASS／SYMBOL 哪個 EP 產生結果，只查那個。
+    - F9：刪 `:16-17` 沒用的 `PsiElement`／`PsiNamedElement` import，`:6` `TimeUnit` import 排序，`:31-32` 殘留的第一段 KDoc。
+  - 修完要跑的 mutation（reviewer 清單，修復輪 implementer 或主對話跑）：
+    - A1 `documentLinkCustomizer = LspDocumentLinkDisabled` → 兩條 include 紅（負向改成紅在正向對照）。
+    - A3 `LspCodeActionsDisabled`（或等價）→ Expand macro 紅。
+    - A6 `LspWorkspaceSymbolDisabled` → workspaceSymbol 紅。
+    - B8 刪 `testAction(GotoDeclarationAction())` → 正向 include 的導航等待紅。
+    - B10 缺檔測試加 `addFileToProject("nope_missing.svh", …)` → 缺檔斷言紅。
+    - B12 workspaceSymbol 主查詢改 `ws_` → 誘餌排除斷言紅。
+    - B13 拿掉 `hit.navigate(true)` → 修 F1 後應紅。
+  - 派工注意：修復輪**不要 `git add`**（第 1 版已 stage，`git diff` 就是修復批）；只改測試檔；其餘照 M13-5a 修復輪的派工規格（執行紀律、VS Code 的 slang-server 不准依名稱 kill、Lintsomacc 有別的批次在跑不要碰）。
+- **M13-5b 第 1 輪修復（2026-10-09，implementer，unstaged）**：F1–F6、F8、F9 已修，單跑 4/4 綠。F3 的正向對照檔名是 `ok_defs.svh`。
+  - 主對話 mutation（單跑該類、`--rerun`、每條都確認 task 有執行）：baseline 4/4 綠。A1 → 兩條 include 紅（缺檔那條紅在正向對照）；A3 → Expand macro 紅；A6 → workspaceSymbol 紅；B8 → 正向 include 的導航等待紅；B10 → 缺檔斷言紅；B12 → `decoy must not match` 紅；B13 → 選取檔斷言紅。**7 條全紅。**
+- **M13-5b 第 2 輪冷讀（只審第 1 輪修復）**：沒有必須改的 bug。F1、F3、F8 三處 reviewer 用 javap 核對過都成立（`getSelectedFiles` 單視窗長度 1；documentLink 每份 document 一次請求、一份快取；`navigate` 走同步 `openFile`）。已 `git add -A`。
+  - 修（第 2 輪修復，主對話，unstaged）：#1 `ws_` 正向對照只查一次，target 已索引不代表 other 已索引 → 改成輪詢到兩個都在，誘餌排除改在對照之後重查 exact。
+  - 不修：#2 缺檔測試的 `GotoDeclaration` 段（`:97-99`）疑似空轉 → C1 證明有鑑別力；其餘瑣碎項（全限定名、註解位置、CJK 文字殘留）。
+  - 主對話 mutation（第 2 輪修復後）：baseline 4/4 綠。B12'（exact 改 `ws_`）→ `decoy must not match` 紅；N1（`ws_` 查另一個 EP）→ 對照紅、另一個 EP 回 `[]`；N2（誘餌改名 `zz_other_mod`）→ 對照紅；N3（不先開 other）→ 選取檔前置斷言紅；C1（補上缺檔＋拿掉解析斷言）→ `:99` 選取檔斷言紅。**5 條全紅。**
+- **M13-5b 第 3 輪冷讀（只審第 2 輪修復）**：沒有假綠。已 `git add -A`。
+  - 修（第 3 輪修復，主對話，unstaged）：F1 平台的 workspaceSymbol 只有一格快取（`LspSingleSlotCache`，key 相等且 PSI 計數沒動就命中，兩個 contributor 共用），固定 key 的輪詢第 2 圈起都吃快取、收斂不了 → 加 `collectFresh`，每次先用 `zz_cache_flush` 洗掉那一格，兩個輪詢都改用它。
+  - 不修：F3 exact 重查沒有重試，只有 server 逾時才會誤紅，代價小。
+  - mutation：baseline 4/4 綠；M1（exact 改 `zz_nomatch`）→ `exact query lost its hit, got []` 紅；M1b（M1＋拿掉該斷言）→ 綠，證明它是誘餌排除唯一的空轉防線。
+  - 實驗 X1（同一 query 連查兩次 vs `collectFresh`，3 圈，PSI 計數固定 17）：同 key 約 0.35–0.5 ms（第 1 圈第一次 1.6 ms），`collectFresh` 約 1.9–2.4 ms。和「同 key 走快取、換 key 才送請求」一致，**但只是佐證**：`collectFresh` 本來就多一次呼叫。機制的依據是 reviewer 讀 javap。
+  - 第 3 輪的 F2（`exact query lost its hit` 沒有 mutation）由上面 M1／M1b 處理。
+- **M13-5b 第 4 輪冷讀（只審第 3 輪修復）**：程式碼沒有要改的，迴圈收斂。已 `git add -A`。
+  - reviewer 核對：`getOrCompute` 結果為 null 時不寫格、非 null 才寫；slang-server v0.3.0 對 `zz_cache_flush` 回 `[]`，lsp4j 解析成非 null 空 list，所以 flush 一定換掉那一格的 key。EP 過濾發生在快取之後。
+  - **flush 的前提**：server 對無匹配要回 `[]`。若改回 JSON `null`，flush 不寫格，`collectFresh` 失效（KDoc 沒寫，記在這裡）。
+  - 主對話 mutation M-A（白箱：開檔後用反射對 `workspaceSymbolCache.getOrCompute("ws_target_mod") { emptyList() }` 預先塞空結果，PSI 計數 17 前後不變）：控制組（保留 flush）綠；M-A1（拿掉 flush）→ `workspaceSymbol never returned ws_target_mod; last items=[]` 紅。**flush 有效，已確定性證明。** 拿掉 flush 但不預先塞空結果仍綠，因為 server 第一次查詢就回完整結果。
+  - 不修：第 2 個 EP 的 flush 多餘（約 1 ms，無害）；exact 查詢會送到 server 依賴前一個輪詢留下 `ws_` 這個 key，沒有註解（就算命中快取也只是較舊的同一答案，不會假綠）。
+  - 這一輪只動 PLAN（記錄），是最後一輪。
 
 **M13-1／M13-4 實作與第 1 輪冷讀（2026-10-06）**
 - M13-4：regex 前綴加 `WARNING|INFO`；測試用 iverilog 13.0 真輸出，反射讀 `FileHyperlinkInfoBase.documentLine` 驗行號（欄位改名時 `assertEquals` 會明確失敗）。
@@ -4213,6 +4260,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
 **接手點（2026-10-06，M13-1／M13-4 完成、CI 綠）**
+- **現況（2026-10-09）**：M13-5a 已 commit（`dd8c3d9`，未 push）。M13-5b 第 1 版已 stage，四輪冷讀收斂、全部已 stage，**下一步：閘門**，收斂後閘門、commit、M13-5a＋5b 一起 push、確認 CI。
 - **現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**M13-3a 已 commit（2026-10-08，七輪冷讀收斂）**。M13-3b 已 commit 並 push（`4c0bed8`），CI 綠。**下一步 M13-5**。
 - 下一步：M13-2（新檔案樣板，進行中，見下方「M13-2 實作與第 1 輪冷讀」），之後 M13-3、M13-5（都改 `plugin.xml` 或 `RtlumeLspClientDescriptor`，不平行）。
 - 每份派工照「M13 第 1 類規格決定」「M13 第 2 類決定」寫；偵察細節（範例 `file:line`、測試基底）在上方兩段結論。
