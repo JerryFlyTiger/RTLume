@@ -23,6 +23,7 @@ CLASSES=(
     dev.rtlume.project.RtlumeRealServerCompilationSourceTest
     dev.rtlume.project.RtlumeRealServerTopFileBugTest
     dev.rtlume.hierarchy.RtlumeRealServerHierarchyContractTest
+    dev.rtlume.trace.RtlumeRealServerSignalTraceTest
     dev.rtlume.format.RtlumeRealVeribleFormatTest
     dev.rtlume.lint.RtlumeRealVeribleLintTest
     dev.rtlume.run.filelist.RealIverilogFilelistTest

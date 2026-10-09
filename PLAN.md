@@ -4260,7 +4260,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
 **接手點（最新在最上面；2026-10-09 更新）**
-- **現況（2026-10-10）**：M14-A 結案（`ad8c414`，CI run `37969274226` 綠）。M14-B 被動等待（下次閘門紅再查）。下一步：訊號追蹤，見「M15」。
+- **現況（2026-10-10）**：M15a 已 commit 並 push，接手點見「M15」的「M15a 實作與冷讀」最後一條（先看 CI，再開 M15b）。M14-A 結案（`ad8c414`，CI run `37969274226` 綠）；M14-B 被動等待。
 - **（歷史）現況（2026-10-09）**：M14 進行中，接手點見下方「M14」最後一段。
 - **（歷史）現況（2026-10-09，M13 結案）**：M13-6b 已 commit 並 push（`5454f47`），CI run `37908086333` 綠。**M13 全部完成。下一個里程碑由使用者選。**
   - 候選：M13-7（codeLens 的 `showInHierarchy` 接 RTLume 階層面板、`quickPick` 自做選單；注意 F9 平台 codeLens 快取不隨 refresh 失效）；訊號追蹤（`slang.getDriversWithLocation`／`getLoadsWithLocation`，補回關掉 callHierarchy 後失去的 driver 入口）；第 3、4 類（Verilator run config、測試結果樹、cocotb、schematic、FSM 圖、Yosys 快速檢查）。
@@ -4641,6 +4641,30 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 切法：依序兩次派工（同一個 `plugin/build`，不平行）。
   - **M15a**：服務層 `RtlumeSignalTrace`（游標 → 路徑 → cone → 去重後的 `List<Location>`，以及空結果的分類）＋ 單元測試（JSON 解析、去重、上限）＋ 真 server 測試 `RtlumeRealServerSignalTraceTest`（中文前綴行，證明請求與回應兩個方向都轉碼；多 instance 去重；不存在／module 名回空）＋ 登記 `check-real-server-tests.sh`。
   - **M15b**：兩個 action、`plugin.xml`、hint 訊息、假 server 流程測試（三種空結果、1 筆直接跳、多筆走 popup）。
+
+**M15a 實作與冷讀（2026-10-10）**
+- implementer 新增 `plugin/src/main/kotlin/dev/rtlume/trace/RtlumeSignalTrace.kt`、單元測試 `RtlumeSignalTraceTest`、真 server 測試 `RtlumeRealServerSignalTraceTest`（已登記 `check-real-server-tests.sh`）。閘門 EXIT 0，真 server 5/5。
+- 第 1 輪冷讀確認：請求方向（`arguments[0].textDocument.uri`，`LspPositionTranscoder.kt:74-78`、`:210-212`）與回應方向（`location.uri`，`:206-208`）都會轉碼；字尾退一格是必要的（slang `SourceLocation.h:163` 終點不含）。
+- 第 1 輪發現與處置：
+  - 修（修復輪 1）：F1 module 名探針是死分支（`sub(` 實際回 `NoSignal`，改無條件斷言＋新增 `top` 探針 `Found(["top"], [])`）；F2 offset clamp，抽出 `effectiveOffset` 加邊界測試；F5 結果依位置排序；F7 畸形項目 debug log；F8 型別加 `Rtlume` 前綴；M9 補 DRIVERS 指令字串斷言。
+  - 延到 M15b：F3 `NoServer` 沒有測試；F4 錯誤與逾時跟「空」分不出來，最壞 32×10 秒，M15b 要放在可取消的 progress 裡，並考慮 InterruptedException 重丟。
+  - 不修：F6 跳脫識別字字尾（`\a+ |`）落空，罕見，記為已知限制；F9 `Found.paths` 含超過上限的路徑，M15b 標題取第一條即可。
+- 第 2 輪冷讀（審修復輪 1）：修法都正確。
+  - 主對話修：G2 排序鍵加 end；G3 補含數字的字尾測試；G7 測試改名 `testModuleKeywordAndModuleNames`。
+  - 不修：G4（clamp 的接線只有真 server 的字尾測試間接覆蓋，純函式已有測）；G5（uri 字串字典序，確定性足夠）；G6（debug 字串內插，罕見路徑）。
+- **批次狀態（git index 當錨點）**：index = M15a 原始實作＋修復輪 1（兩輪都已冷讀）。未 stage = 主對話的 G2／G3／G7 修改，**還沒冷讀**，要送第 3 輪 reviewer，只給 `git diff`。
+- mutation 電池：runner 在 session scratchpad（`m15a-mut.py`），/clear 後就找不到。清單：關掉退格、拿掉 clamp、拿掉 `_`／`$`／數字、拿掉 `distinct`、拿掉 isString、上限 +1、`>` 改 `>=`、paths 改 queried、不去重、不排序、拿掉 end 鍵、拿掉 uri 鍵、DRIVERS／LOADS 指令字串互換、line／character 互換、參數多包一層、拿掉 NoSignal、拿掉 Running 過濾、catch 改重丟、轉碼器對 executeCommand 不轉請求、轉碼器對沒有請求 uri 的回應不轉。
+
+- **mutation 結果（2026-10-10，主對話執行，含 G2／G3／G7 之後的程式碼）**：23 條殺掉 21 條，工作樹已還原。
+  - 存活 1：拿掉 `state == Running` 過濾。只補「沒有 client → `NoServer`」殺不掉它（沒有 client 時拿掉過濾也是 `NoServer`）。M15b 要測「有 client 但不是 Running（啟動中或已關閉）→ `NoServer`」。
+  - 存活 2：catch 改成重丟。`sendRequestSync` 自己把 error、逾時都變成 null（`LspRequestExecutorBase.awaitWithCheckCanceled`），這個 catch 在可測路徑上不可觀測。不修。
+  - 轉碼器兩條（對 executeCommand 不轉請求、不轉回應）都只靠新的真 server 測試殺掉，證明 M15a 的測試是這兩個方向的唯一防線。
+
+- 第 3 輪冷讀（審 G2／G3／G7 與 PLAN 紀錄）：程式碼與測試正確。
+  - 不修：跨行的 end 鍵（`end.line`）與兩個 end 鍵的先後沒有測試。slang 回的是識別字範圍，同起點不會有不同終點，這個鍵純屬防禦。
+  - 修 PLAN 措辭：上面「存活 1」的寫法；mutation 總數原本誤寫 24／22。
+  - 冷讀迴圈收斂：第 3 輪之後只改 PLAN.md 文字。
+- **M15a 已 commit（見 git log）。接手點：看 push 後的 CI（重點 Linux 上 `RtlumeRealServerSignalTraceTest` 5/5，從 run log 的 `check-real-server-tests.sh` 輸出確認），綠了就開 M15b。M15b 派工時把 F3（含非 Running client）、F4（可取消 progress、InterruptedException）帶進規格。**
 
 ### M8 — 淺層 PSI（有證據才做）
 
