@@ -4260,8 +4260,11 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
 **接手點（最新在最上面；2026-10-09 更新）**
-- **現況（2026-10-09，M13 第 1、2 類完成）**：M13-5a（`dd8c3d9`）與 M13-5b（`15f29f7`，四輪冷讀收斂、閘門綠 648 tests、0 skip）已一起 push。CI run `37884729653` 綠：`RtlumeRealServerDocumentHighlightTest: ran 2 of 2`、`RtlumeRealServerNavigationTest: ran 4 of 4`。**M13 第 1、2 類全部完成。**
-  - **待查兩項已查完（2026-10-09），結論與決定見下方「M13 待查兩項的偵察結論」「M13-6 決定」。M13-6a 已 commit 並 push（`2691e43`，閘門綠 651 tests），CI run `37898362642` 綠。**M13-6b 實作完、冷讀兩輪完**（見下方「M13-6b 實作與冷讀」）。第 2 輪修復只動 PLAN.md。完整閘門 EXIT 0，652 tests、0 skip，`check-real-server-tests.sh` 全過。下一步：push 後查 CI，綠了 M13 結案。**
+- **現況（2026-10-09，M13 結案）**：M13-6b 已 commit 並 push（`5454f47`），CI run `37908086333` 綠。**M13 全部完成。下一個里程碑由使用者選。**
+  - 候選：M13-7（codeLens 的 `showInHierarchy` 接 RTLume 階層面板、`quickPick` 自做選單；注意 F9 平台 codeLens 快取不隨 refresh 失效）；訊號追蹤（`slang.getDriversWithLocation`／`getLoadsWithLocation`，補回關掉 callHierarchy 後失去的 driver 入口）；第 3、4 類（Verilator run config、測試結果樹、cocotb、schematic、FSM 圖、Yosys 快速檢查）。
+  - 另開的兩項：run line marker 測試的 `AlreadyDisposedException`（已出現 2 次）、`RealIverilogRunConfigurationTest` 輸出遺失（已出現 2 次）。
+- **（歷史）現況（2026-10-09，M13 第 1、2 類完成）**：M13-5a（`dd8c3d9`）與 M13-5b（`15f29f7`，四輪冷讀收斂、閘門綠 648 tests、0 skip）已一起 push。CI run `37884729653` 綠：`RtlumeRealServerDocumentHighlightTest: ran 2 of 2`、`RtlumeRealServerNavigationTest: ran 4 of 4`。**M13 第 1、2 類全部完成。**
+  - **待查兩項已查完（2026-10-09），結論與決定見下方「M13 待查兩項的偵察結論」「M13-6 決定」。M13-6a 已 commit 並 push（`2691e43`，閘門綠 651 tests），CI run `37898362642` 綠。**M13-6b 實作完、冷讀兩輪完**（見下方「M13-6b 實作與冷讀」）。第 2 輪修復只動 PLAN.md。完整閘門 EXIT 0，652 tests、0 skip，`check-real-server-tests.sh` 全過。已 push，CI 綠，M13 結案。**
   - 原本列的候選：M13「待查」兩項（codeLens 有 design 時的行為、callHierarchy 涵蓋範圍）；第 3、4 類（Verilator run config、測試結果樹、cocotb、schematic、FSM 圖、Yosys 快速檢查）。
   - 小尾巴：`RtlumeRealServerNavigationTest.kt:141` 的 `ReadAction.run` 有 deprecation 警告（不影響閘門），下次動這個檔時順手換。
 - **（歷史）現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**M13-3a 已 commit（2026-10-08，七輪冷讀收斂）**。M13-3b 已 commit 並 push（`4c0bed8`），CI 綠。**下一步 M13-5**。
