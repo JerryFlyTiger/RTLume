@@ -4614,6 +4614,34 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 先派兩個 surveyor 平行測繪：(1) 兩個指令的參數、回應格式、位置編碼、沒 design 時的行為；(2) 外掛端送 `executeCommand` 的既有寫法、轉碼器、可重用的 UI（導覽 popup、階層面板）。
 - 依測繪結果定 UI 與切法，寫在這一節。
 
+**測繪結論（2026-10-10，兩個 surveyor；server 0.3.0+34c5373）**
+- 兩個指令回的是**一跳的訊號 cone**：上游／下游鄰居訊號的**宣告位置**，不是賦值語句（`ConeTracer.h:105-117`、`ServerCompilation.h:38-43`）。`if (sel) q = a` 的 `sel` 也算 driver。
+- 參數：恰好 `["<hierPath>"]`（如 `top.u_sub1.r`）。其他形狀一律 `-32603`。
+- 游標 → 路徑：先打 `slang.getInstances`（參數 `{textDocument:{uri}, position}`，回 `string[]`；`SlangServer.cpp:102-103`、`ServerCompilation.cpp:984-1001`）。輸入欄位是 byte。
+- 回應：`[{path, location:{uri, range}}]`，range 是 UTF-8 byte、`uri` 與 `range` 同在 `location` 底下。轉碼器 `walk()` 推論兩個方向都會轉，**沒有測試證明**。
+- 沒 design：cone 回 `null`，`getInstances` 回 `[]`。
+- 有 design：
+  - 只被常數驅動、沒鄰居：`[]`。
+  - 路徑不存在、從未被引用、或是 module／instance／parameter：`-32603`（`sendRequestSync` 把 error 變成 `null`）。
+  - `getInstances` 對 module 名、parameter、instance 名也回路徑，丟給 cone 會 error。
+- 同一模組多個 instance：`getInstances` 回多條路徑（`top.u_sub1.r`、`top.u_sub2.r`），cone 只收一條；兩條的結果 `location` 常常完全相同。
+- 平台公開 API `LspNavigationUtils.navigateOrShowPopup(client, List<Location>, title, mouseEvent?)`（`api-dump.txt:519-522`）：0 筆不動、1 筆直接跳、多筆 popup。不需要 PSI。
+- 外掛送指令的模板：`RtlumeHierarchyLspCommands.kt:25-67`（`sendRequestSync(10_000)`、pooled thread、`GSON.toJsonTree` 解析）。游標位置用平台 `getLsp4jPosition(document, offset)`。
+- 未確認：編輯中未存檔時 cone 用 buffer 還是磁碟版；大 design 的耗時。
+
+**M15 決定（主對話，2026-10-10）**
+- UI：兩個 editor 右鍵 action「Show Signal Drivers」「Show Signal Loads」，只在 RTLume 檔顯示。結果交給 `navigateOrShowPopup`，標題 `Drivers of <path>`。
+- 多個 instance：對每條路徑各打一次 cone，結果取聯集，以 `(uri, range)` 去重，一個 popup。理由：點選只會跳到宣告處，path 不同但位置相同的兩筆跳的是同一個地方；跨 port 的不同位置則都保留。比 neovim 的「先選 instance」少一層 popup。上限 32 條路徑，超過只查前 32 條並在 hint 註明。
+- 空結果分三種，用 editor hint（`HintManager.showInformationHint`）講清楚：
+  - 沒有 running client → 「slang-server 沒在執行」。
+  - `getInstances` 回 `null` 或 `[]` → 「游標下沒有 design 內的訊號（或 slang-server 沒有載入 design）」。沒 design 與游標不在訊號上都回 `[]`，無法區分，所以一句涵蓋兩者。
+  - 所有 cone 都是 `null`／`[]` → 「找不到 drivers／loads」。
+- 已知限制（寫進 action description）：跳到的是鄰居訊號的宣告，不是賦值那一行。
+- 不碰既有三份「取 running client」的重複程式碼，M15 只新增，不順手重構。
+- 切法：依序兩次派工（同一個 `plugin/build`，不平行）。
+  - **M15a**：服務層 `RtlumeSignalTrace`（游標 → 路徑 → cone → 去重後的 `List<Location>`，以及空結果的分類）＋ 單元測試（JSON 解析、去重、上限）＋ 真 server 測試 `RtlumeRealServerSignalTraceTest`（中文前綴行，證明請求與回應兩個方向都轉碼；多 instance 去重；不存在／module 名回空）＋ 登記 `check-real-server-tests.sh`。
+  - **M15b**：兩個 action、`plugin.xml`、hint 訊息、假 server 流程測試（三種空結果、1 筆直接跳、多筆走 popup）。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
