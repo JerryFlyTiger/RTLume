@@ -4,7 +4,7 @@ import com.intellij.execution.ExecutionException
 import com.intellij.execution.Executor
 import com.intellij.execution.configurations.CommandLineState
 import com.intellij.execution.configurations.GeneralCommandLine
-import com.intellij.execution.configurations.PtyCommandLine
+import com.intellij.execution.filters.TextConsoleBuilderFactory
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessListener
@@ -12,7 +12,6 @@ import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.execution.ui.ConsoleView
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.util.io.FileUtil
-import com.intellij.terminal.TerminalExecutionConsoleBuilder
 import com.intellij.util.execution.ParametersListUtil
 import dev.rtlume.exec.RtlumeExecutablePathResolver
 import dev.rtlume.run.filelist.FilelistDiagnostic
@@ -31,15 +30,13 @@ import java.util.UUID
  * §4 M5 開工前偵察 1), so [startProcess] builds a single
  * [RtlumeIverilogProcessHandler] that sequences both.
  *
- * [createConsole] uses [com.intellij.terminal.TerminalExecutionConsole], not
- * the plain console a bare [CommandLineState] would build (PLAN.md §4 M5b
- * 第 1 輪冷讀 item 2): both stages run under a PTY (see [startProcess]), and
- * a PTY's line discipline writes `\r\n`, not `\n` - a plain [ConsoleView]
- * shows that `\r` as a literal character, but a real terminal emulator
- * renders it correctly. It keeps [RtlumeIverilogConsoleFilter] working via
- * [com.intellij.terminal.TerminalExecutionConsole.addMessageFilter] instead
- * of the usual [addConsoleFilters]/`TextConsoleBuilder.filters`, which only
- * feed the console [CommandLineState.createConsole] would have built itself.
+ * [createConsole] builds the standard IntelliJ console, not a
+ * [com.intellij.terminal.TerminalExecutionConsole]. Both stages run over plain
+ * pipes (see [startProcess]), and the standard console is the one that suits
+ * a non-PTY process: it echoes typed input locally, sends it as a whole line
+ * ending in LF (a terminal console sends `\r` and does no echo over a pipe,
+ * so a testbench reading stdin would not work), and colours stderr.
+ * [RtlumeIverilogConsoleFilter] is attached through the builder's `addFilter`.
  */
 class RtlumeIverilogRunProfileState(
     environment: ExecutionEnvironment,
@@ -47,14 +44,12 @@ class RtlumeIverilogRunProfileState(
 ) : CommandLineState(environment) {
 
     override fun createConsole(executor: Executor): ConsoleView {
-        // TerminalExecutionConsoleBuilder, not the (Project, ProcessHandler?)
-        // constructor directly - that one is deprecated (verifyPlugin must
-        // stay clean of deprecated API, PLAN.md §5). CommandLineState.execute()
-        // calls console.attachToProcess(processHandler) itself right after
-        // this returns, so this does not need the handler at all.
-        val console = TerminalExecutionConsoleBuilder(environment.project).build()
-        console.addMessageFilter(RtlumeIverilogConsoleFilter(environment.project, configuration.effectiveWorkingDirectory()))
-        return console
+        // CommandLineState.execute() calls console.attachToProcess(processHandler)
+        // itself right after this returns, so the console does not need the
+        // handler here.
+        val builder = TextConsoleBuilderFactory.getInstance().createBuilder(environment.project)
+        builder.addFilter(RtlumeIverilogConsoleFilter(environment.project, configuration.effectiveWorkingDirectory()))
+        return builder.console
     }
 
     override fun startProcess(): ProcessHandler {
@@ -75,37 +70,37 @@ class RtlumeIverilogRunProfileState(
         val (preamble, stages) = try {
             val (compileArgs, diagnostics, blocking) = buildCompileArgs(workingDirectory, simDir)
 
-            // Both stages run under a PTY (PLAN.md §4 M5b 第 1 輪冷讀 item 2):
-            // constructing PtyCommandLine directly, rather than going through
-            // PtyCommandLine.isEnabled(), does not consult the
-            // `run.processes.with.pty` registry key - that key exists for
-            // callers who want to *fall back* to a pipe, which would bring
-            // back the buffering problem this fixes. iverilog itself doesn't
-            // need a PTY (it never blocks on stdout buffering the way a
-            // never-exiting `vvp` simulation does), but runs under one too so
-            // both stages go through the exact same handler/reader path.
-            val iverilogCommand = PtyCommandLine(
-                GeneralCommandLine(iverilogPath)
-                    .withWorkDirectory(workingDirectory.toFile())
-                    .withParameters(compileArgs(outVvp)),
-            )
+            // Both stages run over plain pipes (PLAN.md §4 M14), not a PTY.
+            // A PTY was originally used only so vvp's stdout would not be
+            // block-buffered (a `forever` loop that only occasionally prints
+            // must show up at once); `vvp -i` does that directly ("causes
+            // all output to <stdout> to be unbuffered", `man vvp`). A PTY is
+            // also unsafe here: pty4j's Pty.read() can return a false EOF
+            // when the selfpipe has a leftover byte, which drops vvp's last
+            // output from the console. `-i` goes before the user's
+            // extraVvpArgs.
+            val iverilogCommand = GeneralCommandLine(iverilogPath)
+                .withWorkDirectory(workingDirectory.toFile())
+                .withParameters(compileArgs(outVvp))
 
-            val vvpArgs = mutableListOf("-N", outVvp.toString())
+            val vvpArgs = mutableListOf("-i", "-N", outVvp.toString())
             if (configuration.extraVvpArgs.isNotBlank()) vvpArgs += ParametersListUtil.parse(configuration.extraVvpArgs)
-            val vvpCommand = PtyCommandLine(
-                GeneralCommandLine(vvpPath)
-                    .withWorkDirectory(workingDirectory.toFile())
-                    .withParameters(vvpArgs),
-            )
+            val vvpCommand = GeneralCommandLine(vvpPath)
+                .withWorkDirectory(workingDirectory.toFile())
+                .withParameters(vvpArgs)
 
-            val preamble = if (diagnostics.isEmpty()) null else diagnostics.joinToString("\n", postfix = "\n") { it.render() }
+            val preamble = if (diagnostics.isEmpty()) {
+                null
+            } else {
+                diagnostics.joinToString("\n", postfix = "\n") { it.render() }
+            }
             val stages = if (blocking) emptyList() else listOf(iverilogCommand, vvpCommand)
             preamble to stages
         } catch (e: Throwable) {
             FileUtil.delete(simDir.toFile())
             throw e
         }
-        return RtlumeIverilogProcessHandler(stages, closeStdinForLastStage = true, preambleText = preamble).also {
+        return RtlumeIverilogProcessHandler(stages, preambleText = preamble).also {
             // Each run gets a fresh simDir (its UUID above) that otherwise
             // never gets deleted (PLAN.md §4 M5b 第 1 輪冷讀 item 4) - clean it
             // up once the run is over, whichever way it ends (normal exit,

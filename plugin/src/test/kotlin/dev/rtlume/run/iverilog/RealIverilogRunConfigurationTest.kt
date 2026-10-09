@@ -7,6 +7,7 @@ import com.intellij.execution.runners.ExecutionEnvironmentBuilder
 import com.intellij.openapi.application.PathManager
 import dev.rtlume.RtlumePlatformTestCase
 import dev.rtlume.exec.RtlumeExecutablePathResolver
+import dev.rtlume.settings.RtlumeSettings
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicInteger
@@ -50,11 +51,11 @@ class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
         )
         val configuration = sourceFileConfiguration(dir, dir.resolve("tb.sv"))
 
-        val (exitCode, output) = runToCompletion(configuration, 30)
+        val (exitCode, output, tagged) = runToCompletion(configuration, 30)
 
-        assertEquals("output: $output", 0, exitCode)
-        assertTrue("output: $output", output.contains("hello from rtlume"))
-        assertTrue("output: $output", output.contains("\$finish"))
+        assertEquals("output: $tagged", 0, exitCode)
+        assertTrue("output: $tagged", output.contains("hello from rtlume"))
+        assertTrue("output: $tagged", output.contains("\$finish"))
     }
 
     fun testCompileErrorStopsBeforeVvpAndReportsNonZeroExit() {
@@ -70,10 +71,10 @@ class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
         )
         val configuration = sourceFileConfiguration(dir, tbFile)
 
-        val (exitCode, output) = runToCompletion(configuration, 30)
+        val (exitCode, output, tagged) = runToCompletion(configuration, 30)
 
-        assertTrue("expected non-zero exit, output: $output", exitCode != 0)
-        assertTrue("expected an error line referencing ${tbFile.fileName}, output: $output", output.contains(tbFile.fileName.toString()))
+        assertTrue("expected non-zero exit, output: $tagged", exitCode != 0)
+        assertTrue("expected an error line referencing ${tbFile.fileName}, output: $tagged", output.contains(tbFile.fileName.toString()))
         // Not "doesn't contain \$finish" alone (PLAN.md §4 M5b 第 1 輪冷讀
         // item 3): vvp against the never-compiled out.vvp would ALSO never
         // print "$finish" - it prints "Unable to open input file" and exits
@@ -97,9 +98,9 @@ class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
         )
         val configuration = sourceFileConfiguration(dir, dir.resolve("tb.sv"))
 
-        val (exitCode, output) = runToCompletion(configuration, 30)
+        val (exitCode, _, tagged) = runToCompletion(configuration, 30)
 
-        assertEquals("output: $output", 1, exitCode)
+        assertEquals("output: $tagged", 1, exitCode)
     }
 
     fun testStopButtonKillsRunningProcessWithNoLeftoverChildren() {
@@ -119,11 +120,10 @@ class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
         val handler = executeState(configuration).processHandler!!
         handler.startNotify()
 
-        // vvp fully buffers its stdout when it isn't a TTY (only flushed at
-        // exit, which this testbench never reaches), so waiting for its
-        // "looping forever" $display line to arrive would hang for the same
-        // reason the leftover process itself would - poll for the real vvp
-        // child process instead.
+        // Polling for the real vvp child process, not for its "looping
+        // forever" $display line: this test is about the process tree, so it
+        // should not also depend on output arriving (vvp runs with `-i`, so
+        // the line would arrive, but that is covered by the test below).
         val vvpStarted = waitUntil(15_000) {
             ProcessHandle.current().descendants().toList()
                 .any { it.pid() !in preexistingChildPids && it.info().command().orElse("").endsWith("/vvp") }
@@ -168,16 +168,11 @@ class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
             val appeared = waitUntil(5_000) { synchronized(output) { output.contains("looping forever") } }
             val snapshot = synchronized(output) { output.toString() }
             assertTrue("\"looping forever\" never appeared within 5s (buffered pipe not flushed): $snapshot", appeared)
-            // A raw `\r` here is expected and correct, not a stray artifact: a
-            // PTY's line discipline writes `\r\n`, and RtlumeIverilogRunProfileState
-            // deliberately uses TerminalExecutionConsole (real terminal
-            // emulation) rather than a plain console specifically because a
-            // plain ConsoleView would show that `\r` verbatim instead of
-            // rendering it - a plain console was not enough (PLAN.md §4 M5b
-            // 第 1 輪冷讀 item 2). What must NOT show up is an ANSI escape:
-            // iverilog/vvp don't emit any, so seeing one would mean this
-            // handler or PtyCommandLine is somehow injecting control
-            // sequences of its own.
+            // This only guards the handler injecting `\r` itself: the reader
+            // splits lines and turns `\r\n` into `\n`, so putting a PTY back
+            // would not fail this assertion (testVvpStdoutIsPipeNotTty guards
+            // that). ANSI escapes are not emitted by iverilog/vvp either.
+            assertFalse("stray \\r in console text: ${snapshot.replace("\r", "\\r")}", snapshot.contains("\r"))
             assertFalse(
                 "stray ANSI escape in console text: ${snapshot.replace("", "\\e")}",
                 snapshot.contains(""),
@@ -186,6 +181,140 @@ class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
             handler.destroyProcess()
             assertTrue("process did not terminate after destroyProcess()", handler.waitFor(30_000))
         }
+    }
+
+    /**
+     * Guards against a PTY being put back under vvp (the iverilog stage has
+     * its own guard, [testIverilogStdoutIsPipeNotTty]). Not done from inside
+     * the testbench: iverilog compiles `$system` without an error, but vvp
+     * then reports `System task/function $system() is not defined by any
+     * module` when it loads and the program will not run. So a small wrapper
+     * script is configured as the vvp path instead. It reports whether its
+     * own stdout (the one the handler gave it) is a TTY, then execs the real
+     * vvp.
+     */
+    fun testVvpStdoutIsPipeNotTty() {
+        val dir = newTempDir()
+        writeHelloTb(dir)
+        val realVvp = (RtlumeVvpPathResolver.resolve() as RtlumeExecutablePathResolver.Resolution.Found).path
+        assertWrapperSeesPipe(dir, "vvp", realVvp, { it.vvpPath }, { s, v -> s.vvpPath = v })
+    }
+
+    /**
+     * Guards against a PTY being put back under iverilog (the vvp stage has
+     * its own guard, [testVvpStdoutIsPipeNotTty]). The root cause may involve
+     * the iverilog stage's pty4j Reaper writing into the vvp selfpipe, so
+     * both stages need a guard. The wrapper prints its marker
+     * unconditionally, since iverilog itself prints nothing when compilation
+     * succeeds.
+     */
+    fun testIverilogStdoutIsPipeNotTty() {
+        val dir = newTempDir()
+        writeHelloTb(dir)
+        // Resolve the real path before the setting is swapped.
+        val realIverilog =
+            (RtlumeIverilogPathResolver.resolve() as RtlumeExecutablePathResolver.Resolution.Found).path
+        assertWrapperSeesPipe(dir, "iverilog", realIverilog, { it.iverilogPath }, { s, v -> s.iverilogPath = v })
+    }
+
+    private fun writeHelloTb(dir: Path) {
+        Files.writeString(
+            dir.resolve("tb.sv"),
+            """
+            module tb;
+                initial begin
+                    ${'$'}display("hello");
+                    ${'$'}finish;
+                end
+            endmodule
+            """.trimIndent() + "\n",
+        )
+    }
+
+    /**
+     * Points one executable setting at a wrapper script that prints
+     * STDOUT_IS_TTY / STDOUT_IS_PIPE and then execs [realPath], runs the
+     * tb.sv in [dir], and asserts the wrapper saw a pipe. The setting is
+     * restored in the finally block here, not in any caller-supplied code.
+     */
+    private fun assertWrapperSeesPipe(
+        dir: Path,
+        name: String,
+        realPath: String,
+        getPath: (RtlumeSettings) -> String,
+        setPath: (RtlumeSettings, String) -> Unit,
+    ) {
+        val wrapper = dir.resolve("$name-wrapper.sh")
+        Files.writeString(
+            wrapper,
+            "#!/bin/sh\nif [ -t 1 ]; then echo STDOUT_IS_TTY; else echo STDOUT_IS_PIPE; fi\nexec \"$realPath\" \"\$@\"\n",
+        )
+        wrapper.toFile().setExecutable(true)
+        val settings = RtlumeSettings.getInstance()
+        val originalPath = getPath(settings)
+        setPath(settings, wrapper.toString())
+        try {
+            val configuration = sourceFileConfiguration(dir, dir.resolve("tb.sv"))
+
+            val (exitCode, output, tagged) = runToCompletion(configuration, 30)
+
+            assertEquals("output: $tagged", 0, exitCode)
+            assertTrue("$name stdout should be a pipe, output: $tagged", output.contains("STDOUT_IS_PIPE"))
+            assertFalse("$name stdout is a TTY (PTY put back?), output: $tagged", output.contains("STDOUT_IS_TTY"))
+        } finally {
+            setPath(settings, originalPath)
+        }
+    }
+
+    fun testStdinIsNotClosedSoTestbenchCanReadTypedInput() {
+        val dir = newTempDir()
+        Files.writeString(
+            dir.resolve("tb.sv"),
+            """
+            module tb;
+                integer c;
+                initial begin
+                    c = ${'$'}fgetc(32'h8000_0000);
+                    ${'$'}display("got char %c", c);
+                    ${'$'}finish;
+                end
+            endmodule
+            """.trimIndent() + "\n",
+        )
+        val configuration = sourceFileConfiguration(dir, dir.resolve("tb.sv"))
+        val handler = executeState(configuration).processHandler!!
+        val output = StringBuilder()
+        handler.addProcessListener(
+            object : ProcessListener {
+                override fun onTextAvailable(event: ProcessEvent, outputType: com.intellij.openapi.util.Key<*>) {
+                    synchronized(output) { output.append("[$outputType]").append(event.text) }
+                }
+            },
+        )
+        handler.startNotify()
+        // processInput is the current stage's: during the iverilog stage a
+        // write goes to iverilog and is simply discarded, so keep writing
+        // until vvp (the stage that reads it) has consumed one and exited.
+        val deadline = System.currentTimeMillis() + 30_000
+        while (!handler.isProcessTerminated && System.currentTimeMillis() < deadline) {
+            try {
+                handler.processInput?.let {
+                    it.write("x\n".toByteArray())
+                    it.flush()
+                }
+            } catch (_: java.io.IOException) {
+                // that stage just exited; the next one is picked up next round
+            }
+            handler.waitFor(200)
+        }
+        val finished = handler.waitFor(30_000)
+        if (!finished) {
+            handler.destroyProcess()
+            handler.waitFor(10_000)
+        }
+        val snapshot = synchronized(output) { output.toString() }
+        assertTrue("did not exit after typed input, output: $snapshot", finished)
+        assertTrue("typed char missing, output: $snapshot", snapshot.contains("got char x"))
     }
 
     fun testSimDirIsDeletedAfterRunCompletes() {
@@ -205,8 +334,8 @@ class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
             """.trimIndent() + "\n",
         )
         val configuration = sourceFileConfiguration(dir, dir.resolve("tb.sv"))
-        val (exitCode, output) = runToCompletion(configuration, 30)
-        assertEquals("output: $output", 0, exitCode)
+        val (exitCode, _, tagged) = runToCompletion(configuration, 30)
+        assertEquals("output: $tagged", 0, exitCode)
 
         val after = if (Files.isDirectory(simRoot)) Files.list(simRoot).use { it.toList() }.toSet() else emptySet()
         val leftover = after - before
@@ -274,10 +403,10 @@ class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
         val configuration = newConfiguration(dir)
         configuration.filelistPath = dir.resolve("top.f").toString()
 
-        val (exitCode, output) = runToCompletion(configuration, 30)
+        val (exitCode, output, tagged) = runToCompletion(configuration, 30)
 
-        assertEquals("output: $output", 0, exitCode)
-        assertTrue("output: $output", output.contains("top with width 8"))
+        assertEquals("output: $tagged", 0, exitCode)
+        assertTrue("output: $tagged", output.contains("top with width 8"))
     }
 
     private fun waitUntil(timeoutMs: Long, condition: () -> Boolean): Boolean {
@@ -310,15 +439,20 @@ class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
         return state.execute(executor, environment.runner)
     }
 
-    /** Runs [configuration] to completion and returns (exit code, all console text). */
-    private fun runToCompletion(configuration: RtlumeIverilogRunConfiguration, timeoutSeconds: Long): Pair<Int, String> {
+    /** Runs [configuration] to completion and returns (exit code, all console text, the same text with each chunk prefixed by its output type). */
+    private fun runToCompletion(configuration: RtlumeIverilogRunConfiguration, timeoutSeconds: Long): Triple<Int, String, String> {
         val handler = executeState(configuration).processHandler!!
         val output = StringBuilder()
+        val tagged = StringBuilder()
         val exitCode = AtomicInteger(Int.MIN_VALUE)
         handler.addProcessListener(
             object : ProcessListener {
+                // stdout and stderr readers run in parallel.
                 override fun onTextAvailable(event: ProcessEvent, outputType: com.intellij.openapi.util.Key<*>) {
-                    output.append(event.text)
+                    synchronized(output) {
+                        output.append(event.text)
+                        tagged.append("[$outputType]").append(event.text)
+                    }
                 }
 
                 override fun processTerminated(event: ProcessEvent) {
@@ -327,7 +461,13 @@ class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
             },
         )
         handler.startNotify()
-        assertTrue("process did not terminate within ${timeoutSeconds}s, output so far: $output", handler.waitFor(timeoutSeconds * 1000))
-        return exitCode.get() to output.toString()
+        val finished = handler.waitFor(timeoutSeconds * 1000)
+        if (!finished) {
+            handler.destroyProcess()
+            handler.waitFor(10_000)
+        }
+        val taggedSnapshot = synchronized(output) { tagged.toString() }
+        assertTrue("process did not terminate within ${timeoutSeconds}s, output so far: $taggedSnapshot", finished)
+        return Triple(exitCode.get(), synchronized(output) { output.toString() }, taggedSnapshot)
     }
 }

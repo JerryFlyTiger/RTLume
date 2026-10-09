@@ -72,7 +72,6 @@ class RtlumeIverilogProcessHandlerTest {
 
         handler = RtlumeIverilogProcessHandler(
             stages = listOf(compileStage, runStage),
-            closeStdinForLastStage = true,
             handlerFactory = factory,
         )
 

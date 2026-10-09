@@ -1,7 +1,6 @@
 package dev.rtlume.run.iverilog
 
 import com.intellij.execution.configurations.GeneralCommandLine
-import com.intellij.execution.configurations.PtyCommandLine
 import com.intellij.execution.process.KillableProcessHandler
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessHandler
@@ -23,19 +22,12 @@ import java.io.OutputStream
  * Stop/kill (platform calls [destroyProcessImpl]) is forwarded to whichever
  * stage is currently running - there is never more than one live child.
  *
- * [closeStdinForLastStage] closes the final stage's stdin right after it
- * starts: `vvp -N` otherwise blocks forever on a bare `$stop` waiting for
- * interactive input (PLAN.md §4 M5 開工前偵察 2 - "`$stop` 沒加 `-n`/`-N` 時
- * vvp 進互動模式等 stdin"). Skipped for a [PtyCommandLine] stage: a PTY's
- * parent-side input and output share one underlying fd pair, so closing
- * "just stdin" there closes the master and breaks the child's stdout too
- * (observed as `fflush: Input/output error` from the child) - `-N` alone
- * already prevents the hang this exists for (PLAN.md §4 M5b 第 1 輪冷讀
- * item 2's 不修 note: "「關閉 stdin」沒有測試守：`-N` 單獨就能防止卡住").
+ * stdin is deliberately never closed: the user can type into the console
+ * for a testbench that reads stdin. `$stop` is handled by vvp `-N`
+ * (`testStopKeywordExitsWithoutHanging` guards it).
  */
 class RtlumeIverilogProcessHandler(
     private val stages: List<GeneralCommandLine>,
-    private val closeStdinForLastStage: Boolean,
     /**
      * Printed to the console before any stage runs (PLAN.md §4 M5b spec 3:
      * "filelist diagnostics 印到 console"). If [stages] is empty this is the
@@ -53,20 +45,20 @@ class RtlumeIverilogProcessHandler(
      * `OSProcessHandler.java:44`) and [runStage] deciding whether a destroy
      * arrived first.
      *
-     * The default builds each stage as a [com.intellij.execution.configurations.PtyCommandLine]-backed
-     * handler (PLAN.md §4 M5b 第 1 輪冷讀 item 2): iverilog/vvp fully buffer
-     * stdout when it isn't a TTY, so nothing reaches this handler's console
-     * until the child's libc buffer fills or the process exits - which never
-     * happens for a `forever` loop that only occasionally prints. Giving the
-     * child a real PTY switches its libc to line-buffered, matching
-     * `plugins/sh`'s `ShRunConfigurationProfileState#createProcessHandler`.
-     * [stages] themselves are expected to already be [com.intellij.execution.configurations.PtyCommandLine]s
-     * (built by the caller) - only [BaseOutputReader.Options] needs
-     * overriding here, on the handler side.
+     * The default builds each stage as a plain pipe-backed handler (PLAN.md
+     * §4 M14): vvp is run with `-i` so its stdout is unbuffered, and a PTY
+     * is avoided because pty4j can report a false EOF and lose trailing
+     * output. The reader is pinned to [BaseOutputReader.Options.BLOCKING]
+     * (the non-blocking one can drop data). Not
+     * [BaseOutputReader.Options.forMostlySilentProcess]: it returns BLOCKING
+     * when the system property
+     * `output.reader.blocking.mode.for.mostly.silent.processes` (default
+     * true) is true, or when `output.reader.blocking.mode` is true, and
+     * NON_BLOCKING only when both are false.
      */
     private val handlerFactory: (GeneralCommandLine) -> KillableProcessHandler = { commandLine ->
         object : KillableProcessHandler(commandLine) {
-            override fun readerOptions(): BaseOutputReader.Options = BaseOutputReader.Options.forTerminalPtyProcess()
+            override fun readerOptions(): BaseOutputReader.Options = BaseOutputReader.Options.BLOCKING
         }
     },
 ) : ProcessHandler() {
@@ -138,9 +130,6 @@ class RtlumeIverilogProcessHandler(
             },
         )
         handler.startNotify()
-        if (closeStdinForLastStage && index == stages.size - 1 && commandLine !is PtyCommandLine) {
-            handler.processInput.close()
-        }
     }
 
     override fun destroyProcessImpl() {

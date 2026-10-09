@@ -4260,7 +4260,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
 **接手點（最新在最上面；2026-10-09 更新）**
-- **現況（2026-10-09，M13 結案）**：M13-6b 已 commit 並 push（`5454f47`），CI run `37908086333` 綠。**M13 全部完成。下一個里程碑由使用者選。**
+- **現況（2026-10-09）**：M14 進行中，接手點見下方「M14」最後一段。
+- **（歷史）現況（2026-10-09，M13 結案）**：M13-6b 已 commit 並 push（`5454f47`），CI run `37908086333` 綠。**M13 全部完成。下一個里程碑由使用者選。**
   - 候選：M13-7（codeLens 的 `showInHierarchy` 接 RTLume 階層面板、`quickPick` 自做選單；注意 F9 平台 codeLens 快取不隨 refresh 失效）；訊號追蹤（`slang.getDriversWithLocation`／`getLoadsWithLocation`，補回關掉 callHierarchy 後失去的 driver 入口）；第 3、4 類（Verilator run config、測試結果樹、cocotb、schematic、FSM 圖、Yosys 快速檢查）。
   - 另開的兩項：run line marker 測試的 `AlreadyDisposedException`（已出現 2 次）、`RealIverilogRunConfigurationTest` 輸出遺失（已出現 2 次）。
 - **（歷史）現況（2026-10-09，M13 第 1、2 類完成）**：M13-5a（`dd8c3d9`）與 M13-5b（`15f29f7`，四輪冷讀收斂、閘門綠 648 tests、0 skip）已一起 push。CI run `37884729653` 綠：`RtlumeRealServerDocumentHighlightTest: ran 2 of 2`、`RtlumeRealServerNavigationTest: ran 4 of 4`。**M13 第 1、2 類全部完成。**
@@ -4485,6 +4486,114 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
       - F-H 重開 `top.sv` 讓 teardown 前的活動略增，對已知 `AlreadyDisposedException` 的曝險略增。沒有證據，先記著。
       - 轉碼器 `store.close` 弄成 no-op 這個測試抓不到（開檔文字與磁碟文字相同），由 `LspDocumentTextStoreTest`、`LspPositionTranscoderTest` 守。
     - 這一輪只動 PLAN.md，不再送冷讀，冷讀迴圈收斂。
+
+### M14 — 兩個 flaky 測試的根因（2026-10-09 開工）
+
+使用者 2026-10-09 說「繼續」，M13 結案後沒有排定的下一步。主對話選這一項，理由：
+- 兩個 flake 各出現 2 次，每次都要重跑閘門判讀，拖慢之後每個里程碑。
+- 輸出遺失若是「PTY 最後一段輸出比結束事件晚到」，就是使用者看得到的 bug：短模擬的最後輸出會從 console 消失。
+- 訊號追蹤（補回 driver 入口）排在 M14 之後。
+
+範圍：
+- M14-A：`RealIverilogRunConfigurationTest` 輸出遺失（見 M13 的「輸出遺失，第 2 次」）。疑點 `RtlumeIverilogProcessHandler.kt:67-70`。
+- M14-B：run line marker 測試的 `AlreadyDisposedException`（`MessageBusImpl.kt:280`），見 M13-3 第 3 輪與 M13-6a 閘門。
+- 做法：先派 architect 各查一項根因（唯讀），要求給出「能讓 flake 必現」的注入點（例如在某處加 sleep），用它當修復前紅、修復後綠的證據。統計式重跑只當補充（見 memory「Flaky symptoms need statistical power」）。
+
+**M14-B architect 結論（2026-10-09，讀碼，平台 tag `idea/2026.2.3`）**
+- 機制（有原始碼證據，信心高）：tearDown 時 light 專案只被設成 temporarily disposed（`ProjectManagerImpl.kt:404-415`），不真的 dispose。之後 `checkEditorsReleased` → `LightPlatformTestCase.java:511` 在測試執行緒 dispatch EDT 佇列。遲到的 runnable 碰 `messageBus`（connect／syncPublisher），`MessageBusImpl.kt:277-280` 的 `checkOwnerDisposed` 看到 `isTemporarilyDisposed` 就丟。
+- `:280` 是 light 專案的指紋：真的 dispose 會先在 `ComponentManagerImpl.kt:361` 或 `MessageBusImpl.kt:268` 丟。所以**只有測試 fixture 會遇到，不是產品 bug**（信心中高）。
+- 這兩個測試類別不會啟動 slang-server（`temp:///` 不是本機檔；`/tmp` 的檔不在 content），codeLens refresh 假設排除。
+- 紅過的 5 條都走過 `ConfigurationContext.getFromContext`（第 1 次的 `testGutterAppearsOnceForSv` 當時用平台預設 tooltip，也會走到）。沒走的從沒紅過。每條測試各自留下工作，負載高時機率高。
+- **還不知道是哪個 runnable**。RTLume 產品碼的 bus 使用點（`RtlumeHierarchyPanel.kt:120`、`RtlumeCompilationSourceSync.kt:85-86`）都不在這條路上。嫌疑：getFromContext 逐一呼叫的其他 producer（Ultimate 內建）或被拉起的 project service，信心低。
+- 下一步：`plugin/build.gradle.kts` 加 `testLogging`（`events("failed")`、`FULL`），讓閘門 log 有完整堆疊（`build/test-results` 讀不到）。已加，未冷讀。主對話在 16 份 `yes` 負載下連跑兩個類別 6 輪抓堆疊（scratchpad `m14b/`）。
+- 拿到堆疊前的備案：兩個類別 `tearDown` 在 `super.tearDown()` 前先 `NonBlockingReadActionImpl.waitForAsyncTaskCompletion()` 再 `dispatchAllEventsInIdeEventQueue()`。若元兇很晚才排上 EDT，只降機率。
+- 不採用：`ijpl.message.bus.throws.when.disposed=false`（TestLogger 一樣會丟，還蓋掉訊號）。
+
+**M14-A architect 結論（2026-10-09，讀碼＋反編譯 pty4j 0.13.12）**
+- 平台層沒有 race（有直接證據）：`BaseOSProcessHandler.java:69-84` 先等 reader 讀到 EOF 才發 terminated；`ProcessHandler.java:216-228` 發完才放 `waitFor`。測試 listener 和 console 收同一串 `notifyTextAvailable`，**測試收不到的字 console 也收不到，是產品 bug**。
+- 根因在 pty4j：`Pty.read()` 在 `poll(selfpipe, master)` 醒來時 master 沒有 POLLIN 就回 -1（假 EOF）。Reaper 在 `waitpid` 後 `breakRead()` 寫 1 byte 進 selfpipe 且沒人讀掉。reader 太晚開始 poll（高負載）就丟尾段。
+  - macOS（中低信心）：vvp 是 session leader，結束時 XNU revoke 控制終端，outq 被清。
+  - Linux CI 那次（中低信心）：pty4j stale fd race，iverilog 的 Reaper 把 byte 寫進 fd 號碼被重用的 vvp selfpipe。待注入 B 驗證。
+- 注入 A（必現，macOS）：`RtlumeIverilogProcessHandler.kt:68-70` 匿名子類別覆寫 `startNotify()`，vvp 時先 `Thread.sleep(1_000)`。預期 `testDisplayAndFinishProducesOutputAndExitsZero` 紅在 `:56`；修後保留注入要綠。
+- 注入 B：`index == 1` 時在 `startNotify` 前反射呼叫 vvp `Pty.breakRead()`。看 exit code：0 吻合 CI。
+- 修法（採用）：兩段都改 pipe，vvp 加 `-i`（stdout 不緩衝，`man vvp` 13.0 確認）。當初用 PTY 就是為了緩衝（見 M5 第 2 項），`-i` 直接取代。pipe 的 EOF 是 kernel 的真 EOF，POSIX 語意兩平台一致。
+  - `RtlumeIverilogRunProfileState.kt:87-99` 改 `GeneralCommandLine`；`:93` 加 `-i`；`:55` console 用 `TerminalExecutionConsoleBuilder(project).convertLfToCrlfForProcessWithoutPty(true)`。
+  - `RtlumeIverilogProcessHandler.kt:69` reader 改 `forMostlySilentProcess()`（BLOCKING；不要 NON_BLOCKING）。
+  - **主對話決定**：stdin 維持不關。M5 刻意讓使用者能在 console 打字給 testbench（PLAN M5「testbench 主動讀 stdin」那條），pipe 下 console 輸入照樣寫進 stdin；`$stop` 由 `-N` 擋。`:141` 的 `!is PtyCommandLine` 條件要跟著改，不能因為換成 pipe 就開始關 stdin。
+  - 風險：`$system` 孫程序持有 stdout 會延後結束事件；Stop 改送 SIGINT 給程序樹（重跑 `testStopButtonKillsRunningProcessWithNoLeftoverChildren`）；`testForeverLoopDisplayAppearsPromptly…` 守 `-i`；CI 的 vvp 12.0 要支援 `-i`；`:171-180` 的 `\r` 註解要改寫；stdout／stderr 分開後 iverilog 錯誤回到 STDERR 著色。
+- 測試端 `runToCompletion`（`RealIverilogRunConfigurationTest.kt:314-332`）：`output.append` 加 `synchronized`（兩條 reader 平行）；逾時先 `destroyProcess()`；訊息在 `waitFor` 之後組；另收 `[$outputType]` 標記版，失敗時印出。
+
+**主對話實驗（2026-10-09，修法前的程式碼，腳本在 session scratchpad `m14a/`、`m14b/`，trap 還原）**
+- M14-B：16 份 `yes` 負載下單獨連跑兩個 run line marker 類別 6 輪，6/6 綠、`AlreadyDisposedException` 0 次。只在完整閘門出現過，之後閘門紅時看 `testLogging` 印出的完整堆疊。
+- M14-A 注入 A（vvp reader 延後 1 秒）：**綠**（有開 `events("passed")` 確認測試真的跑了）。architect 的 macOS revoke 推論不成立，「reader 晚」本身不會丟。
+- M14-A 注入 B（vvp 的 `Pty.breakRead()` 先被呼叫一次）：**紅在 `:56`，`:55` 的 exit 0 通過**，輸出只剩兩行命令。和 2026-10-07 macOS 那次（`:56`、缺 `hello from rtlume`）及 Linux CI 那次（exit 0、vvp 輸出全無）同型。結論：症狀就是 pty4j selfpipe 多出一個 byte 的假 EOF；實際觸發者最可能是 architect 說的 stale fd race（iverilog Reaper 的 byte 寫進重用了 fd 號碼的 vvp selfpipe），這部分沒有直接證據。
+- 修法改 pipe 後整條 pty4j 路徑消失，注入 B 無處可加。修後證據改成：真測試全綠＋負載下連跑＋主對話 mutation。
+
+**M14-A 實作與第 1 輪冷讀（2026-10-09）**
+- 實作（implementer）：兩段改 `GeneralCommandLine`，vvp `-i -N`，reader `forMostlySilentProcess()`，console `convertLfToCrlfForProcessWithoutPty(true)`，`closeStdinForLastStage = false`；`runToCompletion` 修好（`synchronized`、逾時 destroy、帶 `[$outputType]` 的 `tagged`）；新測試 `testStdinIsNotClosedSoTestbenchCanReadTypedInput`（`processInput` 在 iverilog 階段指向 iverilog，所以每 200ms 重寫一次 `x\n`）。閘門 EXIT 0，653 tests。已 `git add -A`（連同 `testLogging`）。
+- 主對話：16 份 `yes` 負載下單獨連跑 `RealIverilogRunConfigurationTest` 8 輪，8/8 綠（72 次）。原 flake 很少見，這只是補充證據。
+- 冷讀確認（有原始碼／實測）：BLOCKING reader 讀到 pipe 真 EOF 才結束，`BaseOSProcessHandler.java:69-84` 等兩條 reader 才發 terminated，尾段不會丟；`vvp -i` 經 pipe 有效（無 `-i` 1 秒 0 bytes）；`$stop`＋`-N` 在 stdin 不關時仍立刻結束；Stop 是 `killProcessTree`（SIGKILL），和修改前相同（上面風險欄寫「改送 SIGINT」是錯的）。
+- 決定（主對話）：
+  - 🟡-1 `TerminalExecutionConsole` 在 pipe 下沒有 echo、Enter 送 `\r`、沒有 Ctrl+D。它當初只為了 PTY 的 `\r`。**改回標準 console**（`TextConsoleBuilderFactory`＋`addFilter`）：有本地 echo、整行送出、stderr 著色。🟡-2（`convertLfToCrlf` 沒測試守）跟著消失。
+  - 🟡-3 修法沒有確定性守衛（`splitToLines` 會把 `\r\n` 收掉，PTY 放回去 `\r` 斷言也不紅）：補 `$system("[ -t 1 ]")` 測試，斷言 `STDOUT_IS_PIPE`。
+  - 🟡-4 **接受，已知限制**：testbench 用 `$system("gtkwave … &")` 這類背景程序繼承 vvp 的 stdout 時，BLOCKING reader 要等所有寫端關閉，Run 會一直顯示執行中到背景程序結束；Stop 殺不到已被 reparent 的程序。PTY 時代有 SIGHUP 和 `breakRead` 擋。使用者可把背景程序的輸出導到 `/dev/null` 避開。之後有回報再處理（可能做法：vvp 結束後給 reader 一個寬限期）。
+  - ⚪-2 改用 `Options.BLOCKING`（`forMostlySilentProcess()` 會被系統屬性翻成 NON_BLOCKING）。⚪-3 刪掉 `closeStdinForLastStage`（production 傳 false，`true` 分支沒有測試）。⚪-1、⚪-5 註解與小修照做。
+  - 不修：⚪-4 stdout／stderr 兩條 reader 平行，片段相對順序不保證（和平台其他非 PTY run config 一樣）；⚪-6 `testLogging` 不影響 `gate.sh` 判讀，CI 的 vvp 12.0 支援 `-i` 待 push 後看（不支援時所有 run 測試會紅）。
+- mutation 清單（reviewer 設計，修復輪後由主對話跑）：刪 `-i`、stdin 改關、刪 `-N`（現在 stdin 不關，`-N` 第一次有測試守）、`getProcessInput()` 回 null、vvp 改回 `PtyCommandLine`（新 `[ -t 1 ]` 測試）、handler 注入 `\r`、刪 `addFilter`。
+
+**M14-A 第 1 輪修復（implementer，2026-10-09，unstaged）**
+- console 改 `TextConsoleBuilderFactory`＋`addFilter`；`RtlumeIverilogRunProfileStateTest` 重寫成 `testConsoleIsStandardConsoleWithRtlumeFilterAttached`（`ConsoleViewImpl`，print 一行 `tb.sv:1: error`，走公開路徑等 hyperlink，仿 `ConsoleViewImplTest`）。
+- reader `Options.BLOCKING`（和 `forMostlySilentProcess()` 的 BLOCKING 是同一個物件）；刪 `closeStdinForLastStage`。
+- 新測試 `testVvpStdoutIsPipeNotTty`。**規格錯誤**：iverilog 不支援 `$system`（`System task/function $system() is not defined by any module`，`-g2012`／`-m system` 都一樣）。改成測試把 `RtlumeSettings.vvpPath` 指向一個 wrapper sh，先印 `STDOUT_IS_TTY`／`STDOUT_IS_PIPE` 再 `exec` 真 vvp，`try/finally` 還原設定。連帶：上面 🟡-4 的「`$system` 背景程序」情境在 iverilog 不存在（vvp 自訂 VPI 或 `$fopen` 管線才可能），嚴重度下修。
+- `build.gradle.kts`：`testLogging` 移到獨立的 `tasks.test { }`，檔案裡現在有兩個 `tasks.test` 區塊。
+- implementer 自驗：註解掉 `addFilter` → 新 console 測試紅；vvp 改回 `PtyCommandLine` → `testVvpStdoutIsPipeNotTty` 紅。閘門 EXIT 0（測試總數沒取到）。
+- 待冷讀的疑點：`:122-126` 註解改成「這個測試看 process tree，不依賴輸出到達」是否正確；兩個 `tasks.test` 區塊；`verifyPlugin` 報 `3 usages of experimental API`，沒和修改前比對過。
+
+**M14-A 主對話驗證（2026-10-09，第 1 輪修復後）**
+- mutation（runner 在 session scratchpad `m14mut/`，備份＋`trap` 還原，每條 `--rerun`、`timeout 900`）：基準三個類別全綠；7/7 紅，且都紅在預期的測試與預期的訊息：
+  - 刪 `-i` → `testForeverLoop…`（"never appeared within 5s"）
+  - 最後一段 `startNotify()` 後關 stdin → `testStdinIsNotClosed…`
+  - 刪 `-N` → `testStopKeywordExitsWithoutHanging`
+  - `getProcessInput()` 回 null → `testStdinIsNotClosed…`
+  - vvp 改 `PtyCommandLine` → `testVvpStdoutIsPipeNotTty`
+  - handler 轉送時 `\n`→`\r\n` → `testForeverLoop…`（"stray \r"）
+  - 刪 `addFilter` → `testConsoleIsStandardConsoleWithRtlumeFilterAttached`
+- `verifyPlugin --rerun`：兩個 IDE 都是 3 處 experimental，全是 `Row.textFieldWithBrowseButton`，和 M6 commit 時的基準相同。不是這次改動帶進來的，不必開 worktree 比對。
+
+**M14-A 第 2 輪冷讀（2026-10-09，審第 1 輪修復）**
+- 沒有 🔴、沒有正確性 bug。三個疑點都解了：`:122-126` 註解屬實（測試只看 process tree）；兩個 `tasks.test` 是對同一 task 追加 configure，語意正確；wrapper 測試不會假綠（`exec` 後 fd 相同，dash 實測可用）。
+- 修（implementer，第 2 輪修復）：
+  - 🟡 iverilog 那一段改回 PTY 沒有守衛（根因假說牽涉 iverilog 的 Reaper）：wrapper 抽共用 helper，加 `testIverilogStdoutIsPipeNotTty`。
+  - ⚪ KDoc：`forMostlySilentProcess()` 回 NON_BLOCKING 的條件（兩個系統屬性都 false 才會）；`$system` 是 vvp 載入時才報錯，不是 iverilog。
+- 不修（只記錄）：
+  - ⚪ `createConsole` 沒走基底 `consoleBuilder`，少了 `executionScope`：只影響 Java stack trace 類 filter，Verilog 專案無影響。
+  - ⚪ wrapper 寫完馬上 exec，Linux 上極低機率 `ETXTBSY`：發生時是紅，不會假綠。
+  - ⚪ console 測試的 `isNotEmpty()` 沒確認連結來自 RTLume filter：mutation「刪 `addFilter`」已證實會紅。
+  - ⚪ iverilog 階段和兩段交接瞬間打的字會被 echo 但丟掉：兩段式既有限制，不是這批引入。
+  - ⚪ real-run 測試沒 dispose console：和舊 Terminal console 相同。M14-B 再紅時可列為嫌疑。
+  - ⚪ `vvp -i` 完全無緩衝，大量輸出時 syscall 變多：已接受的設計取捨。
+- 第 2 輪修復結果（implementer）：helper `assertWrapperSeesPipe`／`writeHelloTb`，新 `testIverilogStdoutIsPipeNotTty`，兩處 KDoc。閘門 EXIT 0，655 tests、0 failures。
+- 第 2 輪 mutation 補充（主對話跑過，3/3 紅在預期訊息）：`createConsole` 換回 `TerminalExecutionConsoleBuilder`＋`addMessageFilter` → console 測試紅在型別斷言；`addFilter` 移到取 console 之後 → 紅在 filter 未接線；iverilog 包 `PtyCommandLine` → 新測試紅。
+- 黑箱、無法用 mutation 證明（明說）：`BLOCKING` 改 `NON_BLOCKING`（掉資料是競態）；wrapper 的 `finally` 還原（同類別內不可觀測）；`testLogging`。
+
+**M14-A 第 3 輪冷讀（2026-10-09，審第 2 輪修復）**
+- 沒有 🔴／🟡。helper 接線正確（vvp／iverilog 參數沒交叉、各自 temp dir），還原在 helper 自己的 `finally`，真路徑在換設定前解析。兩段 KDoc 經本機 iverilog 13.0 與 `util-8.jar` bytecode 核對屬實。
+- 不修（最後一輪，只記錄）：
+  - ⚪ helper `finally` 的設定還原在同類別內不可觀測（已記為黑箱）。可加 `assertEquals(originalPath, getPath(settings))`，沒加：同義反覆。
+  - ⚪ helper 隱含依賴呼叫端先 `writeHelloTb(dir)`：漏寫是編譯失敗、測試紅，不會假綠。
+  - ⚪ `:173` 註解只提 `testVvpStdoutIsPipeNotTty`：所述仍屬實，iverilog 那段另有自己的測試與 KDoc。
+- 第 3 輪 mutation（主對話，helper 重構後重證 vvp 半邊，並查兩個測試互不干擾），4/4 符合預期：
+  - vvp 改 `PtyCommandLine` → 只有 `testVvpStdoutIsPipeNotTty` 紅（"vvp stdout should be a pipe"）
+  - iverilog 改 `PtyCommandLine` → 只有 `testIverilogStdoutIsPipeNotTty` 紅
+  - wrapper 刪掉 `"$@"` → 兩個都紅在 exit code
+  - helper 的 `setPath(settings, wrapper…)` 改 no-op → 兩個都紅在 "stdout should be a pipe"
+- 冷讀迴圈收斂：第 3 輪之後沒有改程式碼。
+
+**接手點（2026-10-09，M14-A commit 之後）**
+- M14-A 已 commit：第 1～3 輪冷讀收斂，mutation 共 14 條全部符合預期，最終閘門 EXIT 0（主對話跑）。
+- 下一步：使用者用 `!` push → 看 CI。重點：Linux 上的 vvp 12.0 支援 `-i`（不支援時所有 real run 測試會紅）；Linux 上 `testVvpStdoutIsPipeNotTty`、`testIverilogStdoutIsPipeNotTty` 綠。CI 紅時看 artifact 的 test-results XML（run log 只有名字）。
+- M14-B：等下一次閘門紅，`testLogging` 會印出完整堆疊，再決定修法。
+- session scratchpad（注入 A／B、負載腳本）清掉就消失；注入 B 的程式碼已寫在上面「M14-A architect 結論」，負載做法寫在「主對話實驗」。
 
 ### M8 — 淺層 PSI（有證據才做）
 

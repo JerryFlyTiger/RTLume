@@ -1,32 +1,28 @@
 package dev.rtlume.run.iverilog
 
 import com.intellij.execution.executors.DefaultRunExecutor
-import com.intellij.execution.filters.Filter
 import com.intellij.execution.runners.ExecutionEnvironmentBuilder
-import com.intellij.openapi.application.ApplicationManager
-import com.intellij.terminal.JBTerminalWidget
-import com.intellij.terminal.TerminalExecutionConsole
+import com.intellij.execution.impl.ConsoleViewImpl
+import com.intellij.execution.ui.ConsoleViewContentType
+import com.intellij.openapi.util.Disposer
 import dev.rtlume.RtlumePlatformTestCase
 import java.nio.file.Files
 
 /**
  * [RtlumeIverilogRunProfileState.createConsole] (PLAN.md §4 M5b 第 2 輪冷讀
- * item 2): no existing test drove the platform enough to notice if this
- * regressed back to [com.intellij.execution.configurations.CommandLineState]'s
- * default plain console - every other test only looks at the raw
- * [com.intellij.execution.process.ProcessHandler].
+ * item 2, M14-A): no other test drives the platform enough to notice if the
+ * console type or the filter wiring regressed - every other test only looks at
+ * the raw [com.intellij.execution.process.ProcessHandler].
  *
- * There is no public API to list a [TerminalExecutionConsole]'s registered
- * message filters, so this reaches into [JBTerminalWidget]'s private
- * hyperlink-filter chain via reflection and actually runs it against a line
- * [RtlumeIverilogConsoleFilter] is known to match (see
- * [RtlumeIverilogConsoleFilterTest]) - proving the filter [createConsole]
- * adds is the one wired into the console's own filter chain, not merely
- * that some [TerminalExecutionConsole] with matching type got built.
+ * Prints a line [RtlumeIverilogConsoleFilter] is known to match (see
+ * [RtlumeIverilogConsoleFilterTest]) into the console and checks a hyperlink
+ * shows up, through the public [ConsoleViewImpl.getHyperlinks] path - proving
+ * the filter [createConsole] adds is the one the console runs, not merely that
+ * a [ConsoleViewImpl] was built.
  */
 class RtlumeIverilogRunProfileStateTest : RtlumePlatformTestCase() {
 
-    fun testConsoleIsTerminalExecutionConsoleWithRtlumeFilterAttached() {
+    fun testConsoleIsStandardConsoleWithRtlumeFilterAttached() {
         val dir = Files.createTempDirectory("rtlume-console-test")
         val tbFile = dir.resolve("tb.sv")
         Files.writeString(tbFile, "module tb; endmodule\n")
@@ -39,18 +35,21 @@ class RtlumeIverilogRunProfileStateTest : RtlumePlatformTestCase() {
         val environment = ExecutionEnvironmentBuilder(project, executor).runProfile(configuration).build()
         val state = configuration.getState(executor, environment) as RtlumeIverilogRunProfileState
         val console = createConsole(state, executor)
+        Disposer.register(testRootDisposable, console)
 
-        assertTrue("console is not a TerminalExecutionConsole: ${console.javaClass}", console is TerminalExecutionConsole)
-        console as TerminalExecutionConsole
+        assertTrue("console is not a ConsoleViewImpl: ${console.javaClass}", console is ConsoleViewImpl)
+        console as ConsoleViewImpl
+        console.component // creates the editor that hosts the hyperlinks
 
-        val line = "$tbFile:1: error: something bad"
-        val result = applyRegisteredFilters(console, line)
-        assertNotNull(
-            "RtlumeIverilogConsoleFilter is not wired into the console's hyperlink filter chain " +
-                "(would fail if createConsole() reverted to CommandLineState's default console)",
-            result,
+        console.print("$tbFile:1: error: something bad\n", ConsoleViewContentType.ERROR_OUTPUT)
+        console.flushDeferredText()
+        console.waitAllRequests()
+        val hyperlinks = console.getHyperlinks()!!
+        hyperlinks.waitForPendingFilters(5000)
+        assertTrue(
+            "RtlumeIverilogConsoleFilter is not wired into the console (no hyperlink for a line it should match)",
+            hyperlinks.findAllHyperlinksOnLine(0).isNotEmpty(),
         )
-        assertTrue("no hyperlink produced for a line the filter should match", result!!.resultItems.isNotEmpty())
     }
 
     /**
@@ -62,31 +61,5 @@ class RtlumeIverilogRunProfileStateTest : RtlumePlatformTestCase() {
         val method = state.javaClass.getDeclaredMethod("createConsole", com.intellij.execution.Executor::class.java)
         method.isAccessible = true
         return method.invoke(state, executor) as com.intellij.execution.ui.ConsoleView
-    }
-
-    /**
-     * Reflects through [JBTerminalWidget]'s private `myHyperlinkFilter` ->
-     * `CompositeFilterWrapper`'s private `filterWrapper` -> its
-     * package-private `getCompositeFilter()` (the same chain
-     * [JBTerminalWidget.addMessageFilter] feeds) and runs it, same as the
-     * real terminal would on incoming output.
-     */
-    private fun applyRegisteredFilters(console: TerminalExecutionConsole, line: String): Filter.Result? {
-        val widget = console.terminalWidget
-        val hyperlinkFilterField = JBTerminalWidget::class.java.getDeclaredField("myHyperlinkFilter")
-        hyperlinkFilterField.isAccessible = true
-        val hyperlinkFilterAdapter = hyperlinkFilterField.get(widget)
-
-        val filterWrapperField = hyperlinkFilterAdapter.javaClass.getDeclaredField("filterWrapper")
-        filterWrapperField.isAccessible = true
-        val filterWrapper = filterWrapperField.get(hyperlinkFilterAdapter)
-
-        val getCompositeFilterMethod = filterWrapper.javaClass.getDeclaredMethod("getCompositeFilter")
-        getCompositeFilterMethod.isAccessible = true
-
-        return ApplicationManager.getApplication().runReadAction<Filter.Result?> {
-            val compositeFilter = getCompositeFilterMethod.invoke(filterWrapper) as Filter
-            compositeFilter.applyFilter(line, line.length)
-        }
     }
 }

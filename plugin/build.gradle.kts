@@ -1,6 +1,7 @@
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
     kotlin("jvm")
@@ -96,6 +97,15 @@ sourceSets {
         // The product module (dev.rtlume.ide) has no test infrastructure of its own, so its value
         // tests run on the plugin's test classpath. Test source set only, never main.
         kotlin.srcDir("../product/src")
+    }
+}
+
+tasks.test {
+    // Print the full stack of a failing test into the console (and so into the gate log). build/test-results is
+    // unreadable from the agent sandbox, so a flaky failure is otherwise left with only its one-line summary.
+    testLogging {
+        events("failed")
+        exceptionFormat = TestExceptionFormat.FULL
     }
 }
 
