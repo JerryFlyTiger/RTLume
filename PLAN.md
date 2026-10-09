@@ -4261,7 +4261,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 
 **接手點（最新在最上面；2026-10-09 更新）**
 - **現況（2026-10-09，M13 第 1、2 類完成）**：M13-5a（`dd8c3d9`）與 M13-5b（`15f29f7`，四輪冷讀收斂、閘門綠 648 tests、0 skip）已一起 push。CI run `37884729653` 綠：`RtlumeRealServerDocumentHighlightTest: ran 2 of 2`、`RtlumeRealServerNavigationTest: ran 4 of 4`。**M13 第 1、2 類全部完成。**
-  - **待查兩項已查完（2026-10-09），結論與決定見下方「M13 待查兩項的偵察結論」「M13-6 決定」。M13 還沒結案：剩 M13-6b。M13-6a 已 commit（閘門綠 651 tests），push 後看 CI。下一步：CI 綠就派 M13-6b（規格見「M13-6 決定」，新 session 開工）。**
+  - **待查兩項已查完（2026-10-09），結論與決定見下方「M13 待查兩項的偵察結論」「M13-6 決定」。M13 還沒結案：剩 M13-6b。M13-6a 已 commit 並 push（`2691e43`，閘門綠 651 tests），CI run `37898362642` 綠。下一步：派 M13-6b（規格見「M13-6 決定」，新 session 開工）。**
   - 原本列的候選：M13「待查」兩項（codeLens 有 design 時的行為、callHierarchy 涵蓋範圍）；第 3、4 類（Verilator run config、測試結果樹、cocotb、schematic、FSM 圖、Yosys 快速檢查）。
   - 小尾巴：`RtlumeRealServerNavigationTest.kt:141` 的 `ReadAction.run` 有 deprecation 警告（不影響閘門），下次動這個檔時順手換。
 - **（歷史）現況（2026-10-07）**：M13-2 已 commit（`4c960ee`）。race 修復五輪冷讀收斂、閘門綠、已 commit（`bec2d34`）。兩者已一起 push（`c35382a`），CI run `37496446140` 綠。**M13-3a 已 commit（2026-10-08，七輪冷讀收斂）**。M13-3b 已 commit 並 push（`4c0bed8`），CI 綠。**下一步 M13-5**。
