@@ -4260,7 +4260,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - CI（run 37465701476，`2236b69`）：綠。iverilog `12.0-2build2` 上 `RealIverilogLiveTemplateTest: ran 3 of 3 tests, 0 failures`（成功時沒有 artifact，從 log 裡 `check-real-server-tests.sh` 的輸出行確認）。
 
 **接手點（最新在最上面；2026-10-09 更新）**
-- **現況（2026-10-09）**：M14 進行中，接手點見下方「M14」最後一段。
+- **現況（2026-10-10）**：M14-A 結案（`ad8c414`，CI run `37969274226` 綠）。M14-B 被動等待（下次閘門紅再查）。下一步：訊號追蹤，見「M15」。
+- **（歷史）現況（2026-10-09）**：M14 進行中，接手點見下方「M14」最後一段。
 - **（歷史）現況（2026-10-09，M13 結案）**：M13-6b 已 commit 並 push（`5454f47`），CI run `37908086333` 綠。**M13 全部完成。下一個里程碑由使用者選。**
   - 候選：M13-7（codeLens 的 `showInHierarchy` 接 RTLume 階層面板、`quickPick` 自做選單；注意 F9 平台 codeLens 快取不隨 refresh 失效）；訊號追蹤（`slang.getDriversWithLocation`／`getLoadsWithLocation`，補回關掉 callHierarchy 後失去的 driver 入口）；第 3、4 類（Verilator run config、測試結果樹、cocotb、schematic、FSM 圖、Yosys 快速檢查）。
   - 另開的兩項：run line marker 測試的 `AlreadyDisposedException`（已出現 2 次）、`RealIverilogRunConfigurationTest` 輸出遺失（已出現 2 次）。
@@ -4594,6 +4595,24 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 下一步：使用者用 `!` push → 看 CI。重點：Linux 上的 vvp 12.0 支援 `-i`（不支援時所有 real run 測試會紅）；Linux 上 `testVvpStdoutIsPipeNotTty`、`testIverilogStdoutIsPipeNotTty` 綠。CI 紅時看 artifact 的 test-results XML（run log 只有名字）。
 - M14-B：等下一次閘門紅，`testLogging` 會印出完整堆疊，再決定修法。
 - session scratchpad（注入 A／B、負載腳本）清掉就消失；注入 B 的程式碼已寫在上面「M14-A architect 結論」，負載做法寫在「主對話實驗」。
+
+**M14-A CI（2026-10-10）**
+- `ad8c414` push 後 CI run `37969274226` 綠（13 分鐘）。
+- Linux iverilog 12.0：`RealIverilogRunConfigurationTest: ran 11 of 11 tests, 0 failures, 0 errors`。vvp `-i` 可用；`testVvpStdoutIsPipeNotTty`、`testIverilogStdoutIsPipeNotTty` 都在這 11 條裡。
+- `RealIverilogRunLineMarkerTest` 3/3 綠，這次沒有 `AlreadyDisposedException`。
+- M14-A 結案。M14-B 維持「等下次閘門紅」，不主動排。
+
+### M15 — 訊號追蹤（2026-10-10 開工）
+
+使用者 2026-10-10 說「繼續」。M14-A 結案、M14-B 只能被動等，主對話依 M14 小節的排序開這一項。
+
+目標：
+- 補回 M13-6 關掉 callHierarchy 後失去的「查訊號 driver」入口，並加上 load。
+- 走 slang-server 的 `slang.getDriversWithLocation`／`slang.getLoadsWithLocation`（M13-6 探針實測可用，見 M13-6 的 callHierarchy 測繪）。
+
+做法：
+- 先派兩個 surveyor 平行測繪：(1) 兩個指令的參數、回應格式、位置編碼、沒 design 時的行為；(2) 外掛端送 `executeCommand` 的既有寫法、轉碼器、可重用的 UI（導覽 popup、階層面板）。
+- 依測繪結果定 UI 與切法，寫在這一節。
 
 ### M8 — 淺層 PSI（有證據才做）
 
