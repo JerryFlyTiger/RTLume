@@ -4761,6 +4761,11 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 存活：拿掉 F1 的 `releaseEditor`。log 裡沒有任何未釋放 editor 的訊息，這個 fixture 的 tearDown 不檢查（第 2 輪 reviewer 推論 `checkEditorsReleased` 會擋，實測推翻）。`finally` 裡的 release 保留，讀碼確認。
   - 仍殺不掉（已知，不執行）：`onSuccess` 的 dispose 守衛整行拿掉、`outcome ?: return` 改 `!!`、`escapeXmlEntities`、多筆 popup 路徑、`run` 拿掉 `rethrowingAsProcessCanceled` 包裝、F2 的 settle。
 - **M15b-2b 已 commit（見 git log）。接手點：看 push 後的 CI（重點 Linux 上 `RtlumeSignalTraceActionFakeServerTest` 9 個與其他 fake server 測試類別，fake 基底 tearDown 改了順序），綠了 M15b 結案，開 M15 的下一步。**
+- **M15b-2b CI 綠（2026-10-11，run 38073618978）**：gate success、`BUILD SUCCESSFUL`。
+- **M15 結案（2026-10-11）。** 偏離原規劃一項：「多筆走 popup」沒有自動化測試（`navigateOrShowPopup` 的 popup 在單元測試看不到），已列在已知殺不掉。
+- **接手點（M15 結案之後）**：
+  - 下一步建議先在真的 IDE 煙霧測試兩個 action（`runIde`，作法見 memory「IDE smoke test needs user Trust click」）：hint 文字、1 筆直接跳、多筆 popup、無 server 的 hint、取消。這幾條單元測試都看不到實際顯示。
+  - 之後從「之後的候選」挑下一個里程碑，開工前先派 surveyor。M14-B 仍是被動等待。
 
 ### M8 — 淺層 PSI（有證據才做）
 
