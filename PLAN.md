@@ -4739,6 +4739,28 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 測 `actionPerformed` 的接線：假 server 收到的 command 字串要對應 action 的方向（殺「寫死 DRIVERS」），1 筆結果直接跳（看 `FileEditorManager` 目前檔案與 caret），`client = found` 有值。
   - `onSuccess`：`HintManagerImpl.java:602-606` 在單元測試模式直接 return，hint 路徑只能斷言 `TraceTask.outcome`（已 `internal`），不能斷言顯示。可以直接建 `TraceTask`，手動呼叫 `run`／`onSuccess`，不靠 `ProgressManager` 的同步或非同步模式。若改走 `actionPerformed`，先用探針確認測試中 `Task.Backgroundable` 是同步還是非同步跑。
   - `trace(...)` 有 `@RequiresBackgroundThread`，在 EDT 測試裡呼叫 `run` 要放到 pooled thread 或確認斷言有沒有開。
+- **M15b-2a CI 綠（2026-10-11，run 38034113308）**。派 M15b-2b implementer。
+
+**M15b-2b 實作與冷讀（2026-10-11）**
+- implementer：新增 `RtlumeSignalTraceActionFakeServerTest`（9 個測試），產品碼沒改。單類別連跑 3 次綠，閘門 EXIT 0。
+  - 探針：測試中 `ProgressManager.run(Task.Backgroundable)` 對呼叫者是同步的（`run` 在 pooled thread，EDT pump 事件；`onSuccess` 在 `actionPerformed` 回來前跑完）。
+  - offset 用假 server 收到的 `getInstances` 參數 `position` 斷言（假 server 回應不看參數，結果層分不出）。標題用假 server 延遲 1.5 秒＋pooled thread 讀 `ProgressManagerImpl.getCurrentIndicators()`。
+- 第 1 輪冷讀：沒有會空過的測試、沒有必紅的 bug。處置（主對話修）：
+  - F1 `testNoServerOutcomeIsHint` 經 `FileEditorManager` 開檔，tearDown 的 event dispatch 會替它起真 slang-server（沒有 fake server）。改用 `EditorFactory` 獨立 editor，加「沒有 running client」前提。
+  - F2 跳轉測試在 client 活著時開了 `other.sv`，opened-files NBRA 可能在 `stopClients` 之後才跑而起新 client。`RtlumeFakeServerLspTestCase.tearDown` 在 `stopClients` 前加跟 heavy 基底一樣的三行 settle（影響所有 fake server 測試）。
+  - F3 PLAN 這行插錯位置；F4 KDoc 對同步行為的描述改正；F7 全名改 import。
+  - 不修：F5 標題測試靠固定延遲（失敗時 poller 最多多活 10 秒）；F6 `onSuccess` 的守衛／`escapeXmlEntities`／多筆 popup 仍殺不掉（已知）；F8 請求的 `textDocument.uri` 沒斷言（傳錯 file 的 mutation 不自然）。
+- 修復輪 1 之後閘門 EXIT 0。第 2 輪冷讀（審修復輪 1）：F1／F2／F4 成立，沒有讓既有 fake server 測試變紅的行為差異。F2 對 crash／stop 過的測試是嚴格變好（`ShutdownUnexpectedly` 的 client 還在清單裡，不會起新 client；改前 heavy 基底的 settle 在 factory=null 時跑，反而可能起真 server），也補上 heavy 基底「client 活著時 settle」的原意（fake 子類別先 `stopClients` 才呼叫 `super.tearDown()`，之前從沒做到）。
+  - 主對話修：settle 包進內層 `try`，`stopClients` 掛在它的 `finally`（settle 丟例外時不能跳過 `stopClients`）；剩下的 `JsonObject` 全名改 import。
+  - 不修：settle 時 `testDescriptorFactory` 還指向 fake server，若測試中途 `stopClients` 又留下未處理的開檔事件，新 client 會卡在 `Initializing`（fake server 只 accept 一次）；改前同情境會起真 server，不算退化，現有測試觸發不到。三行 settle 在兩個基底各寫一份，不抽函式。
+  - 無法用 mutation 觀測：拿掉 F2 的 settle（競態，窗口只有幾毫秒）。
+- 第 3 輪冷讀（審修復輪 2）：沒有要改的。巢狀 try/finally 對修復輪 1 嚴格變好；兩者都丟例外時 `stopClients` 的例外蓋掉 settle 的例外，跟檔案既有寫法一致，不修。冷讀迴圈收斂：第 3 輪之後只改 PLAN.md 文字。閘門 EXIT 0。
+- mutation（主對話，第 3 輪之後的程式碼，拋棄式 worktree，只跑 `RtlumeSignalTraceActionFakeServerTest`）：baseline 綠，17／18 由預期的測試殺掉。
+  - 產品端 13 條全殺：`actionPerformed` 方向寫死 DRIVERS／LOADS、標題寫死／互換、offset 改 0／+1、`client = null`、沒有 running client、`trace` 方向寫死、`present` 方向寫死、拿掉 `outcome` 賦值、拿掉 `navigateOrShowPopup`、dispose 守衛反向。M15b-2a 帶進來的「`actionPerformed` 寫死方向或標題」「`client = found`」現在都殺得掉。
+  - 測試端 4／5：延遲改 0、跳轉測試拿掉 `perform`、跳轉目標改成 `top`、F1 的前提斷言（先起 server）都殺掉。
+  - 存活：拿掉 F1 的 `releaseEditor`。log 裡沒有任何未釋放 editor 的訊息，這個 fixture 的 tearDown 不檢查（第 2 輪 reviewer 推論 `checkEditorsReleased` 會擋，實測推翻）。`finally` 裡的 release 保留，讀碼確認。
+  - 仍殺不掉（已知，不執行）：`onSuccess` 的 dispose 守衛整行拿掉、`outcome ?: return` 改 `!!`、`escapeXmlEntities`、多筆 popup 路徑、`run` 拿掉 `rethrowingAsProcessCanceled` 包裝、F2 的 settle。
+- **M15b-2b 已 commit（見 git log）。接手點：看 push 後的 CI（重點 Linux 上 `RtlumeSignalTraceActionFakeServerTest` 9 個與其他 fake server 測試類別，fake 基底 tearDown 改了順序），綠了 M15b 結案，開 M15 的下一步。**
 
 ### M8 — 淺層 PSI（有證據才做）
 

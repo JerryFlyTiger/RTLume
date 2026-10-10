@@ -1,5 +1,6 @@
 package dev.rtlume.lsp
 
+import com.intellij.openapi.application.impl.NonBlockingReadActionImpl
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspCommunicationChannel
 import com.intellij.testFramework.PlatformTestUtil
@@ -36,7 +37,16 @@ abstract class RtlumeFakeServerLspTestCase : RtlumeHeavyLspTestCase() {
 
     override fun tearDown() {
         try {
-            LspClientManager.getInstance(project).stopClients(RtlumeLspIntegrationProvider::class.java)
+            try {
+                // Same settle as RtlumeHeavyLspTestCase.tearDown, but before stopClients: a file a test opened last
+                // (e.g. a navigation target) must reach the still-running client now, not start a fresh one
+                // afterwards. A throwing event handler must not skip stopClients (see the ordering note above).
+                PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+                NonBlockingReadActionImpl.waitForAsyncTaskCompletion()
+                PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+            } finally {
+                LspClientManager.getInstance(project).stopClients(RtlumeLspIntegrationProvider::class.java)
+            }
             PlatformTestUtil.waitWithEventsDispatching(
                 "expected the RTLume LSP client list to be empty before tearing down the fake server",
                 { LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java).isEmpty() },
