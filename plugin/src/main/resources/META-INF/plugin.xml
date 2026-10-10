@@ -183,5 +183,18 @@
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
         </action>
+        <!-- PLAN.md M15b: signal trace (slang.getDriversWithLocation / getLoadsWithLocation) on the editor popup, RTLume files only. -->
+        <action id="dev.rtlume.trace.ShowSignalDrivers"
+                class="dev.rtlume.trace.RtlumeShowSignalDriversAction"
+                text="Show Signal Drivers"
+                description="Jump to the declarations of the signals that drive the signal under the caret (declarations, not the assigning statements)">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+        <action id="dev.rtlume.trace.ShowSignalLoads"
+                class="dev.rtlume.trace.RtlumeShowSignalLoadsAction"
+                text="Show Signal Loads"
+                description="Jump to the declarations of the signals that load the signal under the caret (declarations, not the reading statements)">
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
     </actions>
 </idea-plugin>

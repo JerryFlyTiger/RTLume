@@ -4714,6 +4714,32 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - **M15b-2a**：兩個 action（共用一個抽象基底）、`plugin.xml` 註冊、`Task.Backgroundable`、取消處理、註冊與可見性測試、完整閘門。
   - **M15b-2b**：假 server 流程測試（1 筆直接跳、hint 路徑），依 2a 的 action 結構寫。
 
+**M15b-2a 實作與冷讀（2026-10-10）**
+- implementer：新增 `RtlumeSignalTraceAction.kt`（抽象基底＋`RtlumeShowSignalDriversAction`／`RtlumeShowSignalLoadsAction`，內部 `TraceTask : Task.Backgroundable`）、`plugin.xml` 兩個 action（`EditorPopupMenu`）、`RtlumeSignalTraceActionTest`（7 個）。閘門 EXIT 0；`verifyPlugin` 對 `Task.Backgroundable` 沒報東西。index = 這一批。
+- 第 1 輪冷讀：沒有使用者會撞到的 bug。reviewer 查平台原始碼確認：PCE 只走 `onCancel`（`CoreProgressManager.java:641`）；取消後不會叫 `onSuccess`；BGT update 取 EDITOR／VIRTUAL_FILE 合法；diff 視窗沒有對應檔案時不給 VIRTUAL_FILE，action 會隱藏；`checkNotNull(client)` 現實中不會觸發；hint 需要 HTML 跳脫。
+- 處置（修復輪 1，已派 implementer，改動不 stage）：
+  - 修：F1 加 `DumbAware`（索引期間 `ActionUtil` 不呼叫 update、perform 只跳警告）；F2 補真正呼叫 `update(TestActionEvent)` 的測試與 BGT 斷言；S4 方向對應測試；S5 `isCancellable` 斷言；S6 把 run 的取消轉換抽成 `internal` 函式 `rethrowingAsProcessCanceled` 並測這個函式；S11 標題對應。
+  - seam（給 2b）：F3 `TraceTask.outcome`／`client` 改 `internal`。`HintManagerImpl.java:602-606` 在單元測試模式直接 return，2b 的 hint 路徑只能斷言 outcome，不能斷言實際顯示。
+  - 不修：F4 非使用者取消的 `CancellationException`（例如 server 中途關閉）也被靜默。觸發條件沒實測，而且 server 死掉時平台自己會跳「stopped unexpectedly」通知。
+  - 不修：F5 多筆 popup 定位在 `selectedTextEditor`，等待期間切分頁會出現在別的 editor；diff 視窗發起時可能不顯示。平台行為，機率低。
+  - 只記錄：F6 server `Initializing` 時顯示「not running」；`findFileByUri` 找不到檔案時無聲；連按兩次會開兩個 task；`TraceTask` 持有 editor 到任務結束。
+- 修復輪 1：閘門 EXIT 0，`RtlumeSignalTraceActionTest` 從 7 個測試變 18 個（第 2 輪後主對話補成 19 個）。另外把 `titleFor` 抽成函式，讓標題能測。
+- 第 2 輪冷讀（審修復輪 1）：每項都做到。`isDumbAware` 斷言會在拿掉 `DumbAware` 時變紅（基底覆寫了 update，`ActionClassMetaData.isDefaultUpdate` 為 false）。`update` 測試確實從可見起算、只差 EDITOR。
+  - 主對話修：補「沒有 server 時跑 `run`」測試（斷言 outcome 是 not running 的 hint、client 是 null，殺掉刪 `outcome` 賦值）；KDoc 搬回 `asProcessCanceled`；測試 import 排序。
+  - 不修：`run` 有沒有用 `rethrowingAsProcessCanceled` 包住，沒有測試殺得掉（要另開注入 tracer 的 seam）。讀碼確認包住了 `runningClient`、`trace`、`present` 和兩個賦值。
+  - 帶進 2b：`actionPerformed` 傳的方向、標題、offset 沒有測（寫死 DRIVERS 也全綠），由 2b 的假 server 流程測試看 server 收到的 command 字串來殺；`client = found` 只有假 server 能殺。
+  - 不修：沿用 `AnAction(), DumbAware` 而非 `DumbAwareAction`，兩者等價。
+- 第 3 輪冷讀（審主對話的修改）：沒有 bug。新測試穩定：`configureByText` 不 pump EDT，fileOpened 的 LSP 回呼在 `run` 前不會跑；就算跑了，剛起的 client 是 Initializing 不是 Running。在 EDT 呼叫 `run` 沒問題（`getClients` 沒有執行緒斷言，沒 server 的路徑不碰 `trace`）。
+  - 不修：測試沒斷言「沒有 running client」這個前提。只有 Linux runner 剛好有 `/src` 目錄（light 專案的 workDirectory）又有 slang-server 時才會失準，機率極低。
+  - 冷讀迴圈收斂：第 3 輪之後只改 PLAN.md 文字。主工作樹閘門 EXIT 0（含第 3 輪那批）。
+- mutation（主對話，第 3 輪之後的程式碼，拋棄式 worktree，只跑 `RtlumeSignalTraceActionTest`）：20／20 殺掉，每條都由預期的測試殺掉。涵蓋：DumbAware、BGT、update 恆真／恆假／EDITOR 傳 null、Loads 方向、不可取消、標題互換、`rethrowingAsProcessCanceled` 四種改法、`asProcessCanceled` 兩種、`isAvailable` 兩個條件、`run` 拿掉 outcome 賦值、NoServer 改 NoSignal、`plugin.xml` 拿掉 group／互換 class／改 id。
+  - 已知殺不掉（不執行）：`run` 拿掉 `rethrowingAsProcessCanceled` 包裝；`client = found`；`runningClient` 改常數 null；`actionPerformed` 寫死方向或標題；`onSuccess` 整段（dispose 守衛、`checkNotNull`、`escapeXmlEntities`、`mouseEvent` null）。
+- **M15b-2a 已 commit（見 git log）。接手點：看 push 後的 CI，綠了派 M15b-2b。**
+  - 2b 規格要點：繼承 `RtlumeFakeServerLspTestCase`，參考 `RtlumeSignalTraceFakeServerTest`。
+  - 測 `actionPerformed` 的接線：假 server 收到的 command 字串要對應 action 的方向（殺「寫死 DRIVERS」），1 筆結果直接跳（看 `FileEditorManager` 目前檔案與 caret），`client = found` 有值。
+  - `onSuccess`：`HintManagerImpl.java:602-606` 在單元測試模式直接 return，hint 路徑只能斷言 `TraceTask.outcome`（已 `internal`），不能斷言顯示。可以直接建 `TraceTask`，手動呼叫 `run`／`onSuccess`，不靠 `ProgressManager` 的同步或非同步模式。若改走 `actionPerformed`，先用探針確認測試中 `Task.Backgroundable` 是同步還是非同步跑。
+  - `trace(...)` 有 `@RequiresBackgroundThread`，在 EDT 測試裡呼叫 `run` 要放到 pooled thread 或確認斷言有沒有開。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
