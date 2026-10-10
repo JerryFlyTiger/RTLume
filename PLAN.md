@@ -4707,6 +4707,12 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - mutation 補跑（循環測試拿掉後）：`take(7)` 被 depth-7 測試殺、`take(9)` 被 depth-8 測試殺。拿掉 `take` 也會被 depth-8 殺（走到第 8 層就丟 PCE），第 4 輪冷讀指出，原本誤寫成存活。
 - 第 4 輪冷讀（審拿掉循環測試）：乾淨，`take(8)` 值得保留（沒有它，循環會讓 `any` 無限空轉）。只修 PLAN 措辭（上面三處）。冷讀迴圈收斂：第 4 輪之後只改 PLAN.md 文字。閘門 EXIT 0。
 - **M15b-1 已 commit 並 push（0511c74）。接手點：先看這次 push 的 CI（`gh run list --limit 3`；重點 Linux 上 `RtlumeSignalTraceFakeServerTest` 的 `testNonRunningClientReturnsNoServer`，它多等約 10 秒的通知），綠了再派 M15b-2（規格依上面「M15b 決定」；action 端把所有 `CancellationException` 當取消）。**
+- **M15b-1 CI 綠（2026-10-10，run 38028188859）**：gate success、`BUILD SUCCESSFUL`。這次沒有上傳 artifact（只在失敗時上傳），假 server 測試不在 `check-real-server-tests.sh` 清單裡，所以 `testNonRunningClientReturnsNoServer` 只能從建置成功推定有跑過。
+
+**M15b-2 切法（主對話，2026-10-10）**
+- 依 memory「平台任務預算約低估一倍」，M15b-2 再切兩次依序派工：
+  - **M15b-2a**：兩個 action（共用一個抽象基底）、`plugin.xml` 註冊、`Task.Backgroundable`、取消處理、註冊與可見性測試、完整閘門。
+  - **M15b-2b**：假 server 流程測試（1 筆直接跳、hint 路徑），依 2a 的 action 結構寫。
 
 ### M8 — 淺層 PSI（有證據才做）
 
