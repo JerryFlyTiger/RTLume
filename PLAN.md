@@ -4706,7 +4706,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 循環測試拿掉（實測推翻冷讀）：baseline 上 `testSendOrNullTerminatesOnCauseCycle` OOM。`sendOrNull` 自己有停（`take(8)`），但接著 `thisLogger().warn(…, e)` 在測試 logger 裡經 `DefaultLogger.attachmentsToString` → `ExceptionUtil.causeAndSuppressed` 沿循環無限展開。第 3 輪 reviewer 靜態推論 logger 會處理循環，是錯的。平台 `ExceptionUtil.java:67-69` 的內層 cause 迴圈沒有 visited 檢查（只防 suppressed 循環），所以測試 logger 和啟用 `AttachmentHandler` 的內部模式會 OOM；一般使用者的 IDE 走 JUL，自帶 CIRCULAR REFERENCE 保護。「循環上走訪會終止」無法端到端測，由 depth-8 測試間接釘住（走訪必須有深度上限才過得了）。
 - mutation 補跑（循環測試拿掉後）：`take(7)` 被 depth-7 測試殺、`take(9)` 被 depth-8 測試殺。拿掉 `take` 也會被 depth-8 殺（走到第 8 層就丟 PCE），第 4 輪冷讀指出，原本誤寫成存活。
 - 第 4 輪冷讀（審拿掉循環測試）：乾淨，`take(8)` 值得保留（沒有它，循環會讓 `any` 無限空轉）。只修 PLAN 措辭（上面三處）。冷讀迴圈收斂：第 4 輪之後只改 PLAN.md 文字。閘門 EXIT 0。
-- **M15b-1 已 commit。接手點：派 M15b-2（規格依上面「M15b 決定」；action 端把所有 `CancellationException` 當取消）。**
+- **M15b-1 已 commit 並 push（0511c74）。接手點：先看這次 push 的 CI（`gh run list --limit 3`；重點 Linux 上 `RtlumeSignalTraceFakeServerTest` 的 `testNonRunningClientReturnsNoServer`，它多等約 10 秒的通知），綠了再派 M15b-2（規格依上面「M15b 決定」；action 端把所有 `CancellationException` 當取消）。**
 
 ### M8 — 淺層 PSI（有證據才做）
 
