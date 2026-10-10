@@ -4665,6 +4665,29 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 修 PLAN 措辭：上面「存活 1」的寫法；mutation 總數原本誤寫 24／22。
   - 冷讀迴圈收斂：第 3 輪之後只改 PLAN.md 文字。
 - **M15a 已 commit（見 git log）。接手點：看 push 後的 CI（重點 Linux 上 `RtlumeRealServerSignalTraceTest` 5/5，從 run log 的 `check-real-server-tests.sh` 輸出確認），綠了就開 M15b。M15b 派工時把 F3（含非 Running client）、F4（可取消 progress、InterruptedException）帶進規格。**
+- **M15a CI 綠（2026-10-10，run 37977600917）**：Linux 上 `RtlumeRealServerSignalTraceTest` ran 5 of 5，0 failures。開 M15b，先派 surveyor 測繪 action 註冊、`navigateOrShowPopup` 簽名、progress／hint 用法、假 server 測試模板。
+
+**M15b 測繪結論（2026-10-10，surveyor）**
+- `navigateOrShowPopup(LspClient, List<lsp4j.Location>, @Nls String, MouseEvent?)`：頂層函式 `com.intellij.platform.lsp.util.LspNavigationUtilsKt`，javap 核過 2026.2.3。內部開 editor、建 popup，推斷必須在 EDT。`mouseEvent == null` 時用 `selectedTextEditor` 定位。
+- repo 沒有 message bundle（UI 字串全是寫死的英文）、沒有任何 progress API 用法、沒有 `HintManager` 用法、沒有協程。
+- 唯一的 `EditorPopupMenu` action 範本：`plugin.xml:179-185` + `RtlumeOpenWaveformAction.kt`（BGT update、判斷拆成純函式）。RTLume 檔判斷用 `FileTypes.kt:31` 的 `isRtlumeFile`。
+- 平台 `sendRequestSync` 會輪詢 `checkCanceled()`，所以跑在可取消 indicator 底下時取消會立刻中止那一次請求。`InterruptedException` 被包成 `RuntimeException(e)`（`LspRequestExecutorBase.kt:180-182`），會被 `RtlumeSignalTrace` 的 catch 吞成 null。
+- 假 server：回應以 command 為 key、不看參數；做不出 `Initializing` 和 error 回應。非 Running 的現成做法是 `fakeServer.stop()`，約 10 秒後轉 `ShutdownUnexpectedly`。「crashed client 仍留在 `getClients`」沒有測試直接證明。
+
+**M15b 決定（主對話，2026-10-10）**
+- UI 字串：寫死英文，跟全 repo 一致。上面 M15 決定裡的中文訊息只是語意，實際文字見下。
+- client 傳遞：`RtlumeSignalTrace` 拆出 `runningClient(project)`，新增 `trace(client, ...)` 多載；`trace(project, ...)` 改成薄包裝。action 用同一個 client 發請求和開 popup。不碰另外兩份重複。
+- F4：拆出可單元測試的 `sendOrNull`：`InterruptedException`（含被包成 cause 的）→ 補回 interrupt 旗標、丟 `ProcessCanceledException`；其他例外 → warn + null。錯誤／逾時和「空」仍然分不出來（平台 `sendRequestSync` 自己把它們變 null），不新增 `Failed`。
+- progress：`Task.Backgroundable`（可取消），`onSuccess` 在 EDT 上派送結果。取消是靜默的。`Task.Backgroundable` 標 `@Obsolete`，閘門的 `verifyPlugin` 若因此變紅就停下來重議。
+- 結果呈現拆成純函式 `present(result, direction)` → `Navigate(locations, title)` 或 `Hint(text)`，單元測試涵蓋全部分支；action 只做派送，不另測 HintManager。
+  - 標題：`Drivers of <第一條路徑>`；多條加 ` and N other instances`；截斷再加 ` (first 32 queried)`。
+  - 空結果：`No drivers found for <第一條路徑>.`（多條、截斷同樣附註）。NoSignal：`No signal from the design under the caret (or slang-server has not loaded a design).`。NoServer：`slang-server is not running.`。
+- `mouseEvent` 傳 null：結果回來時右鍵選單早就關了，舊的 MouseEvent 位置不可靠。
+- update 只看「有 project、有 editor、是 RTLume 檔」，不查 client 狀態。沒 server 走 hint。
+- 不擴充假 server。多路徑不同結果已有 `traceWith` 單元測試；error 回應在平台層就變 null，和 null 回應同路徑。
+- 切法：兩次依序派工。
+  - **M15b-1**：`RtlumeSignalTrace` 的 `runningClient`／`trace(client)`／`sendOrNull` + `present` 純函式 + 單元測試 + 假 server 測試（沒有 client → NoServer；`fakeServer.stop()` 後 client 仍在清單但非 Running → NoServer，殺 M15a 存活 1）。
+  - **M15b-2**：兩個 action、`plugin.xml`、`Task.Backgroundable`、註冊與可見性測試、假 server 流程測試（1 筆直接跳）、完整閘門。
 
 ### M8 — 淺層 PSI（有證據才做）
 
