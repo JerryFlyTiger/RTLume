@@ -8,6 +8,7 @@ import com.intellij.openapi.editor.Document
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspServerState
 import com.intellij.platform.lsp.util.getLsp4jPosition
@@ -19,6 +20,7 @@ import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.Range
 import org.eclipse.lsp4j.TextDocumentIdentifier
 import org.eclipse.lsp4j.TextDocumentPositionParams
+import kotlin.coroutines.cancellation.CancellationException
 
 private val GSON = GsonBuilder().create()
 
@@ -55,6 +57,12 @@ sealed interface RtlumeSignalTraceResult {
  */
 object RtlumeSignalTrace {
 
+    /** The first Running RTLume client of [project], or null. A crashed or stopped client may still be listed but is skipped. */
+    fun runningClient(project: Project): LspClient? =
+        LspClientManager.getInstance(project)
+            .getClients(RtlumeLspIntegrationProvider::class.java)
+            .firstOrNull { it.state == LspServerState.Running }
+
     @RequiresBackgroundThread
     fun trace(
         project: Project,
@@ -62,28 +70,49 @@ object RtlumeSignalTrace {
         document: Document,
         offset: Int,
         direction: RtlumeSignalTraceDirection,
-    ): RtlumeSignalTraceResult {
-        val client = LspClientManager.getInstance(project)
-            .getClients(RtlumeLspIntegrationProvider::class.java)
-            .firstOrNull { it.state == LspServerState.Running }
-            ?: return RtlumeSignalTraceResult.NoServer
+    ): RtlumeSignalTraceResult =
+        runningClient(project)?.let { trace(it, file, document, offset, direction) } ?: RtlumeSignalTraceResult.NoServer
 
+    /** Same as the [Project] overload but on a caller-chosen [client]; never returns [RtlumeSignalTraceResult.NoServer]. */
+    @RequiresBackgroundThread
+    fun trace(
+        client: LspClient,
+        file: VirtualFile,
+        document: Document,
+        offset: Int,
+        direction: RtlumeSignalTraceDirection,
+    ): RtlumeSignalTraceResult {
         val position = ReadAction.computeBlocking<Position, RuntimeException> { positionAtCaret(document, offset) }
         val params = TextDocumentPositionParams(TextDocumentIdentifier(client.descriptor.getFileUri(file)), position)
 
         return traceWith(params, direction) { command, arg ->
-            try {
+            sendOrNull(command) {
                 client.sendRequestSync(TIMEOUT_MILLIS) { languageServer ->
                     languageServer.workspaceService.executeCommand(ExecuteCommandParams(command, listOf(arg)))
                 }
-            } catch (e: ProcessCanceledException) {
-                throw e
-            } catch (e: Exception) {
-                thisLogger().warn("RtlumeSignalTrace: $command failed", e)
-                null
             }
         }
     }
+
+    /**
+     * Runs [block]; failures become null (logged) except cancellation: any [CancellationException]
+     * ([ProcessCanceledException] is a subclass) is rethrown as is, and an [InterruptedException] anywhere in the cause
+     * chain (the platform wraps it in `RuntimeException(e)`, `LspRequestExecutorBase.kt:180-182`; the thrown exception
+     * and up to 7 causes are checked) restores the interrupt flag and becomes a [ProcessCanceledException].
+     */
+    internal fun <T> sendOrNull(command: String, block: () -> T): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (generateSequence<Throwable>(e) { it.cause }.take(8).any { it is InterruptedException }) {
+                Thread.currentThread().interrupt()
+                throw ProcessCanceledException(e)
+            }
+            thisLogger().warn("RtlumeSignalTrace: $command failed", e)
+            null
+        }
 
     /** Must run under a read action. A caret just past an identifier counts as being on it. */
     private fun positionAtCaret(document: Document, offset: Int): Position =

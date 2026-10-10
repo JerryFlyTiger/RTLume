@@ -4689,6 +4689,25 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - **M15b-1**：`RtlumeSignalTrace` 的 `runningClient`／`trace(client)`／`sendOrNull` + `present` 純函式 + 單元測試 + 假 server 測試（沒有 client → NoServer；`fakeServer.stop()` 後 client 仍在清單但非 Running → NoServer，殺 M15a 存活 1）。
   - **M15b-2**：兩個 action、`plugin.xml`、`Task.Backgroundable`、註冊與可見性測試、假 server 流程測試（1 筆直接跳）、完整閘門。
 
+**M15b-1 實作與冷讀（2026-10-10）**
+- implementer：`RtlumeSignalTrace` 拆出 `runningClient`／`trace(client)`／`sendOrNull`；新增 `RtlumeSignalTracePresentation.kt`；測試 `RtlumeSignalTracePresentationTest`、`RtlumeSignalTraceFakeServerTest`，`RtlumeSignalTraceTest` 加 sendOrNull 測試。閘門 EXIT 0。
+- 實測：`fakeServer.stop()` 後 client 幾 ms 內就變 `ShutdownUnexpectedly` 並留在 `getClients`。reviewer 查平台原始碼：state 是同步設定的（`LspClientImpl.kt:281-308`），舊 KDoc 的「約 10 秒」講的是 LSP Listener thread 卡在 `shutdownExitDisconnect`，不是 state。
+- 第 1 輪冷讀：沒有現行路徑可觸發的 bug（F4／F5／F6 是潛在缺口）。全部修（修復輪 1，已派 implementer，改動不 stage）：
+  - F1 刪 debug println；F2 stop 後在測試內等「stopped unexpectedly」通知，避免 10 秒卡住丟給 tearDown 的 `ThreadLeakTracker`（Linux CI flaky 風險）；F3 刪掉分辨不了的請求計數斷言。
+  - F4 空 paths 的 `Found` 當 NoSignal；F5 cause 鏈往下找 8 層；F6 攔 `CancellationException` 原樣重丟（PCE 是子類別）；F7 斷言 PCE 的 cause；F8 測試資料加重複位置，殺 `distinct()`。
+- reviewer 判斷：M15a 存活 1（拿掉 Running 過濾）由 `testNonRunningClientReturnsNoServer` 殺；存活 2（catch 改重丟）由 `testSendOrNullSwallowsOrdinaryFailureAsNull` 殺。mutation 由主對話在修復輪 1 冷讀之後執行。
+- 修復輪 1：閘門 EXIT 0。
+- 第 2 輪冷讀（審修復輪 1）：F1–F8 都做到，沒有行為問題。
+  - 主對話修：通知清單改 `CopyOnWriteArrayList`（listener thread add、EDT 迭代）；補 cause 鏈第 7／8 層邊界與兩節點循環測試（`take(8)` 原本改成任何值都存活，拿掉還會在循環上卡死；循環測試後來拿掉，見下）；`sendOrNull` KDoc 改成「thrown exception 加最多 7 層 cause」。
+  - 帶進 M15b-2：非 PCE 的 `CancellationException` 現在會從 `trace()` 丟出來。action 端要把所有 `CancellationException` 當取消（`CoreProgressManager` 只對 PCE 靜默，其他走 `onThrowable`）。
+  - 無法用 mutation 觀測：拿掉 F2 的通知等待（tearDown 洩漏檢查壓在 10 秒邊界上，結果隨機）；訂閱挪到 stop 之後（通知天然晚 10 秒）。
+- mutation（主對話，修復輪 1 之後的程式碼，拋棄式 worktree）：22／22 殺掉，抽查 log 都是預期的測試失敗。M15a 存活 1、存活 2 都已殺掉。
+- 第 3 輪冷讀（審主對話第 2 輪修改）：程式碼與 PLAN 相符，沒有要改的。
+- 循環測試拿掉（實測推翻冷讀）：baseline 上 `testSendOrNullTerminatesOnCauseCycle` OOM。`sendOrNull` 自己有停（`take(8)`），但接著 `thisLogger().warn(…, e)` 在測試 logger 裡經 `DefaultLogger.attachmentsToString` → `ExceptionUtil.causeAndSuppressed` 沿循環無限展開。第 3 輪 reviewer 靜態推論 logger 會處理循環，是錯的。平台 `ExceptionUtil.java:67-69` 的內層 cause 迴圈沒有 visited 檢查（只防 suppressed 循環），所以測試 logger 和啟用 `AttachmentHandler` 的內部模式會 OOM；一般使用者的 IDE 走 JUL，自帶 CIRCULAR REFERENCE 保護。「循環上走訪會終止」無法端到端測，由 depth-8 測試間接釘住（走訪必須有深度上限才過得了）。
+- mutation 補跑（循環測試拿掉後）：`take(7)` 被 depth-7 測試殺、`take(9)` 被 depth-8 測試殺。拿掉 `take` 也會被 depth-8 殺（走到第 8 層就丟 PCE），第 4 輪冷讀指出，原本誤寫成存活。
+- 第 4 輪冷讀（審拿掉循環測試）：乾淨，`take(8)` 值得保留（沒有它，循環會讓 `any` 無限空轉）。只修 PLAN 措辭（上面三處）。冷讀迴圈收斂：第 4 輪之後只改 PLAN.md 文字。閘門 EXIT 0。
+- **M15b-1 已 commit。接手點：派 M15b-2（規格依上面「M15b 決定」；action 端把所有 `CancellationException` 當取消）。**
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。

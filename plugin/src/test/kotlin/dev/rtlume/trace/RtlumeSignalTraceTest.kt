@@ -1,6 +1,7 @@
 package dev.rtlume.trace
 
 import com.google.gson.JsonParser
+import com.intellij.openapi.progress.ProcessCanceledException
 import junit.framework.TestCase
 import org.eclipse.lsp4j.Location
 import org.eclipse.lsp4j.Position
@@ -160,5 +161,102 @@ class RtlumeSignalTraceTest : TestCase() {
             if (cmd == "slang.getInstances") paths else null
         } as RtlumeSignalTraceResult.Found
         assertFalse(result.truncated)
+    }
+
+    fun testSendOrNullReturnsBlockValue() {
+        assertEquals("v", RtlumeSignalTrace.sendOrNull("c") { "v" })
+    }
+
+    fun testSendOrNullSwallowsOrdinaryFailureAsNull() {
+        assertNull(RtlumeSignalTrace.sendOrNull<String>("c") { throw RuntimeException("x") })
+    }
+
+    fun testSendOrNullWrappedInterruptBecomesCancellation() {
+        val thrown = RuntimeException(InterruptedException())
+        try {
+            RtlumeSignalTrace.sendOrNull<String>("c") { throw thrown }
+            fail("expected ProcessCanceledException")
+        } catch (e: ProcessCanceledException) {
+            assertSame(thrown, e.cause)
+            assertTrue(Thread.interrupted())
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    fun testSendOrNullDoublyWrappedInterruptBecomesCancellation() {
+        val thrown = RuntimeException(RuntimeException(InterruptedException()))
+        try {
+            RtlumeSignalTrace.sendOrNull<String>("c") { throw thrown }
+            fail("expected ProcessCanceledException")
+        } catch (e: ProcessCanceledException) {
+            assertSame(thrown, e.cause)
+            assertTrue(Thread.interrupted())
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    private fun wrapped(depth: Int): Throwable =
+        (1..depth).fold<Int, Throwable>(InterruptedException()) { inner, _ -> RuntimeException(inner) }
+
+    /** The cause chain walk covers the thrown exception plus 7 causes: an interrupt at depth 7 is found, at depth 8 it is not. */
+    fun testSendOrNullFindsInterruptAtDepthSeven() {
+        val thrown = wrapped(7)
+        try {
+            RtlumeSignalTrace.sendOrNull<String>("c") { throw thrown }
+            fail("expected ProcessCanceledException")
+        } catch (e: ProcessCanceledException) {
+            assertSame(thrown, e.cause)
+            assertTrue(Thread.interrupted())
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    fun testSendOrNullIgnoresInterruptAtDepthEight() {
+        try {
+            assertNull(RtlumeSignalTrace.sendOrNull<String>("c") { throw wrapped(8) })
+            assertFalse(Thread.interrupted())
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    fun testSendOrNullBareInterruptBecomesCancellation() {
+        val thrown = InterruptedException()
+        try {
+            RtlumeSignalTrace.sendOrNull<String>("c") { throw thrown }
+            fail("expected ProcessCanceledException")
+        } catch (e: ProcessCanceledException) {
+            assertSame(thrown, e.cause)
+            assertTrue(Thread.interrupted())
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    fun testSendOrNullRethrowsPlainCancellationExceptionAsIs() {
+        val ce = java.util.concurrent.CancellationException()
+        try {
+            RtlumeSignalTrace.sendOrNull<String>("c") { throw ce }
+            fail("expected CancellationException")
+        } catch (e: java.util.concurrent.CancellationException) {
+            assertSame(ce, e)
+            assertFalse(Thread.interrupted())
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
+    fun testSendOrNullRethrowsCancellationAsIs() {
+        val pce = ProcessCanceledException()
+        try {
+            RtlumeSignalTrace.sendOrNull<String>("c") { throw pce }
+            fail("expected ProcessCanceledException")
+        } catch (e: ProcessCanceledException) {
+            assertSame(pce, e)
+            assertFalse(Thread.interrupted())
+        }
     }
 }
