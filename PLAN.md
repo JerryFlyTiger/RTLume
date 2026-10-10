@@ -4763,9 +4763,17 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - **M15b-2b 已 commit（見 git log）。接手點：看 push 後的 CI（重點 Linux 上 `RtlumeSignalTraceActionFakeServerTest` 9 個與其他 fake server 測試類別，fake 基底 tearDown 改了順序），綠了 M15b 結案，開 M15 的下一步。**
 - **M15b-2b CI 綠（2026-10-11，run 38073618978）**：gate success、`BUILD SUCCESSFUL`。
 - **M15 結案（2026-10-11）。** 偏離原規劃一項：「多筆走 popup」沒有自動化測試（`navigateOrShowPopup` 的 popup 在單元測試看不到），已列在已知殺不掉。
-- **接手點（M15 結案之後）**：
-  - 下一步建議先在真的 IDE 煙霧測試兩個 action（`runIde`，作法見 memory「IDE smoke test needs user Trust click」）：hint 文字、1 筆直接跳、多筆 popup、無 server 的 hint、取消。這幾條單元測試都看不到實際顯示。
-  - 之後從「之後的候選」挑下一個里程碑，開工前先派 surveyor。M14-B 仍是被動等待。
+- **真 IDE 煙霧測試（2026-10-11，`runIde` 沙箱，主對話用 System Events 按鍵＋CGEvent 右鍵操作，逐張截圖確認）**：
+  - 設計：`top.sv`（`assign y = a & b; assign z = a; sub u_sub(.i(z));`）＋`sub.sv`（`assign o = i;`），`.slang/server.json` 指向 `d.f`。
+  - ✅ 多筆 popup：`y` 的 Drivers → 標題「Drivers of top.y」，兩筆 `logic a; top.sv:2`、`logic b; top.sv:3`。選第二筆跳到 3:9。
+  - ✅ Loads 多筆：`a` 的 Loads → 「Loads of top.a」，`y`（:4）、`z`（:5）。
+  - ✅ 1 筆直接跳：`z` 的 Drivers → 跳到 2:9（`a`）。跨檔：`z` 的 Loads → 開 `sub.sv` 跳到 1:24（`i`）。
+  - ✅ hint：`a` 的 Drivers →「No drivers found for top.a.」；`module` 關鍵字上 →「No signal from the design under the caret (or slang-server has not loaded a design).」。
+  - ✅ 無 server：只砍沙箱 IDE 自己的 slang-server 子程序 → hint「slang-server is not running.」，平台同時跳「slang-server stopped unexpectedly」通知。
+  - ✅ 右鍵選單：`.sv` 編輯器最底下有 Show Signal Drivers／Show Signal Loads；`d.f`（非 RTLume 檔）沒有。
+  - ✅ 這次 session 的 `idea.log` 沒有 SEVERE。
+  - 沒測：取消。小設計的 trace 不到一秒就回來，按不到取消；`isCancellable` 與取消轉換已有單元測試。
+- **接手點（M15 煙霧測試之後）**：從「之後的候選」挑下一個里程碑，開工前先派 surveyor。M14-B 仍是被動等待。
 
 ### M8 — 淺層 PSI（有證據才做）
 
