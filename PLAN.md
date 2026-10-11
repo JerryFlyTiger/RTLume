@@ -4775,6 +4775,113 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 沒測：取消。小設計的 trace 不到一秒就回來，按不到取消；`isCancellable` 與取消轉換已有單元測試。
 - **接手點（M15 煙霧測試之後）**：從「之後的候選」挑下一個里程碑，開工前先派 surveyor。M14-B 仍是被動等待。
 
+### M11 — Verilator lint（2026-10-11 開工）
+
+使用者 2026-10-11 說「繼續」，M15 結案後沒有排定的下一步。主對話選這一項，理由：
+- 2026-10-01 就排定「M11 做 verilator lint」，verilator 5.052 本機已在（`/opt/homebrew/bin/verilator`）。
+- M10-1h 留了一個缺口指名給 M11：`DEFAULT_WCP_COMMAND`（`RtlumeWcpCommandResolver.kt:23`）沒有測試守。
+- 其他候選（M13-7 的 quickPick、Surfer 內嵌、schematic、FSM、cocotb）都比較大，或缺前提（內嵌 Surfer 要 JCEF runtime）。
+
+範圍（測繪後再定案）：
+- verilator `--lint-only` 的結果變成編輯器裡的警告／錯誤，不跟 slang-server 的 LSP 診斷打架。
+- 用專案既有的編譯設定（filelist／top）餵 verilator。
+- 沒裝 verilator 時安靜退場，不擋其他功能。
+- 順手補 M10-1h 的 `DEFAULT_WCP_COMMAND` 測試。
+- 不在 M11：verilator 的 run configuration（另立）。
+
+做法：
+- 先派兩個 surveyor 平行測繪：(1) verilator 5.052 lint 的行為（指令、輸出格式、filelist、多檔、include、錯誤時 exit code、速度）；(2) 外掛端既有外部工具整合（verible、iverilog 的路徑解析與設定、隨附執行檔查找、編譯設定來源、診斷顯示方式、測試基底）。
+- 依測繪結果定 UI 與切法，寫在這一節。
+
+**測繪結論（2026-10-11，兩個 surveyor；verilator 5.052）**
+- 外掛端：
+  - `RtlumeVeribleLintAnnotator`（`lint/`）是完整的 `ExternalAnnotator` 範本：3 參數 `collectInformation`、`.vh`/`.svh` 不跑、PCE 重丟、逾時回 null、預設關＋沒裝時通知一次。
+  - 外掛**不讀** `.slang/server.json` 的 `build`／`top`。編譯設定只在 `RtlumeProjectSettings`（`compilationSource` = NONE／BUILD_FILE／TOP_FILE、`buildFile`、`defines`）。
+  - filelist 現成：`FilelistParser` → `Filelist`（絕對路徑）；`parseFilelistOrNull`、`resolveBuildFilelist`（`run/iverilog/RtlumeIverilogFilelistLoader.kt`，`internal`，同模組可用）。呼叫範例在 `RtlumeIverilogRunConfigurationProducer.kt:105-125`。
+  - 路徑解析照抄 `RtlumeIverilogPathResolver`（不隨附，D10）。
+  - CI（`gate.yml`）沒裝 verilator；real 測試的規則是「找不到工具就失敗」。`dev/gate.sh` 有工具前置檢查、`dev/check-real-server-tests.sh` 有 `CLASSES` 陣列。
+- verilator：
+  - 輸出全在 stderr。主行 `%Warning-CODE: path:LINE:COL: msg`／`%Error[-CODE]: ...`，1-based。後續行以空白開頭；次要位置行（`file:l:c: ... Location of ...`）開頭沒有 `%`，不能當獨立診斷。無位置的 `%Error:`（`Exiting due to`、`Cannot continue`、找不到檔案）。
+  - 欄號是 **UTF-8 byte**；同行在 `/* */` 註解之後會偏移（預處理壓縮）。範圍長度只能從 `^~~~` 標記行推。
+  - `-Wno-fatal` 下只有警告時 exit 0；有 `%Error` 時 exit 1。
+  - SARIF 在 5.052 會產出不合法 JSON（沒有 rule 時少逗號；非 ASCII 路徑用八進位跳脫）。**不用 SARIF。**
+  - `-f` 的相對路徑基準是 cwd；slang 方言旗標（`--single-unit` 等）和 glob 會讓 verilator 整個失敗。
+  - `--top-module` 會讓其他 module 完全不 lint；不給則多一條 `MULTITOP`。`-y`／`-v` 帶進來的檔案警告被抑制。
+  - 重疊：WIDTH、UNUSED（變數層級）、UNDRIVEN、CASE、LATCH、PINCONNECTEMPTY 跟 slang 都會報。verilator 獨有：BLKSEQ、部分位元未使用。
+  - 速度：19,200 行約 0.8 秒。`--lint-only` 不寫 `obj_dir`。
+  - Ubuntu 24.04 apt 是 5.020（未查證）。5.008 之前 WIDTH 沒拆。
+
+**M11 規格（2026-10-11 主對話決定）**
+- D1 開關：專案設定 `verilatorLintEnabled`，**預設關**。app 設定 `verilatorPath`。不隨附。開了但找不到 → 通知一次（照 `notifyLintExecutableNotFound`）。
+- D2 範圍：只在 `compilationSource == BUILD_FILE` 且 filelist 解析成功時跑。其他模式開了 lint → 通知一次「Verilator lint needs a build file (.f)」，不跑。
+- D3 指令：外掛自己從 `Filelist` 組 argv，**不把 `.f` 交給 verilator**（避開 slang 方言與 cwd 基準）：
+  - `verilator --lint-only -Wall -Wno-fatal -Wno-DECLFILENAME -Wno-MULTITOP --timing`
+  - `-I<abs>`（incdirs）、`-D<NAME>[=<VALUE>]`（filelist defines，再加個人 defines，個人的在後）、`-y <abs>`、`+libext+...`、`-v <abs>`、檔案（絕對路徑，保持 filelist 順序）。
+  - `unknownArgs` 丟掉。不給 `--top-module`。cwd = 專案根。
+  - 只用 5.020 就有的選項（實作時對照 `/opt/homebrew/Cellar/verilator/5.052/Changes` 核對）。不用 `--quiet-stats`（stdout 一律忽略）。
+- D4 顯示：只顯示 `%Warning-CODE` 且路徑等於目前檔案的項目，嚴重度 WARNING，訊息前綴 `[verilator CODE]`。
+  - `%Error` 不顯示（slang 已報語法／語意錯誤）。
+  - exit ≠ 0 且沒有任何「帶位置的 `%Error`」→ 視為設定問題（無效選項、找不到檔案），通知一次，內容是第一行 `%Error`。帶位置的 `%Error` 只記 log。
+  - 跟 slang 重疊的類別照樣顯示（使用者主動開的），去重不做，有需要再說。
+- D5 位置：行號照用。欄號是 UTF-8 byte，用目前文件那一行的文字換算成 UTF-16 offset。範圍長度取標記行 `^~~~` 的長度（沒有就 1），超出行尾就截到行尾，欄號超出行尾就標整行。
+- D6 觸發與快取：專案服務 `RtlumeVerilatorLintService`。
+  - 快取鍵 = argv ＋ 一個「專案檔案變動計數」。`BulkFileListener` 收到專案內檔案內容變動、建立、刪除、搬移時加一，並 `DaemonCodeAnalyzer.restart()`。
+  - 同一時間最多一個 verilator 在跑，其他呼叫等它的結果。取消或逾時的結果不快取。逾時 20 秒。
+  - verilator 讀的是磁碟（已存檔的狀態）。文件有未存檔的修改時照樣顯示快取結果，範圍依 D5 截在目前文件內。
+- D7 執行：`RtlumeStdinProcessRunner` 加「不寫 stdin」的變體（stdin 直接關）。
+- D8 CI／閘門：`gate.yml` 在第一次 `./gradlew` 前 apt 裝 verilator 並印版本；`dev/gate.sh` 加 `command -v verilator`；real 測試類別加進 `check-real-server-tests.sh` 的 `CLASSES`。parser 單元測試用錄下來的 5.052 輸出，不依賴 CI 版本。
+
+**切法**
+- M11-A（implementer）：D1 的設定、resolver、通知（含 D2、D4 用的兩條通知函式）；D7；`DEFAULT_WCP_COMMAND` 兩個斷言；resolver opts-out 測試。
+- M11-B（implementer，與 A 平行，只新增檔案）：輸出 parser（D4 的分類、D5 的換算）＋ argv 組裝（D3），純函式＋單元測試。
+- M11-C（A、B 合併後）：D6 服務＋annotator＋`plugin.xml`＋real 測試＋D8。超過預算就在「annotator＋fake 輸出測試」與「real 測試＋閘門」之間切開。
+
+**M11-A／B 實作（2026-10-11）**
+- A（主工作樹）：設定、`RtlumeVerilatorPathResolver`、三條通知、runner `stdin: String?`、`DEFAULT_WCP_COMMAND` 測試。7 條 mutation 全紅，閘門 EXIT 0。
+- B（worktree，只新增檔案，已複製回主樹、worktree 已刪）：`RtlumeVerilatorOutputParser`（`parse`、`toLineSpan`）、`verilatorLintArgs`、7 份錄下的 5.052 輸出。8 條 mutation 全紅，主樹重跑 28 個測試綠。
+- 第 1 輪冷讀（batch1 = 合併後的 A＋B，已 stage）：沒有 🔴。
+  - 修（修復輪 1）：🟡 次要位置 regex 二次方回溯（改 possessive＋效能測試）；🟡 專案設定改編譯來源／build file／defines 時，verilator lint 開著要 restart daemon；原始碼顯示行含 `hh:mm:ss: ` 被當次要位置；中文行測試改成驗對準（verilator 在中文字串內欄號是準的，原本註解說偏是錯的；只有 `/* */` 之後與巨集展開後會偏）；fixture 拿掉 stdout 橫幅，補「未縮排行之後的標記不併入」測試；`toLineSpan` 加 charset 參數；2-byte 與邊界測試；lazy 位置 regex 測試；死碼；`notifyVerilatorLintFailed` 按鈕改開專案設定頁；KDoc 寫明傳 `text`；resolver 接線測試；`verilatorLintEnabled` 預設值測試；`RtlumeVerilatorMessage` 加 `sourceLine`（C 用來判斷欄號是否可信）。
+  - 不修：fixture 保留 verilator 原生行尾空白（`git diff --check` 報 2 處，parser 不受影響）；`verilatorPath` 與 `veribleLintPath` 同時改會 restart 兩次（無害）；`--wcp-initiate` 拼錯殺不掉（要真 surfer）。
+  - 修法細節（行號是 batch1 的）：
+    - `RtlumeVerilatorOutputParser.kt:34` `SECONDARY_LOCATION_REGEX` 改 `^\s++\S.*?:\d+:\d+: .*$`；測試：5 萬空白縮排的非診斷行要很快解析完。
+    - `:92-95` 先排除原始碼顯示行 `^\s*\d+ \|`，再判斷次要位置；測試：原始碼行含 `"at 10:30:15: x"`，markerLength 仍取到主標記。
+    - 中文行測試（最後一條）加 `assertEquals('=', line[s.start])`，改掉「verilator quirk」註解。
+    - fixture 是用 `2>&1` 錄的，拿掉 `- V e r i l a t i o n Report` 橫幅（只在 stdout）；橫幅測試改用 inline 字串；補「未縮排行之後的 `|  ^~~` 不併入前一則」（`:87-91` 的 flush 分支）。
+    - `toLineSpan` 加 `charset: Charset = UTF_8`；測試 `"aéb"`、U+007F/U+0080、U+FFFF/U+10000 邊界，再加一條 GBK。
+    - `:31` lazy 測試：標頭訊息文字含 `x.sv:9:9: ` 時取第一個位置。
+    - 死碼：`:69` `trimEnd('\r')`、`:115` `isEmpty` 守衛、`:117` `coerceAtLeast(1)`。`:116` `coerceAtLeast(0)` 保留並補「欄 ≤ 0 且標記長度 > 1」測試。
+    - `RtlumeProjectSettingsConfigurable.kt:208-216` restart 條件加 `|| (verilatorLintEnabled && (sourceChanged || definesChanged))`。
+    - `RtlumeLspNotifications.kt:225-232` `notifyVerilatorLintFailed` 按鈕改開 `RtlumeProjectSettingsConfigurable`（照 `notifyVerilatorNeedsBuildFile`）；KDoc 寫明參數是 parser 的 `text`（不含 `%Error: `）。
+    - `RtlumeVerilatorPathResolver` 接線測試：`verilatorPath` 設假可執行檔 → `Found(path)`；設不存在路徑 → `NotFound(path)`。
+    - `assertFalse(RtlumeProjectSettings.State().verilatorLintEnabled)`。
+    - `RtlumeVerilatorMessage` 加 `sourceLine: String?`（主位置底下 `N | ...` 的顯示文字，`|` 之後），補測試。
+    - `RtlumeSettingsConfigurable` 類別 KDoc 補 verilator。
+  - 第 1 輪 reviewer 的 mutation 清單（主對話在修復輪之後、冷讀收斂之後跑；「存活」＝修復輪該補上的缺口，修完應改為紅）：
+    - runner：刪 null 分支的 `processInput.close()` → `testNullStdinIsClosedSoReaderTerminates` 紅（約 10 秒）；else 分支不寫入 → `testEchoesMultilineNonAsciiStdin` 紅。
+    - resolver：加 `useBundled = true` → opts-out 測試紅（reviewer 判斷沒裝 verilator 也會紅，要確認）；改讀 `iverilogPath` 或改 `COMMAND` → 修前存活。
+    - 設定：`verilatorLintEnabled` 預設改 true → 修前存活。configurable 的 restart／寫回、NeedsBuildFile 按鈕目標、reason 字串撞名 → 無法觀測，不跑。
+    - 通知：拿掉 `isDisposed`、`shouldNotify`、escape，或 NotFound 兩分支對調 → 各自測試紅。
+    - args：刪固定旗標、個人 defines 移前、拿掉 `libexts.isNotEmpty()`、files 移到 `-v` 前、加 `unknownArgs`、`-DFOO=null`、`-y` 與路徑合成一個 token → 各自測試紅。
+    - parser：刪 flush 分支、lazy 改 greedy、刪 2-byte 分支、`0x80`→`0x7f`、`0x10000`→`0x10001`、刪 `coerceAtLeast(0)` → 修前存活；刪次要位置判斷、標記改最後一個勝出、欄號 `1 +`→`0 +`、`toIntOrNull`→`toInt`、HEAD 要求必須有 code、`isError` 反轉 → 紅。
+    - `toLineSpan`：`<`↔`<=` 兩處、逐 char 而非 codepoint、越界回 `0..0` → 紅。
+    - `DEFAULT_WCP_COMMAND`：拿掉 `{}`、`surfer` 改名 → 紅；`--wcp-initiate` 拼錯 → 存活（已知）。
+  - **接手點（2026-10-11，context 過 150K 停在這裡）**：batch1（A＋B）已 stage 並冷讀完。下一步派**修復輪 1 implementer**，照上面「修法細節」，**不准 `git add`**，讓 `git diff` 就是 batch2。完成後 batch2 交 reviewer 冷讀，收斂後主對話跑上面的 mutation 清單、跑閘門、commit，再派 M11-C。
+  - **修復輪 1 進行中（2026-10-11）**：拆兩份平行派工。
+    - parser 那份在 scratchpad worktree `wt-parser`（從 HEAD 開，套上 `batch1.diff` 並 stage）。完成後主對話把 `RtlumeVerilatorOutputParser.kt`、它的測試、`test/resources/verilator/*.txt` 複製回主樹（unstaged），再 `git worktree remove`。
+    - 設定／通知那份（restart 條件、通知按鈕、resolver 接線測試、預設值測試、KDoc）在主樹直接改，unstaged。
+    - 兩份都回來後，`git diff` 就是 batch2，交 reviewer。
+    - 兩份都已完成（13 次＋11 次工具呼叫），parser 那份已複製回主樹、worktree 已刪。batch2 = `git diff`（未冷讀），送第 2 輪 reviewer。偏離規格的兩處：`notifyVerilatorLintFailed` 改成 WARNING；預設值測試放在 `RtlumeProjectSettingsFakeServerTest`。possessive 那條 mutation（`\s++`→`\s+`）存活，因為 `\s+\S` 本來就是線性，屬於預期。
+  - 第 2 輪冷讀（batch2，已 stage）：沒有 🔴。
+    - 修（修復輪 2，batch3 = `git diff`）：🟡 第 10000 行以後的診斷，verilator 原始碼顯示行 `10000 | ...` 行首沒空白，被「未縮排行」守衛 flush 掉，markerLength 與 sourceLine 都丟失（本機 5.052 重現）→ 原始碼行判斷移到未縮排守衛之前，補 5、6 位數行號測試；🟡 `notifyVerilatorLintFailed` 的按鈕沒測試守 → 補 `actions.any { templateText == "Open project settings" }`；⚪ KDoc 懸空的 `[firstErrorLine]`、測試資料帶 `%Error: ` 前綴違反新契約；⚪ 橫幅測試對 flush 分支是空的（標記排在橫幅前）；⚪ `sourceLine` KDoc 寫明是 verilator 淨化過的文字（非 ASCII 每 byte 變空格、tab 變一個空格、註解剝掉、去掉 `|` 後一個空格）；⚪ `toLineSpan` KDoc 註明 charset 須 ASCII 相容、無狀態。
+    - 不修：GBK 測試依賴 `jdk.charsets`（CI 用完整 JDK）；`.` 不匹配 U+0085／U+2028／U+2029（極罕見）；按鈕統一開專案設定頁，無效選項其實該看 app 設定（找不到檔案較常見，先不分）；`Int.MIN_VALUE` 欄號溢位（不可達）。
+    - 等價 mutant（不跑）：`\s++`→`\s+`；重新加回三處死碼。不可觀測：按鈕目標、configurable 的 restart 條件、resolver `COMMAND` 改名（M11-C 的 real 測試守）。
+  - 第 3 輪冷讀（batch3，已 stage）：batch3 沒有要改的，冷讀收斂。reviewer 用本機 5.052 實測 3～7 位數行號（格式 `%5d | `），確認新測試縮排與實際輸出一致、提前的原始碼行判斷不會吃到橫幅或 `%Error:` 行。
+    - 不修（既有，交 M11-C）：F1 MULTIDRIVEN「written to in always_ff also written by other process」格式會在主位置的原始碼行之前印一行「重複主位置、文字為空」的位置行，被當成 secondary，主訊息的 `sourceLine`、`markerLength` 變 null（span 退化成 1 byte，不會錯）。要修就在「位置行與主位置相同且文字為空」時不設 `inSecondary`，並錄一份這種輸出當 fixture。F2 KDoc 說註解「被剝掉」，實際是換成一個空格（措辭，不改）。
+    - 這一輪只動 PLAN.md，不再送冷讀。
+  - 收尾（主對話）：12 條 mutation 全紅，每條紅的都是預期那條測試（parser 8 條、resolver、預設值、lint-failed 按鈕、null stdin close）。腳本與 log 在 scratchpad `mut/`。
+  - 閘門：第 1 次紅 1 條 `RtlumeStdioFakeServerDarkfieldTest.testKnownLimitationCompletionRequestPositionIsSentAsByteColumn`（「LSP client did not open darkfield_mix.sv within 30s」，load average 約 15）。M11 沒碰開檔路徑。單獨連跑該類別 5 次全綠，閘門重跑 EXIT 0（`BUILD SUCCESSFUL in 4m 6s`）。判定為負載下的逾時，不是 M11 造成。
+  - 交給 M11-C：`sourceLine` 不等於文件原文（見第 2 輪 ⚪），不能用「相等」判斷欄號可信；快取鍵要含解析後的執行檔路徑；行號可能越界或為 0（EOF 錯誤回報第 N+1 行），要 clamp；空行的空範圍怎麼標；`withCharset(UTF_8)`；`Filelist.files` 為空時不跑；路徑含 `$` 會被 verilator 展開成環境變數，略過或通知；`REDEFMACRO` 沒有位置會被 D4 過濾掉。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。

@@ -46,6 +46,9 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
     /** PLAN.md §4 M3c spec 1: "project 設定新增 veribleLintEnabled（預設關閉）". */
     private var veribleLintEnabled: Boolean = settings.veribleLintEnabled
 
+    /** PLAN.md §4 M11 D1: verilator lint, off by default. */
+    private var verilatorLintEnabled: Boolean = settings.verilatorLintEnabled
+
     /**
      * Set by [createPanel]; used only by [selectCompilationSourceForTest] -
      * tests can't drive the real radio-button click, so they flip the
@@ -150,6 +153,15 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
                         "<code>.vh</code>/<code>.svh</code> headers are never linted standalone.",
                 )
         }
+
+        row {
+            checkBox("Lint with verilator")
+                .bindSelected(::verilatorLintEnabled)
+                .comment(
+                    "Runs <code>verilator --lint-only</code> on the saved files. " +
+                        "Requires build file (.f) mode: set the compilation source above to a build file.",
+                )
+        }
     }
 
     override fun apply() {
@@ -184,6 +196,7 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
             }
         val definesChanged = definesLines() != settings.defines
         val lintEnabledChanged = veribleLintEnabled != settings.veribleLintEnabled
+        val verilatorLintEnabledChanged = verilatorLintEnabled != settings.verilatorLintEnabled
 
         settings.compilationSource = compilationSource
         settings.buildFile = newBuildFile
@@ -191,15 +204,20 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
         settings.defines = definesLines()
         settings.formatFlagfile = RtlumeProjectPaths.toStoredPath(project, formatFlagfilePath)
         settings.veribleLintEnabled = veribleLintEnabled
+        settings.verilatorLintEnabled = verilatorLintEnabled
 
         if (definesChanged) {
             RtlumePersonalDefinesWriter.write(project)
         }
-        if (lintEnabledChanged) {
+        // Verilator lint runs against the compilation source (build file) and
+        // defines, so with it enabled those changes alter its output too.
+        if (lintEnabledChanged || verilatorLintEnabledChanged ||
+            (verilatorLintEnabled && (sourceChanged || definesChanged))
+        ) {
             // Toggling the setting alone doesn't touch any document, so the
             // daemon wouldn't otherwise re-run collectInformation() on
             // already-open files until the next unrelated edit.
-            DaemonCodeAnalyzer.getInstance(project).restart("RtlumeProjectSettingsConfigurable.apply: veribleLintEnabled changed")
+            DaemonCodeAnalyzer.getInstance(project).restart("RtlumeProjectSettingsConfigurable.apply: veribleLintEnabled/verilatorLintEnabled changed")
         }
         if (sourceChanged) {
             val clients = LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java)

@@ -1,0 +1,19 @@
+%Warning-WIDTHTRUNC: /proj/設計 空白/d.sv:11:78: Operator ASSIGNW expects 4 bits on the Assign RHS, but Assign RHS's VARREF 'x' generates 8 bits.
+                                                                                                                                                              : ... note: In instance 'd'
+   11 |   assign z = ("            " == "ab") ? x[0] : 1'b0; logic [3:0] w; assign w = x;
+      |                                                                              ^
+                     ... For warning description see https://verilator.org/warn/WIDTHTRUNC?v=5.052
+                     ... Use "/* verilator lint_off WIDTHTRUNC */" and lint_on around source to disable this message.
+%Warning-BLKSEQ: /proj/設計 空白/d.sv:8:7: Blocking assignment '=' in sequential logic process
+                                                                                                                                                        : ... note: In instance 'd'
+                                                                                                                                                        : ... Suggest using delayed assignment '<='
+    8 |     t = x[3:0];
+      |       ^
+                 ... For warning description see https://verilator.org/warn/BLKSEQ?v=5.052
+                 ... Use "/* verilator lint_off BLKSEQ */" and lint_on around source to disable this message.
+%Warning-UNUSEDSIGNAL: /proj/設計 空白/d.sv:1:45: Bits of signal are not used: 'x'[7:4]
+                                                                                                                                                               : ... note: In instance 'd'
+    1 | module d(input logic clk, input logic [7:0] x, output logic [3:0] y, output logic z);
+      |                                             ^
+                       ... For warning description see https://verilator.org/warn/UNUSEDSIGNAL?v=5.052
+                       ... Use "/* verilator lint_off UNUSEDSIGNAL */" and lint_on around source to disable this message.

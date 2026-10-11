@@ -1,0 +1,9 @@
+%Warning-MULTIDRIVEN: /proj/設計 空白/m.sv:1:55: Signal has multiple driving blocks with different clocking: 'y'
+                      /proj/設計 空白/m.sv:2:25: ... Location of first driving block
+    2 |   always @(posedge clk) y <= a;
+      |                         ^
+                      /proj/設計 空白/m.sv:3:25: ... Location of other driving block
+    3 |   always @(negedge clk) y <= ~a;
+      |                         ^
+                      ... For warning description see https://verilator.org/warn/MULTIDRIVEN?v=5.052
+                      ... Use "/* verilator lint_off MULTIDRIVEN */" and lint_on around source to disable this message.

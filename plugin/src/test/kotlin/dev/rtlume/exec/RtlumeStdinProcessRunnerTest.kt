@@ -34,6 +34,16 @@ class RtlumeStdinProcessRunnerTest : RtlumePlatformTestCase() {
         assertEquals(input, out.stdout)
     }
 
+    /** PLAN.md §4 M11 D7: `null` stdin is closed, so a process that reads to EOF still ends. */
+    fun testNullStdinIsClosedSoReaderTerminates() {
+        val out = RtlumeStdinProcessRunner.run(
+            GeneralCommandLine("/bin/sh", "-c", "cat >/dev/null; echo ok").withCharset(StandardCharsets.UTF_8), null, 10_000)
+        assertFalse(out.isTimeout)
+        assertFalse(out.isCancelled)
+        assertEquals(0, out.exitCode)
+        assertEquals("ok", out.stdout.trim())
+    }
+
     fun testTimeoutWithoutIndicatorIsWallClock() {
         val (out, ms) = timed { RtlumeStdinProcessRunner.run(sleepCommand(), "", 500) }
         assertTrue(out.isTimeout)

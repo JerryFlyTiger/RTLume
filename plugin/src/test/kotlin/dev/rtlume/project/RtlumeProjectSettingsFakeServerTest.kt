@@ -28,6 +28,10 @@ class RtlumeProjectSettingsFakeServerTest : RtlumeFakeServerLspTestCase() {
         }
     }
 
+    fun testVerilatorLintIsDisabledByDefault() {
+        assertFalse(RtlumeProjectSettings.State().verilatorLintEnabled)
+    }
+
     fun testServerInitializedSendsBuildFileCommandWithAbsolutePath() {
         val psiFile = myFixture.addFileToProject("top.sv", "module top; endmodule\n")
         val buildFile = File(psiFile.virtualFile.parent.path, "design.f").apply { writeText("top.sv\n") }

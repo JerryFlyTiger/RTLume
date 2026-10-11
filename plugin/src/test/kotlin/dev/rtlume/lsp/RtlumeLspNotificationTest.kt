@@ -137,6 +137,9 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         RtlumeLspNotifications.notifyServerShutdownUnexpectedly(disposedProject, "slang-server")
         RtlumeLspNotifications.notifyDarkfieldNotFound(disposedProject, RtlumeDarkfieldPathResolver.Field.DARKFIELD_LSP, "/does/not/exist")
         RtlumeLspNotifications.notifyServerNotFound(disposedProject, "/does/not/exist")
+        RtlumeLspNotifications.notifyVerilatorNotFound(disposedProject, "/does/not/exist")
+        RtlumeLspNotifications.notifyVerilatorNeedsBuildFile(disposedProject)
+        RtlumeLspNotifications.notifyVerilatorLintFailed(disposedProject, "x")
     }
 
     /** PLAN.md §4 M3b spec 3: dedup mirrors [RtlumeLspNotifications.notifyServerNotFound]. */
@@ -151,6 +154,44 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
             "expected a 'Configure…' action to open RTLume settings",
             notifications.single().actions.any { it.templateText == "Configure…" },
         )
+    }
+
+    fun testVerilatorNotFoundNotifiesOnceAndDistinguishesConfiguredPathFromPath() {
+        val configured = collectNotifications {
+            RtlumeLspNotifications.notifyVerilatorNotFound(project, "/does/not/exist")
+            RtlumeLspNotifications.notifyVerilatorNotFound(project, "/does/not/exist")
+        }
+        assertEquals("expected exactly one notification despite two calls (dedup)", 1, configured.size)
+        assertTrue(configured.single().content.contains("/does/not/exist"))
+        assertTrue(configured.single().actions.any { it.templateText == "Configure…" })
+
+        RtlumeLspNotificationState.getInstance(project).reset()
+        val onPath = collectNotifications { RtlumeLspNotifications.notifyVerilatorNotFound(project, "") }
+        assertEquals(1, onPath.size)
+        assertTrue(onPath.single().content.contains("on PATH"))
+        assertFalse(onPath.single().content.contains("configured verilator path"))
+    }
+
+    fun testVerilatorNeedsBuildFileNotifiesOnceWithProjectSettingsAction() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyVerilatorNeedsBuildFile(project)
+            RtlumeLspNotifications.notifyVerilatorNeedsBuildFile(project)
+        }
+        assertEquals(1, notifications.size)
+        assertTrue(notifications.single().content.contains("Verilator lint needs a build file (.f)"))
+        assertTrue(notifications.single().actions.any { it.templateText == "Open project settings" })
+    }
+
+    fun testVerilatorLintFailedNotifiesOnceAndEscapesHtml() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyVerilatorLintFailed(project, "Cannot find <file> & more")
+            RtlumeLspNotifications.notifyVerilatorLintFailed(project, "Cannot find <file> & more")
+        }
+        assertEquals(1, notifications.size)
+        val content = notifications.single().content
+        assertTrue(content, content.contains("Cannot find &lt;file&gt; &amp; more"))
+        assertFalse(content, content.contains("<file>"))
+        assertTrue(notifications.single().actions.any { it.templateText == "Open project settings" })
     }
 
     fun testFileOpenedDoesNotStartClientWhenConfiguredServerPathIsInvalid() {

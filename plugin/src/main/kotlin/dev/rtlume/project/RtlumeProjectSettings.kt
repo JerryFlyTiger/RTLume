@@ -60,6 +60,9 @@ class RtlumeProjectSettings : PersistentStateComponent<RtlumeProjectSettings.Sta
 
         /** Optional verible lint (PLAN.md §4 M3c spec 1), off by default: "project 設定新增 veribleLintEnabled（預設關閉）". */
         var veribleLintEnabled: Boolean = false
+
+        /** Optional verilator lint (PLAN.md §4 M11 D1), off by default; only runs in build-file (.f) mode (D2). */
+        var verilatorLintEnabled: Boolean = false
     }
 
     private var state = State()
@@ -110,6 +113,12 @@ class RtlumeProjectSettings : PersistentStateComponent<RtlumeProjectSettings.Sta
         get() = state.veribleLintEnabled
         set(value) {
             state.veribleLintEnabled = value
+        }
+
+    var verilatorLintEnabled: Boolean
+        get() = state.verilatorLintEnabled
+        set(value) {
+            state.verilatorLintEnabled = value
         }
 
     companion object {

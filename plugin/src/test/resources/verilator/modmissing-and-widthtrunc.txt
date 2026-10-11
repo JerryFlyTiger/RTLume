@@ -1,0 +1,32 @@
+%Warning-WIDTHTRUNC: /proj/設計 空白/b.sv:3:12: Operator ASSIGNW expects 4 bits on the Assign RHS, but Assign RHS's VARREF 'x' generates 8 bits.
+                                                                                                                                                             : ... note: In instance 'b'
+    3 |   assign m = x;
+      |            ^
+                     ... For warning description see https://verilator.org/warn/WIDTHTRUNC?v=5.052
+                     ... Use "/* verilator lint_off WIDTHTRUNC */" and lint_on around source to disable this message.
+%Error-MODMISSING: /proj/設計 空白/b.sv:6:3: Cannot find file containing module: 'nomod'
+    6 |   nomod u(.a(clk));
+      |   ^~~~~
+                   ... For error description see https://verilator.org/warn/MODMISSING?v=5.052
+                   ... This may be because there's no search path specified with -I<dir>.
+                   ... Looked in:
+                        nomod
+                        nomod.v
+                        nomod.sv
+                        obj_dir/nomod
+                        obj_dir/nomod.v
+                        obj_dir/nomod.sv
+                   ... With current working directory '/proj'
+%Warning-WIDTHTRUNC: /proj/設計 空白/b.sv:8:12: Operator ASSIGNW expects 4 bits on the Assign RHS, but Assign RHS's VARREF 'x' generates 8 bits.
+                                                                                                                                                             : ... note: In instance 'b'
+    8 |   assign k = x;
+      |            ^
+%Warning-WIDTHTRUNC: /proj/設計 空白/a.sv:4:14: Operator ASSIGNW expects 4 bits on the Assign RHS, but Assign RHS's VARREF 'x' generates 8 bits.
+                                                                                                                                                             : ... note: In instance 'a'
+    4 |     assign y = x;  
+      |              ^
+%Warning-WIDTHTRUNC: /proj/設計 空白/a.sv:10:27: Operator ASSIGNW expects 4 bits on the Assign RHS, but Assign RHS's CONST '8'hff' generates 8 bits.
+                                                                                                                                                              : ... note: In instance 'a'
+   10 |   logic [3:0] w; assign w = 8'hff; logic q;
+      |                           ^
+%Error: Exiting due to 1 error(s)

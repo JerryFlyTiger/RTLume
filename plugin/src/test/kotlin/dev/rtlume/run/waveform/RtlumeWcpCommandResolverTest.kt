@@ -9,6 +9,12 @@ import junit.framework.TestCase
  */
 class RtlumeWcpCommandResolverTest : TestCase() {
 
+    /** PLAN.md §4 M10-1h gap: the default command must pass the waveform viewer's own sanity checks. */
+    fun testDefaultWcpCommandIsValidForWaveformViewer() {
+        assertTrue(RtlumeWaveformViewer.bracesAreConservativelyValid(RtlumeWcpCommandResolver.DEFAULT_WCP_COMMAND))
+        assertEquals("surfer", RtlumeWaveformViewer.firstToken(RtlumeWcpCommandResolver.DEFAULT_WCP_COMMAND))
+    }
+
     fun testDefaultsWhenNoLayerSetsIt() {
         val resolution = RtlumeWcpCommandResolver.resolve(null, null, null)
         assertEquals(RtlumeWcpCommandResolver.DEFAULT_WCP_COMMAND, resolution.wcpCommand)

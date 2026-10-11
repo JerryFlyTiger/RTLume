@@ -4,6 +4,7 @@ import dev.rtlume.RtlumePlatformTestCase
 import dev.rtlume.lsp.RtlumeServerPathResolver
 import dev.rtlume.format.RtlumeVeribleFormatPathResolver
 import dev.rtlume.lint.RtlumeVeribleLintPathResolver
+import dev.rtlume.lint.RtlumeVerilatorPathResolver
 import dev.rtlume.run.iverilog.RtlumeIverilogPathResolver
 import dev.rtlume.run.iverilog.RtlumeVvpPathResolver
 import dev.rtlume.run.waveform.RtlumeWaveformViewer
@@ -40,6 +41,7 @@ class RtlumeExecutablePathResolverTest : RtlumePlatformTestCase() {
             RtlumeSettings.getInstance().slangServerPath = ""
             RtlumeSettings.getInstance().veribleFormatPath = ""
             RtlumeSettings.getInstance().veribleLintPath = ""
+            RtlumeSettings.getInstance().verilatorPath = ""
             realTempDir.deleteRecursively()
         } finally {
             super.tearDown()
@@ -157,6 +159,33 @@ class RtlumeExecutablePathResolverTest : RtlumePlatformTestCase() {
         assertTrue(resolution is RtlumeExecutablePathResolver.Resolution.Found)
         val foundPath = (resolution as RtlumeExecutablePathResolver.Resolution.Found).path
         assertTrue(File(foundPath).parentFile.canonicalFile != bundledDir.canonicalFile)
+    }
+
+    fun testVerilatorResolverOptsOutOfBundled() {
+        // A fake "verilator" in the bundled dir must never be picked up, even
+        // when verilator is not installed (then NotFound is the right answer).
+        val bundledFake = writeExecutable(bundledDir, RtlumeVerilatorPathResolver.COMMAND)
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+        RtlumeSettings.getInstance().verilatorPath = ""
+
+        val resolution = RtlumeVerilatorPathResolver.resolve()
+        if (resolution is RtlumeExecutablePathResolver.Resolution.Found) {
+            assertTrue(File(resolution.path).canonicalFile != bundledFake.canonicalFile)
+        }
+    }
+
+    fun testVerilatorResolverUsesConfiguredVerilatorPath() {
+        val fake = writeExecutable(realTempDir, "fake-verilator")
+        RtlumeSettings.getInstance().verilatorPath = fake.absolutePath
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.Found(fake.absolutePath), RtlumeVerilatorPathResolver.resolve())
+    }
+
+    fun testVerilatorResolverMissingConfiguredPathIsNotFound() {
+        val missing = File(realTempDir, "no-such-verilator").absolutePath
+        RtlumeSettings.getInstance().verilatorPath = missing
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.NotFound(missing), RtlumeVerilatorPathResolver.resolve())
     }
 
     fun testWaveformViewerOptsOutOfBundled() {

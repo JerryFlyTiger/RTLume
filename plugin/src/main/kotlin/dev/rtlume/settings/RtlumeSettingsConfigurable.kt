@@ -17,7 +17,7 @@ import dev.rtlume.lsp.RtlumeLspNotificationState
  * Settings -> Languages & Frameworks -> RTLume (PLAN.md §4 M2 spec 1). For
  * slang-server, verible-verilog-format, and verible-verilog-lint, empty
  * means "use the copy bundled with this plugin, otherwise PATH" (PLAN.md §4
- * D10; see [dev.rtlume.lsp.RtlumeServerPathResolver]). iverilog/vvp are
+ * D10; see [dev.rtlume.lsp.RtlumeServerPathResolver]). iverilog/vvp/verilator are
  * never bundled, so empty means "resolve from PATH" for those. The external
  * waveform viewer field is different again: empty means "open with the
  * system's default program" (see its own comment below). The two Darkfield
@@ -55,6 +55,13 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoS
             textFieldWithBrowseButton("Select iverilog Executable")
                 .bindText(settings::iverilogPath)
                 .comment("Leave empty to resolve <code>iverilog</code> from PATH.")
+                .align(AlignX.FILL)
+                .resizableColumn()
+        }
+        row("verilator path:") {
+            textFieldWithBrowseButton("Select verilator Executable")
+                .bindText(settings::verilatorPath)
+                .comment("Leave empty to resolve <code>verilator</code> from PATH.")
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
@@ -110,8 +117,10 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoS
      */
     override fun apply() {
         val oldVeribleLintPath = settings.veribleLintPath
+        val oldVerilatorPath = settings.verilatorPath
         super.apply()
         val veribleLintPathChanged = settings.veribleLintPath != oldVeribleLintPath
+        val verilatorPathChanged = settings.verilatorPath != oldVerilatorPath
         for (project in ProjectManager.getInstance().openProjects) {
             RtlumeLspNotificationState.getInstance(project).reset()
             LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(RtlumeLspIntegrationProvider::class.java)
@@ -123,6 +132,10 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoS
                 // project settings page - RtlumeProjectSettingsConfigurable.kt's
                 // veribleLintEnabled handling).
                 DaemonCodeAnalyzer.getInstance(project).restart("RtlumeSettingsConfigurable.apply: veribleLintPath changed")
+            }
+            if (verilatorPathChanged) {
+                // Same reason as veribleLintPath above (PLAN.md §4 M11 D1).
+                DaemonCodeAnalyzer.getInstance(project).restart("RtlumeSettingsConfigurable.apply: verilatorPath changed")
             }
         }
     }

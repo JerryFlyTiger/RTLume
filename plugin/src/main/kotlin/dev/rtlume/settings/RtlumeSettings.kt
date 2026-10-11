@@ -28,6 +28,9 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         /** Empty means "resolve from PATH" (PLAN.md §4 M5b spec 1; see [dev.rtlume.run.iverilog.RtlumeIverilogPathResolver]). */
         var iverilogPath: String = ""
 
+        /** Empty means "resolve from PATH" (PLAN.md §4 M11 D1; see [dev.rtlume.lint.RtlumeVerilatorPathResolver]). */
+        var verilatorPath: String = ""
+
         /** Empty means "resolve from PATH" (PLAN.md §4 M5b spec 1; see [dev.rtlume.run.iverilog.RtlumeVvpPathResolver]). */
         var vvpPath: String = ""
 
@@ -88,6 +91,12 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         get() = state.iverilogPath
         set(value) {
             state.iverilogPath = value
+        }
+
+    var verilatorPath: String
+        get() = state.verilatorPath
+        set(value) {
+            state.verilatorPath = value
         }
 
     var vvpPath: String

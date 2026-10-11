@@ -7,7 +7,9 @@ import com.intellij.notification.NotificationType
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.platform.lsp.api.LspClientManager
+import dev.rtlume.project.RtlumeProjectSettingsConfigurable
 import dev.rtlume.settings.RtlumeSettingsConfigurable
 
 /**
@@ -45,6 +47,9 @@ object RtlumeLspNotifications {
     private const val REASON_PERSONAL_DEFINES_WRITE_FAILED = "personal-defines-write-failed"
     private const val REASON_FORMAT_EXECUTABLE_NOT_FOUND = "format-executable-not-found"
     private const val REASON_LINT_EXECUTABLE_NOT_FOUND = "lint-executable-not-found"
+    private const val REASON_VERILATOR_NOT_FOUND = "verilator-not-found"
+    private const val REASON_VERILATOR_NEEDS_BUILD_FILE = "verilator-needs-build-file"
+    private const val REASON_VERILATOR_LINT_FAILED = "verilator-lint-failed"
     private const val REASON_WAVEFORM_VIEWER_UNAVAILABLE = "waveform-viewer-unavailable"
     private const val REASON_NO_RUNNING_CLIENT_FOR_WAVEFORM = "no-running-client-for-waveform"
 
@@ -171,6 +176,75 @@ object RtlumeLspNotifications {
                 "Lint warnings won't be available until it's fixed."
         }
         notify(project, content)
+    }
+
+    /**
+     * PLAN.md §4 M11 D1: verilator lint is enabled but the executable can't be
+     * run. Dedup mirrors [notifyLintExecutableNotFound] (reset on Apply).
+     */
+    fun notifyVerilatorNotFound(project: Project, configuredPath: String) {
+        if (project.isDisposed) return
+        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_VERILATOR_NOT_FOUND)) return
+
+        val content = if (configuredPath.isBlank()) {
+            "RTLume couldn't find verilator on PATH. Verilator lint warnings won't be available until it's configured."
+        } else {
+            "RTLume's configured verilator path (\"$configuredPath\") doesn't exist or isn't executable. " +
+                "Verilator lint warnings won't be available until it's fixed."
+        }
+        notify(project, content)
+    }
+
+    /** PLAN.md §4 M11 D2: lint enabled outside build-file mode; offers the project settings page. */
+    fun notifyVerilatorNeedsBuildFile(project: Project) {
+        if (project.isDisposed) return
+        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_VERILATOR_NEEDS_BUILD_FILE)) return
+
+        NotificationGroupManager.getInstance()
+            .getNotificationGroup(GROUP_ID)
+            .createNotification(
+                "Verilator lint needs a build file (.f). Set the compilation source to a build file in RTLume project settings.",
+                NotificationType.WARNING,
+            )
+            .addAction(
+                object : NotificationAction("Open project settings") {
+                    override fun actionPerformed(e: AnActionEvent, notification: Notification) {
+                        if (project.isDisposed) return
+                        ShowSettingsUtil.getInstance().showSettingsDialog(project, RtlumeProjectSettingsConfigurable::class.java)
+                    }
+                },
+            )
+            .notify(project)
+    }
+
+    /**
+     * PLAN.md §4 M11 D4: verilator exited non-zero without any located
+     * `%Error`, i.e. a configuration problem. [text] is verilator's
+     * own output, so it is HTML-escaped (notification content is HTML).
+     * Offers the project settings page, like [notifyVerilatorNeedsBuildFile].
+     *
+     * @param text the `text` returned by the verilator output parser, i.e.
+     *   the first error line *without* the `%Error: ` prefix.
+     */
+    fun notifyVerilatorLintFailed(project: Project, text: String) {
+        if (project.isDisposed) return
+        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_VERILATOR_LINT_FAILED)) return
+
+        NotificationGroupManager.getInstance()
+            .getNotificationGroup(GROUP_ID)
+            .createNotification(
+                "Verilator lint failed: ${StringUtil.escapeXmlEntities(text)}",
+                NotificationType.WARNING,
+            )
+            .addAction(
+                object : NotificationAction("Open project settings") {
+                    override fun actionPerformed(e: AnActionEvent, notification: Notification) {
+                        if (project.isDisposed) return
+                        ShowSettingsUtil.getInstance().showSettingsDialog(project, RtlumeProjectSettingsConfigurable::class.java)
+                    }
+                },
+            )
+            .notify(project)
     }
 
     /**

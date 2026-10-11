@@ -1,0 +1,12 @@
+%Error: Cannot find file containing module: '/proj/nonexist.sv'
+        ... See the manual at https://verilator.org/verilator_doc.html?v=5.052 for more assistance.
+        ... This may be because there's no search path specified with -I<dir>.
+        ... Looked in:
+             /proj/nonexist.sv
+             /proj/nonexist.sv.v
+             /proj/nonexist.sv.sv
+             obj_dir//proj/nonexist.sv
+             obj_dir//proj/nonexist.sv.v
+             obj_dir//proj/nonexist.sv.sv
+        ... With current working directory '/proj'
+%Error: Exiting due to 1 error(s)

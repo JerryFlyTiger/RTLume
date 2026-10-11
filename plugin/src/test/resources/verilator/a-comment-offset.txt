@@ -1,0 +1,35 @@
+%Warning-WIDTHTRUNC: /proj/設計 空白/a.sv:4:14: Operator ASSIGNW expects 4 bits on the Assign RHS, but Assign RHS's VARREF 'x' generates 8 bits.
+                                                                                                                                                             : ... note: In instance 'a'
+    4 |     assign y = x;  
+      |              ^
+                     ... For warning description see https://verilator.org/warn/WIDTHTRUNC?v=5.052
+                     ... Use "/* verilator lint_off WIDTHTRUNC */" and lint_on around source to disable this message.
+%Warning-WIDTHTRUNC: /proj/設計 空白/a.sv:10:27: Operator ASSIGNW expects 4 bits on the Assign RHS, but Assign RHS's CONST '8'hff' generates 8 bits.
+                                                                                                                                                              : ... note: In instance 'a'
+   10 |   logic [3:0] w; assign w = 8'hff; logic q;
+      |                           ^
+%Warning-BLKSEQ: /proj/設計 空白/a.sv:6:7: Blocking assignment '=' in sequential logic process
+                                                                                                                                                        : ... note: In instance 'a'
+                                                                                                                                                        : ... Suggest using delayed assignment '<='
+    6 |     t = x[3:0];
+      |       ^
+                 ... For warning description see https://verilator.org/warn/BLKSEQ?v=5.052
+                 ... Use "/* verilator lint_off BLKSEQ */" and lint_on around source to disable this message.
+%Warning-UNUSEDSIGNAL: /proj/設計 空白/a.sv:1:45: Bits of signal are not used: 'x'[7:4]
+                                                                                                                                                               : ... note: In instance 'a'
+    1 | module a(input logic clk, input logic [7:0] x, output logic [3:0] y, output logic z);
+      |                                             ^
+                       ... For warning description see https://verilator.org/warn/UNUSEDSIGNAL?v=5.052
+                       ... Use "/* verilator lint_off UNUSEDSIGNAL */" and lint_on around source to disable this message.
+%Warning-UNUSEDSIGNAL: /proj/設計 空白/a.sv:3:15: Bits of signal are not used: 't'[3:1]
+                                                                                                                                                               : ... note: In instance 'a'
+    3 |   logic [3:0] t;
+      |               ^
+%Warning-UNUSEDSIGNAL: /proj/設計 空白/a.sv:10:15: Signal is not used: 'w'
+                                                                                                                                                                : ... note: In instance 'a'
+   10 |   logic [3:0] w; assign w = 8'hff; logic q;
+      |               ^
+%Warning-UNUSEDSIGNAL: /proj/設計 空白/a.sv:10:42: Signal is not used: 'q'
+                                                                                                                                                                : ... note: In instance 'a'
+   10 |   logic [3:0] w; assign w = 8'hff; logic q;
+      |                                          ^

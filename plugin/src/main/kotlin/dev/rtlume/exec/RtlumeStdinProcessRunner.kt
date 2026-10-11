@@ -41,10 +41,15 @@ object RtlumeStdinProcessRunner {
 
     private const val WAIT_INTERVAL_MS = 50L
 
-    /** [nanoTime] is a test seam for the deadline clock; production uses [System.nanoTime]. */
+    /**
+     * [stdin] `null` means "write nothing": the process's stdin is closed right
+     * away and no writer thread is started (PLAN.md §4 M11 D7, for tools such
+     * as verilator that read files, not stdin). A non-null [stdin] behaves as before.
+     *
+     * [nanoTime] is a test seam for the deadline clock; production uses [System.nanoTime]. */
     fun run(
         commandLine: GeneralCommandLine,
-        stdin: String,
+        stdin: String?,
         timeoutMs: Int,
         nanoTime: () -> Long = System::nanoTime,
     ): ProcessOutput {
@@ -56,12 +61,20 @@ object RtlumeStdinProcessRunner {
 
         try {
             handler.startNotify()
-            ApplicationManager.getApplication().executeOnPooledThread {
+            if (stdin == null) {
                 try {
-                    handler.processInput.writer(commandLine.charset).use { it.write(stdin) }
+                    handler.processInput.close()
                 } catch (e: IOException) {
-                    // Process exited early or was destroyed (EPIPE / closed pipe).
-                    LOG.debug("stdin write ended: ${e.message}")
+                    LOG.debug("stdin close failed: ${e.message}")
+                }
+            } else {
+                ApplicationManager.getApplication().executeOnPooledThread {
+                    try {
+                        handler.processInput.writer(commandLine.charset).use { it.write(stdin) }
+                    } catch (e: IOException) {
+                        // Process exited early or was destroyed (EPIPE / closed pipe).
+                        LOG.debug("stdin write ended: ${e.message}")
+                    }
                 }
             }
             while (!handler.waitFor(WAIT_INTERVAL_MS)) {
