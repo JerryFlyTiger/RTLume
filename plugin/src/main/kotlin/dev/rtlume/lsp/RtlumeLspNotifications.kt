@@ -203,7 +203,7 @@ object RtlumeLspNotifications {
         NotificationGroupManager.getInstance()
             .getNotificationGroup(GROUP_ID)
             .createNotification(
-                "Verilator lint needs a build file (.f). Set the compilation source to a build file in RTLume project settings.",
+                "Verilator lint needs a build file (.f). In RTLume project settings, set the compilation source to a build file and choose the .f file.",
                 NotificationType.WARNING,
             )
             .addAction(
@@ -223,8 +223,9 @@ object RtlumeLspNotifications {
      * own output, so it is HTML-escaped (notification content is HTML).
      * Offers the project settings page, like [notifyVerilatorNeedsBuildFile].
      *
-     * @param text the `text` returned by the verilator output parser, i.e.
-     *   the first error line *without* the `%Error: ` prefix.
+     * @param text the parser's first `%Error` text (without the `%Error: `
+     *   prefix), or `failed to start verilator: …`, or
+     *   `verilator exited with code N`.
      */
     fun notifyVerilatorLintFailed(project: Project, text: String) {
         if (project.isDisposed) return

@@ -4880,7 +4880,118 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - 這一輪只動 PLAN.md，不再送冷讀。
   - 收尾（主對話）：12 條 mutation 全紅，每條紅的都是預期那條測試（parser 8 條、resolver、預設值、lint-failed 按鈕、null stdin close）。腳本與 log 在 scratchpad `mut/`。
   - 閘門：第 1 次紅 1 條 `RtlumeStdioFakeServerDarkfieldTest.testKnownLimitationCompletionRequestPositionIsSentAsByteColumn`（「LSP client did not open darkfield_mix.sv within 30s」，load average 約 15）。M11 沒碰開檔路徑。單獨連跑該類別 5 次全綠，閘門重跑 EXIT 0（`BUILD SUCCESSFUL in 4m 6s`）。判定為負載下的逾時，不是 M11 造成。
-  - 交給 M11-C：`sourceLine` 不等於文件原文（見第 2 輪 ⚪），不能用「相等」判斷欄號可信；快取鍵要含解析後的執行檔路徑；行號可能越界或為 0（EOF 錯誤回報第 N+1 行），要 clamp；空行的空範圍怎麼標；`withCharset(UTF_8)`；`Filelist.files` 為空時不跑；路徑含 `$` 會被 verilator 展開成環境變數，略過或通知；`REDEFMACRO` 沒有位置會被 D4 過濾掉。
+  - 交給 M11-C：`sourceLine` 不等於文件原文（見第 2 輪 ⚪），不能用「相等」判斷欄號可信；快取鍵要含解析後的執行檔路徑；行號可能越界或為 0（EOF 錯誤回報第 N+1 行），要 clamp；空行的空範圍怎麼標；`withCharset(UTF_8)`；`Filelist.files` 為空時不跑；路徑含 `$` 會被 verilator 展開成環境變數，略過或通知（C1a 第 1 輪 F1 已推翻：不做守衛）；`REDEFMACRO` 沒有位置會被 D4 過濾掉。
+
+**M11-C 切法（2026-10-11 主對話決定，A／B 已 commit `35db674`）**
+- 依預算經驗一開始就切成四份，依序派（後一份依賴前一份的 API）：
+  - C1a：`RtlumeVerilatorLintService`（專案服務）不含快取。`lint(): Outcome?` 阻塞呼叫，不得在 EDT。
+  - C1b：同一服務加 D6 的快取、變動計數（`BulkFileListener`）、同時只跑一個、逾時不快取。
+  - C2：`RtlumeVerilatorLintAnnotator`＋`plugin.xml`＋通知接線＋D5 位置換算。
+  - C3：real 測試＋D8（CI 裝 verilator、`gate.sh`、`check-real-server-tests.sh`）。
+- `Outcome`（C1a 定義，C2 依此發通知與標註）：
+  - `Disabled`：設定關。不跑、不通知。
+  - `NotFound(configuredPath)`：C2 呼叫 `notifyVerilatorNotFound`。
+  - `NeedsBuildFile`：`compilationSource != BUILD_FILE`，或 BUILD_FILE 但 `buildFile` 空白（C1a F8）。C2 呼叫 `notifyVerilatorNeedsBuildFile`。
+  - `Skipped(reason)`：BUILD_FILE 但 filelist 解析失敗或 `files` 為空，或專案根不明且 `buildFile` 是相對路徑（C1a F9）。只記 log，不通知。
+  - `ConfigProblem(text)`：exit ≠ 0 且沒有帶位置的 `%Error`（D4），或 verilator 啟動失敗（`failed to start verilator: …`）。完全沒有 `%Error` 時 text 是 `verilator exited with code N`。C2 呼叫 `notifyVerilatorLintFailed`。（原本還有「argv 含 `$`」，C1a 第 1 輪 F1 刪掉。）
+  - `Messages(list)`：parser 的全部結果（含 `%Error`），由 C2 依 D4 過濾。
+  - `null`：取消或逾時。不快取。
+- 指令：`GeneralCommandLine(argv)`，argv[0] 是 resolver 的路徑，`withWorkDirectory(專案根)`、`withCharset(UTF_8)`，`RtlumeStdinProcessRunner.run(cmd, stdin = null, timeoutMs)`。逾時預設 20 秒，留 `internal` 測試接縫。
+- C1b 變動計數：VFS 的內容變更、建立、刪除、搬移、複製、改名事件，只要檔案副檔名屬 HDL 類（`v`、`vh`、`sv`、`svh`、`f`、`vc`、`inc`）或是目錄，就加一，lint 開著時 `DaemonCodeAnalyzer.restart()`。不限專案內：filelist 可以指到專案外，多跑一次無害。
+- 測試用假 verilator：測試在 temp 目錄寫一個 shell 腳本，設成 `verilatorPath`。腳本把 argv 寫進檔案、每次呼叫在計數檔加一行、把指定 fixture 印到 stderr、以指定 exit code 結束。
+
+**M11-C1a 實作（2026-10-11）**
+- implementer 交件（22 次工具呼叫）：`lint/RtlumeVerilatorLintService.kt`（129 行）、`RtlumeVerilatorLintServiceTest.kt`（13 條，基底 `RtlumePlatformTestCase`）。EXIT 0，自報 15 條 mutation 14 紅、1 條等價存活（`Files.isRegularFile` 守衛，`parseFilelistOrNull` 對不存在的檔本來就回 null）。
+- 偏離規格：多了 `internal var projectRootProvider` 接縫（light fixture 的 `temp:` 根沒有 nio path）；`$` 測試用個人 define `FOO=$BAR`（filelist parser 會先展開路徑裡的 `$VAR`；整個守衛後來在第 1 輪 F1 刪掉）；`buildFile` 空白回 `Skipped`（第 1 輪 F8 改回 `NeedsBuildFile`）；專案根 null 時不設 cwd；`withCharset(UTF_8)` 沒有 mutation（不可觀測）。
+- **冷讀要特別看**：測試 helper `lint()` 在「結果為 null 且假腳本計數為 0」時重試一次。implementer 曾在 `testInvalidOptionIsConfigProblem` 拿到 null，讀不到例外（在 `build/`），推測是剛寫完的腳本 exec 時 ETXTBSY，之後改成「寫暫存檔再 rename」。這是推測，可能蓋掉真的 flaky 或產品碼問題。另外 `compileKotlin` 有 12 行 `w:`，沒比對基準線。
+- 給 C1b（implementer 的建議）：快取放在 `verilatorLintArgs(...)` 之後、`GeneralCommandLine` 之前，鍵 = 執行檔＋args＋變動計數；（`$` 檢查已刪，見 F1）；只跑一個要包住 `RtlumeStdinProcessRunner.run`；light project 的 service 在測試之間共用，加狀態後測試要自己重設。
+- （歷史）接手點（2026-10-11，context 過 150K 停在這裡）：C1a batch1（`PLAN.md` 的 M11-C 切法＋兩個新檔）已 stage，**未冷讀**。下一步派 reviewer 審 `git diff --cached`（重點見上），修復輪不准 `git add`，收斂後主對話跑 mutation、閘門、commit，再派 C1b。這段 PLAN 改動本身是 unstaged，派 reviewer 前先 `git add PLAN.md`。
+- A／B 已 push（`35db674`），CI run `38101899255` 綠。
+- 第 1 輪冷讀（batch1，已 stage）：沒有 🔴。reviewer 用本機 5.052 實測 `$`，也量了 exec 延遲。
+  - 修（修復輪 1，batch2 = `git diff`）：
+    - 🟡 F1：`$` 守衛整段刪掉。verilator 不展開 define 裡的 `$`，所以 `W=$clog2(8)` 被誤擋、整個 lint 關掉。路徑裡的 `$VAR` 在 `FilelistParser` 已經展開，未定義的變成 `Skipped`。所以守衛只剩誤擋的作用。`ConfigProblem` 不再有 `$` 這個來源。
+    - 🟡 F2：啟動失敗原本回 null，改回 `ConfigProblem("failed to start verilator: …")` 並 `LOG.warn`。`null` 只代表取消或逾時。測試 helper 的重試與 rename 拿掉。原因有兩個：
+      - rename 擋不住 ETXTBSY，因為 ETXTBSY 看的是 inode。
+      - reviewer 實測 3200 次 ETXTBSY 為 0，但量到負載下新腳本 exec 偶爾停頓 30 秒。
+      - 所以一般測試的 timeout 設 60 秒。
+    - 🟡 F3：`tearDown` 還原 `projectRootProvider` 的原參考，不寫 `{ null }`。
+    - ⚪ F4：timeout 測試改 `sleep 30`，加耗時上限。原本 `sleep 5` 分不出「有殺」和「等它睡完」。
+    - ⚪ F5：補相對 buildFile 測試，刪掉多餘的 `isAbsolute` 判斷。
+    - ⚪ F6：exit ≠ 0 且完全沒有 `%Error` 時，text 改成 `verilator exited with code N`。原本拿 stderr 第一行，可能帶 `%Warning-` 前綴。
+    - ⚪ F7：重丟 `CancellationException`。
+    - ⚪ F8：BUILD_FILE 但 buildFile 空白，改回 `NeedsBuildFile`。
+    - ⚪ F9：專案根 null 且 buildFile 是相對路徑，回 `Skipped`。
+    - ⚪ F10：補取消測試。
+    - ⚪ F11：設定值開頭快照一次。
+  - 不修：
+    - `assertIsNonDispatchThread` 沒有測試。
+    - 預設 `projectRootProvider` 在背景執行緒沒包 read action 就呼叫 `getBaseDirectories()`，沒驗證。這點交給 C3 的 real 測試。
+    - `LOCATION_REGEX` 套在 head 之後的文字，文字裡含 `:N:N: ` 的無位置 error 會被當成帶位置。機率極低。
+  - 交給 C1b（F12）：逾時不快取，大專案每次 daemon pass 都會重跑 20 秒。逾時要做 negative cache，鍵含變動計數。
+  - 第 1 輪 reviewer 的 mutation 清單（主對話在冷讀收斂後跑）：
+    - 預期紅：
+      - M1 刪 Disabled 守衛。
+      - M2 `!= BUILD_FILE` 改 `== NONE`／`!= TOP_FILE`。
+      - M3 刪 `files.isEmpty()`。
+      - M4 NotFound 走 Found。
+      - M6 刪 `withWorkDirectory`。
+      - M7 defines 改 `emptyList()`。
+      - M8 `timeoutMs` 硬編 20000。
+      - M9 刪 `isTimeout ||`。
+      - M10 parse stdout。
+      - M11 `exitCode != 0` 反轉或刪掉。
+      - M12 `none { isError && path != null }` 改 `none { isError }`。
+    - 修前存活，修復輪後應紅：
+      - S1 刪 `isCancelled`。
+      - S2 拿掉 `isError`。
+      - S3 `firstOrNull { isError }` 改 `firstOrNull()`。
+      - S4 刪 fallback。
+      - S5 root 改 null。
+      - S8 啟動失敗改成丟例外。
+    - 不可觀測（不跑）：
+      - S6 EDT 斷言。
+      - S7 PCE 重丟。
+      - S9 runner 不殺：由 runner 自己的測試守。
+      - S10 charset。
+      - S11 stdin `""`。
+      - S12 tearDown 不還原。
+  - 修復輪 1 交件（12 次工具呼叫）：20 條測試綠，兩個檔沒有 `w:`。
+    - 偏離規格：
+      - 啟動失敗測試改用 shebang 指向不存在的直譯器。resolver 要求 `canExecute`，拿掉執行權限會變成 NotFound。
+      - F5 不再呼叫 `resolveBuildFilelist`，改成自己 `root.resolve(...).normalize()`。
+      - F9 測試加斷言 reason 含 "project root"。不加的話 `Path.of(".")` mutant 會存活。
+    - 實作者 mutation 6 條全紅：F6、F8、F9、F4、F10、F2。F1、F5、F7、F11 沒做 mutation。
+- 第 2 輪冷讀（batch2，已 stage）：沒有 🔴、🟡，修法沒修錯。reviewer 用 5.052 再確認 F1：路徑裡未設定的 `$abc` 原樣保留，有設定才展開。
+  - 修（修復輪 2，batch3 = `git diff`）：
+    - ⚪3：exit ≠ 0 且完全沒有 `%Error` 時，`LOG.info` 記 stderr 前 5 行。perl、loader、segfault 的輸出原本不會進 log。
+    - ⚪4：補測試。絕對路徑 buildFile 加 root 為 null；`sub/../build.f` 要被正規化；exit 改 7。三個 mutant 原本存活。normalize 那個 mutant 只有 `testBuildFilePathIsNormalizedBeforeUse` 殺得掉，`testBuildFileWithDotDotIsNormalized` 對它是盲的（第 3 輪 ⚪F1）。
+    - ⚪6：KDoc 過期。`NeedsBuildFile`、`Skipped`、`notifyVerilatorLintFailed` 的 text 來源都要補。`NeedsBuildFile` 的通知文字也改成涵蓋「選了 build file 但沒指定檔案」。PLAN 裡 `$` 守衛的舊說法已加註推翻。
+    - ⚪7：`lintOnce()` 的 `.get` 改 120 秒，跟 `timeoutMs = 60_000` 錯開。
+  - 不修：
+    - ⚪5：F5 複製了 `resolveBuildFilelist` 的邏輯。改成「先檢查 root 再呼叫它」會讓「絕對路徑加 root 為 null」變成 `Skipped`，是退步。兩份的語意目前相同。
+    - ⚪1：timeout 和 cancel 測試的 `< 20 秒` 會把父端 spawn 的卡頓算進去。只會誤紅，不會誤綠。CI 真的紅過再改成從 pid 檔 mtime 起算。
+    - ⚪7 其餘：filelist `try` 裡的 `CancellationException` 重丟是死碼，無害。cancel 測試的 sleep 起點也不影響結果。
+  - 交給 C1b（⚪2）：啟動失敗現在是 `ConfigProblem`，C1b 不能快取它。EMFILE、fork 失敗這類暫時性錯誤，會被快取到變動計數改變為止。
+  - 第 2 輪 reviewer 的 mutation 清單：主對話在收斂後跑 14 條預期紅的。F1 加回守衛、F2 三條、F4 兩條、F10、F5、F6 三條、F8、F9 兩條。存活的三條由修復輪 2 補測試。
+  - 修復輪 2 交件（14 次工具呼叫）：測試綠，`RtlumeLspNotificationTest` 只斷言前綴，不受新文字影響。
+    - 偏離規格：`FilelistParser.kt:242` 自己會 normalize，所以從 argv 看不出服務端有沒有 normalize。
+      - 另加 `testBuildFilePathIsNormalizedBeforeUse`，斷言 `Skipped` reason 回顯的路徑不含 `..`。相對、絕對兩種都測。
+    - 實作者 mutation 3 條全紅：normalize、絕對路徑要求 root、exit code 寫死。
+- 第 3 輪冷讀（batch3，已 stage）：沒有 🔴、🟡，產品碼與測試不用改，冷讀收斂。reviewer 實跑測試類別綠（55 秒）。
+  - 修（只動 PLAN）：⚪F4，Outcome 規格的 `NeedsBuildFile`、`Skipped` 補上 F8、F9 的情境。
+  - 不修：
+    - ⚪F1：`testBuildFileWithDotDotIsNormalized` 先 `mkdirs("sub")`，所以沒 normalize 也找得到檔案，對服務端 normalize 是盲的。`testBuildFilePathIsNormalizedBeforeUse` 已守住，不重複補。
+    - ⚪F3：新的 `LOG.info` 取整份 stderr 前 5 行，可能被 warning 佔滿，單行沒長度上限，也沒有測試守。崩潰情境本來就罕見。
+    - ⚪F5：`e.message` 為 null 時訊息是 `failed to start verilator: null`。`ProcessNotCreatedException` 實務上都有訊息。
+  - 不可觀測（不跑）：刪 `LOG.info` 段、通知新文字改回、`lintOnce` 120 改 60。
+- 收尾（主對話）：22 條 mutation 全紅，每條紅的都含預期那條測試。範圍是第 1、2 輪 reviewer 清單的預期紅，加上修復輪補的存活缺口。腳本與 log 在 scratchpad `mut-c1a/`。
+  - 旁證：M8（`timeoutMs` 寫死 20000）除了 timeout 測試，還讓 3 條一般測試一起紅。負載下新腳本 exec 確實可能超過 20 秒，測試 setUp 用 60 秒是對的。
+- 閘門 EXIT 0（`BUILD SUCCESSFUL in 3m 39s`）。C1a commit。
+- **接手點（C1a commit 之後）**：派 C1b，規格見上方「M11-C 切法」的 C1b 與「C1b 變動計數」。派工時帶進這幾條：
+  - implementer 的建議：快取位置、鍵要含執行檔、只跑一個要包住 runner、light project service 測試間共用。
+  - F12：逾時要做 negative cache，鍵含變動計數。
+  - 第 2 輪 ⚪2：「failed to start verilator」那種 `ConfigProblem` 不快取。
+  - 測試的 `timeoutMs` 照 C1a 用 60 秒。
 
 ### M8 — 淺層 PSI（有證據才做）
 
