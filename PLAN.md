@@ -4993,6 +4993,114 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 第 2 輪 ⚪2：「failed to start verilator」那種 `ConfigProblem` 不快取。
   - 測試的 `timeoutMs` 照 C1a 用 60 秒。
 
+**M11-C1b 規格決定（2026-10-12 主對話）**
+- E1 快取：只留一筆（最後一次的鍵與結果）。鍵 = 執行檔路徑＋args＋工作目錄＋變動計數。
+  - 計數在 `lint()` 開頭讀一次，要在讀 filelist 之前。這樣讀檔途中 `.f` 被改，計數已經變了，下一次一定 miss。
+- E2 進快取的：`Messages`、verilator 有跑完的 `ConfigProblem`、逾時（negative cache，命中時回 null 不重跑，F12）。
+  - 不進快取：啟動失敗的 `ConfigProblem`（第 2 輪 ⚪2）、取消。
+  - `Disabled`、`NotFound`、`NeedsBuildFile`、`Skipped` 在組 argv 之前就決定，不經過快取。
+- E3 同時只跑一個：一個 in-flight 項目（鍵＋future）。
+  - 鍵相同 → 等它的結果。等待可取消（`ProgressIndicatorUtils.awaitWithCheckCanceled`），取消就丟 PCE。
+  - 鍵不同 → 等它跑完，再重查快取或自己跑。不殺正在跑的那個。
+  - leader 被取消 → 等待者不拿 null，重來一次（自己當 leader）。
+  - future 一定完成、in-flight 一定清掉（`try/finally`），等待者不會永遠等。
+- E4 變動計數：服務實作 `Disposable`，init 裡 `project.messageBus.connect(this)` 訂 `VirtualFileManager.VFS_CHANGES` 的 `after`。
+  - 算數的事件：內容變更、建立、刪除、搬移、複製，以及改名（`VFilePropertyChangeEvent` 的 name，新舊名任一符合）。
+  - 條件：副檔名（不分大小寫）屬 `v vh sv svh f vc inc`，或對象是目錄。
+  - 一批事件只加一。加一後如果 `verilatorLintEnabled` 開著，`DaemonCodeAnalyzer.getInstance(project).restart()`。
+- E5 測試接縫：`internal` 讀計數、清快取。light project 的服務在測試之間共用，`setUp` 要清快取。
+
+**M11-C1b 實作與冷讀（2026-10-12）**
+- implementer 交件（自報 15 次工具呼叫）：服務 +160 行、測試 +19 條，類別綠。自報 mutation 10 條全紅，其中 2 條原本存活、各補一條測試。
+- 第 1 輪冷讀（batch1，已 stage）：沒有 🔴。reviewer 在 scratchpad 複本做了 VFS 六種事件實驗、16 worker 壓力測試，沒有卡住或兩個 verilator 同時活著。
+  - 修（修復輪 1，batch2 = `git diff`）：
+    - 🟡1：`.vlt`（verilator 豁免檔，`FilelistParser` 會放進 `files`）、被 include 的 `.h` 改了不會讓快取失效。修法：每次 `lint()` 解析 filelist 後記下輸入集合（`files`、`libfiles`、build file 本身）與目錄集合（`incdirs`、`libdirs`）。listener 另外判斷「事件路徑在輸入集合內，或父目錄在目錄集合內」。副檔名規則保留。
+    - 🟡2：補測試。計數要在讀 filelist 之前讀（K5，用 `projectRootProvider` 接縫加 latch）；鍵不同不重疊（S2）；跑完的 `ConfigProblem` 進快取（K9）；`workDir` 在鍵裡（K4）；刪除、搬移、複製事件（L4）；改名舊名符合（L6b）；非 name 的 property 事件不算（L7）；每個副檔名（L10b）；restart 用 `DAEMON_EVENT_TOPIC` 觀測，做不到就記為不可觀測（L13）。
+    - ⚪6 → **E3 修訂**：verilator 的執行改成**不綁呼叫者的 indicator**。原因：daemon 每打一個字就取消 pass，原設計會殺掉 verilator、結果不快取，連續打字時永遠跑不完。但 verilator 讀的是磁碟，打字不改變它的結果。
+      - 每次執行在 pooled thread 上，用自己的 `EmptyProgressIndicator`（`ProgressManager.runProcess`）。
+      - 呼叫者只是等（`awaitWithCheckCanceled`）。呼叫者被取消就丟 PCE，執行照跑、結果照進快取。
+      - 鍵不同的呼叫來了：取消舊的執行（它已過期），新的執行先等舊的 future 完成再啟動 verilator。同時仍最多一個 verilator。
+      - 被取代的那次執行，它的等待者回 null。
+      - 服務 dispose 時取消正在跑的那次。
+      - `lint()` 回 null 的情況改成：逾時、被取代。呼叫者自己被取消時丟 PCE（不再回 null）。
+    - ⚪3：listener 加 `project.isDisposed` 守衛。不限定專案範圍（filelist 可指到專案外，維持原決定）。
+    - ⚪4：`try/finally` 從設好 in-flight 那一刻起算。
+    - ⚪7：`Result` 改名避免蓋掉 `kotlin.Result`；測試檔 KDoc 的「C1a」；import 順序與內嵌完整名稱；刪掉重複的 `testStartFailureIsNotCached`；`clearCacheForTest` 也要取消並等完 in-flight。
+  - 不修：
+    - ⚪5：runner 在 destroy 後的 `handler.waitFor()` 沒有上限。殺不掉的 verilator 會擋住之後所有呼叫，但呼叫者可取消。這是 runner 既有行為，不在 C1b 範圍。
+    - ⚪7 `Messages.messages` 是可變 `ArrayList`：Kotlin 型別是唯讀 `List`，C2 不轉型就改不了。
+    - ⚪8：等待完舊鍵的呼叫者多跑一次、執行檔原地升級不失效、被訊號殺掉（exit ≥ 128）當成跑完的 `ConfigProblem` 快取。都是已知取捨。
+    - 專案外、VFS 沒載入的檔案被外部修改，不會有事件。這是設計限制。
+  - 修復輪 1 交件（自報 24 次工具呼叫）：類別 50 條綠（45 秒），兩個檔沒有 `w:`。
+    - 自報 mutation 15 條：14 紅、1 條等價存活（`isRelevant` 第一段的 `PROP_NAME` 檢查，`relevant(null)` 本來就是 false）。
+    - 偏離規格：
+      - L13 restart 不可觀測：`DAEMON_EVENT_TOPIC` 在 light 測試沒有開啟的編輯器，不會觸發。`restart()` 與 lint 開關守衛沒有測試守。
+      - 取代測試的假 verilator 第一次執行 `trap '' TERM` 賴 5 秒。用 `exec sleep 30` 的話，「新執行不等舊 future」的 mutant 會存活（舊的被殺得太快，看不到重疊）。
+      - 多加 `testLibdirContentsInvalidate`。
+    - 它自己點出的疑點：鍵比對不解 symlink；`clearCacheForTest` 在 EDT 上最多等 30 秒；`previous.future.join()` 沒有上限（靠 runner 逾時，但 runner destroy 後的 `waitFor()` 沒有上限，⚪5）。
+- 第 2 輪冷讀（batch2，已 stage）：產品碼沒有 🔴、沒有 bug。reviewer 拆 bytecode 確認 runner 看得到執行自己的 indicator、`EmptyProgressIndicator.start()` 不重設取消旗標、VFS 各事件的新舊路徑取法正確。
+  - 修（修復輪 2，batch3 = `git diff`）：
+    - 🟡1：`testDifferentKeySupersedesAndNeverOverlaps` 抓「新執行不等舊 future」的 mutant 只有約五成（實測 27/52）。runner 用 `killProcessTree` 送 SIGKILL，`trap '' TERM` 無效，舊的 1～60 ms 就死。修法：場景連跑約 10 輪，每輪換 defines，每輪都斷言沒有重疊；刪掉 `trap` 與「賴 5 秒」的說法。
+    - 🟡2：輸入集合的搬移、改名、建立、複製、刪除，以及 `libfiles`、build file 本身都沒有測試。三個 mutant 存活（move 只看 `event.path`、拿掉 `libfiles`、拿掉 build file）。修法：補一條測試，副檔名全用非 HDL，build file 用 `.lst`。
+    - ⚪8：兩個集合都空時跳過路徑比對（大批 VFS 事件時省掉逐筆 Path 解析）。
+    - ⚪9：呼叫者取消測試的耗時改從 `cancel()` 起算；`write()` 的 `VirtualFile` 完整名稱改 import；`lint()` KDoc 補「執行時丟未預期例外也回 null」。
+  - 不修：
+    - ⚪3：「取消不進快取」現在無法觀測，取代者的結果一定覆寫單筆快取。視為等價。
+    - ⚪4：`execute()` 的 `isCanceled` 早退、`finish()` 的 `inFlight === run` 守衛沒有測試。要在約 50 ms 窗口內插第三把鍵，無法穩定重現。讀碼確認語意正確。
+    - ⚪5：pooled thread 提交失敗（只在關閉時）可能讓下一次與垂死的舊執行重疊。
+    - ⚪6 → **交給 C2**：`lint()` 回 null 同時代表逾時與被取代。C2 對 null 一律靜默，不發逾時通知。
+    - ⚪7：提早 return 時輸入集合留舊值（只會多失效）；巢狀 `-f` 不追蹤；非 HDL 副檔名的 build file 在第一次成功 lint 之前不追蹤。
+    - ⚪8 其餘：`+incdir+.` 會讓根目錄任何存檔都重跑（保守、正確）；路徑比對不解 symlink、不分大小寫。
+  - 不可觀測（不跑）：清空 `dispose()`、`isDisposed` 守衛、`restart()` 與開關守衛、提交失敗的 `finish`。
+  - 修復輪 2 交件（自報 17 次工具呼叫）：類別 51 條綠（36.7 秒），兩個檔沒有 `w:`。沒有偏離規格。
+    - 取代測試連跑 10 輪（0.94 秒）。新測試 `testNonHdlInputSetEvents`（build file 是 `build.lst`）。
+    - 自報 mutation：刪 `previous?.future?.join()` 跑 3 次都紅；move 只看 `event.path`、拿掉 `libfiles`、拿掉 build file 本身都只有新測試紅；⚪8 跳過條件反轉 3 條紅。
+- 第 3 輪冷讀（batch3，已 stage）：沒有 🔴，產品碼 6 行沒有 bug。reviewer 在複本把測試複製 30 份，加 CPU 負載實測。
+  - 修（修復輪 3，batch4 = `git diff`）：
+    - 🟡F1：取代測試在高負載（load 約 45）下對正確實作誤紅，26/30～29/30。只會誤紅，不會誤綠。兩個來源：
+      - pid 靠 `pids` 檔行號。舊腳本在寫 pid 那行之前就被殺，行號位移。改成腳本第一行覆寫 `pid` 檔，`waitForCount(i)` 回來馬上讀。
+      - `last` 標記檔競態。第 9 輪腳本可能看到第 10 輪寫的 `last` 而不睡。改成看 argv：`case " $* " in *" -DR$rounds=1 "*) ;; *) sleep 30 ;; esac`。
+    - 🟡F2：`isRelevant` 跳過條件 `&&`→`||` 的 mutant 存活（51/51 綠）。沒有 incdir／libdir 時，非 HDL 的列出檔與 build file 會漏失效。現有測試都配了 incdir。補 `testNonHdlRenameOfListedInputWithoutDirs`（沒有 incdir，改名列出的 `.vlt` 走、再改回來）。
+    - 🟡F3：改名只看 `newPath`／只看 `oldPath` 兩個 mutant 存活（改名在 incdir 內，新舊都符合）。F2 那條測試同時殺掉。
+    - ⚪F5：類別 KDoc 的「only」漏了第三種 null（未預期例外）。
+    - ⚪F6：`testCallerCancel…` 的 `val ms` 沒人讀，刪掉。
+  - 不修：
+    - ⚪F4：`inputFiles`、`inputDirs` 分兩次指派，listener 可能在兩行之間看到新 files 配舊 dirs。窗口微秒級，只在剛好改到新 incdir 下的非 HDL 檔才會漏。
+  - 等價（不跑）：刪掉 ⚪8 的跳過條件整行（只省效能，reviewer 實測 52/52 綠）。
+  - 修復輪 3 交件（自報 19 次工具呼叫）：類別綠（2 分 41 秒），沒有 `w:`，沒有偏離規格。
+    - F1 的 pid 用 `installFake` 前置段現成的 `echo $$ > pid`（在 `echo x >> count` 之前），body 沒有另寫。
+    - 自報 mutation：跳過條件 `&&`→`||`、改名路徑只看 new、只看 old，都讓新測試紅；刪 `join()` 3/3 紅。
+- 第 4 輪冷讀（batch4，已 stage）：沒有 🔴、🟡，冷讀收斂。reviewer 確認：
+  - `waitForCount(i)` 回來時 `pid` 檔一定是第 i 輪的，`prevPid` 下標正確。
+  - argv 的 `case` 只命中獨立的 `-DR10=1`（`-DR1=1`、`-DR100=1`、`-DR10=12` 都不誤中）。
+  - 新測試獨立殺掉三個 mutant。KDoc 列的 null 情況與程式碼一致。PLAN 第 3 輪那段與程式碼一致。
+  - 不修（這一輪只記錄，所以是最後一輪）：
+    - ⚪1：pid 正確性依賴 `installFake` 前置段「先寫 pid、後寫 count」。兩行對調時測試會假通過。註解有寫，沒有守衛。
+    - ⚪2：`pidAlive(prevPid)` 在 `futures[old].get()` 之後，對刪 `join()` 幾乎沒有鑑別力。抓刪 `join()` 靠的是腳本裡的 `overlap` 偵測（時序性），實測 3/3、30/30 紅。
+    - ⚪3（既有）：最後一輪的 `case` 若永遠不命中，只會慢 30 秒，不會紅。
+- 收尾 mutation（主對話，2026-10-14）：腳本與 log 在 scratchpad `mut-c1b/`（`muts.py` 43 條，`run.sh` 每條跑整個類別，gradle 包 `timeout 400`，還原掛 `trap`）。
+  - 基準綠（95 秒）。43 條全紅，每條紅的都含預期那條測試。還原後 `cmp` 相同。
+  - e6（刪 `finally` 的 `finish`）照預期掛住，被 `timeout 400` 收掉。
+  - c3（鍵拿掉 args）也讓取代測試紅：每輪只差 defines，拿掉 args 後鍵都一樣，變成等待而不是取代。屬合理連帶。
+  - 旁證：44 次整類別執行（機器 load 約 10～20）中，取代測試只在 c3、e1、e3～e5 這些動到執行或鍵的 mutation 下紅，沒有出現誤紅。
+- 閘門 EXIT 0（`BUILD SUCCESSFUL in 3m 59s`）。C1b commit。
+- **接手點（C1b commit 之後）**：使用者 push → 看 CI（重點 Linux 上 `RtlumeVerilatorLintServiceTest` 全綠，尤其 `testDifferentKeySupersedesAndNeverOverlaps` 與 VFS 事件那幾條；失敗訊息要從 artifact 的 test-results XML 讀）→ 綠了派 C2，規格見上方「M11-C 切法」的 C2。派工時帶進：
+  - `lint()` 回 null 一律靜默，不發逾時通知（第 2 輪 ⚪6）。
+  - C2 的測試若把 `verilatorLintEnabled` 設成 true，每個 `configureByText` 的 VFS 事件都會觸發 `restart()`。
+  - 呼叫者被取消時 `lint()` 丟 PCE，不是回 null。
+- （歷史）接手點（2026-10-12，context 過 150K 停在這裡）：index = batch1～3，三輪都冷讀過。工作樹只有這段 PLAN 改動（unstaged）。下一步依序：
+  1. 派修復輪 3 implementer，照上面「修（修復輪 3）」五條，**不准 `git add`**，`git diff` 就是 batch4。只動 `RtlumeVerilatorLintServiceTest.kt` 與服務的類別 KDoc。reviewer 的修法已在複本驗證：修正版取代測試在 30 個 CPU burner 下 30/30 綠、對刪 `join()` 的 mutant 30/30 紅。
+  2. batch4 交 reviewer 冷讀（只給 `git diff`），收斂為止。
+  3. 主對話跑收尾 mutation（每條單獨跑、gradle 包 `timeout 400`、還原掛 `trap`）。預期紅：
+     - 快取：刪快取查找；鍵拿掉計數、args、執行檔、`workDir`；逾時不快取；啟動失敗改成快取；跑完的 `ConfigProblem` 不快取；計數改在 filelist 之後讀。
+     - 執行：改回綁呼叫者 indicator；`awaitWithCheckCanceled` 改 `future.get()`；鍵不同不取消舊的；刪 `previous?.future?.join()`（跑 3 次）；被取代時等待者不回 null。
+     - listener：拿掉內容變更、建立、刪除、搬移、複製、改名各分支；改名只看新名、只看舊名；拿掉 `PROP_NAME` 路徑段檢查；拿掉 `lowercase`；拿掉目錄條件；每個事件各加一；副檔名表拿掉 `sv`、加入 `txt`；輸入集合拿掉 `files`、`libfiles`、build file；拿掉目錄集合；跳過條件 `&&`→`||`、反轉。
+     - ⚠️ 刪 `finally` 的 `finish`、不清 in-flight：測試會掛住，一定要包 `timeout`。
+     - 不可觀測、不跑：`restart()` 與開關守衛、`isDisposed` 守衛、清空 `dispose()`、提交失敗的 `finish`、`isCanceled` 早退、`inFlight === run` 守衛、`ran ?: return`（等價）、`PROP_NAME` 第一段（等價）。
+  4. `./dev/gate.sh` → commit C1b → 使用者 push → 看 CI → 派 C2。
+  - C1a（`3b0ec3c`）已 push，CI run `38266214586` 綠（17 分鐘）。
+  - 交給 C2：`lint()` 回 null 一律靜默（⚪6）。C2 的測試若把 `verilatorLintEnabled` 設成 true，每個 `configureByText` 的 VFS 事件都會觸發 `restart()`。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
