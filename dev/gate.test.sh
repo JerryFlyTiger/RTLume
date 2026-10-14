@@ -25,7 +25,7 @@ DARWIN=0
 
 STUBS="$WORK/stubs"
 mkdir -p "$STUBS"
-for t in slang-server verible-verilog-format verible-verilog-lint iverilog vvp; do
+for t in slang-server verible-verilog-format verible-verilog-lint iverilog vvp verilator; do
     printf '#!/bin/sh\nexit 0\n' > "$STUBS/$t"
     chmod +x "$STUBS/$t"
 done

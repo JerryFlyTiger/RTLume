@@ -65,6 +65,12 @@ if ! command -v vvp >/dev/null 2>&1; then
     exit 1
 fi
 
+# The real-verilator lint tests need verilator (PLAN.md M11 D8).
+if ! command -v verilator >/dev/null 2>&1; then
+    echo "error: verilator not found on PATH (brew install verilator / apt-get install verilator)." >&2
+    exit 1
+fi
+
 # The stdio fake-LSP-server tests need python3 (PLAN.md M12-3).
 if ! command -v python3 >/dev/null 2>&1; then
     echo "error: python3 not found on PATH (the stdio fake LSP server tests need it)." >&2

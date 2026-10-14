@@ -88,6 +88,18 @@ jobs:
           command -v xmllint
           xmllint --version
 
+      # Must run before the first ./gradlew call, same reasoning as iverilog above
+      # (PLAN.md M11 D8). RtlumeRealVerilatorLintTest runs the real binary and fails if it is missing.
+      - name: Install verilator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator
+
+      - name: Check verilator runs
+        run: |
+          command -v verilator
+          verilator --version
+
       - name: Gate
         run: dev/gate.sh
 

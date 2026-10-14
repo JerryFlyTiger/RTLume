@@ -5235,7 +5235,56 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - annotator 類別重跑 10 次（60 s 原設定）：10/10 全綠，沒有 `expected:<1> but was:<0>`。
   - 閘門第 1 次紅 1 條，是無關的 Darkfield 偶發紅（見上方「交給 C3」）。第 2 次 EXIT 0（`BUILD SUCCESSFUL in 4m 59s`）。
   - C2 commit。
-- **接手點（2026-10-15）**：C2 已 commit。下一步：使用者 push（C1b `4288b8f` 和 C2 都還沒 push）→ 看 CI → 派 C3（real 測試＋D8，加上「交給 C3」那幾項 fake 執行檔暴露）。
+- C1b、C2 已 push（`3b0ec3c..81da565`），CI run `38600074683` 綠。
+
+**M11-C3 切法（2026-10-15 主對話決定）**
+- 一個 implementer 塞不下，切兩份：
+  - C3a（implementer）：real 測試 `RtlumeRealVerilatorLintTest`＋D8（`gate.yml` 裝 verilator、`dev/gate.sh` 檢查、`check-real-server-tests.sh` 的 `CLASSES`）。real 測試用預設 `projectRootProvider`，順便驗 C1a 留下的 read action 疑點。
+  - C3b：fake 執行檔暴露（見上方「交給 C3」）。先派 surveyor 測繪所有「每條測試新建可執行檔再 exec」的測試，再定修法派 implementer。C3a 完成後才動工，避免兩個 implementer 同時跑 gradle。
+- real 測試斷言的 warning code 要在 CI 的 apt 版本與本機 5.052 都存在（5.008 之前 WIDTH 沒拆）。
+- **接手點（2026-10-15，context 過 150K）**：
+  - C3a implementer 已派（背景），規則：不准 `git add`，改動留在工作樹。所以它交件後 **`git diff` = C3a batch1（未冷讀）**。index 只有 PLAN.md。log 在當時 session 的 scratchpad `c3a/`。
+  - C3b surveyor 已派（背景，唯讀），產出 fake 執行檔暴露的地圖。若 /clear 時它的報告沒進 PLAN，重派即可（唯讀，便宜）。
+  - 下一步：C3a 交件 → batch1 交 reviewer → 修到尾段 diff 為空 → mutation → 閘門 → commit → push → CI。之後依 surveyor 地圖派 C3b。
+- C3a 交件（約 21 次工具呼叫，`git diff`＋未追蹤的 `RtlumeRealVerilatorLintTest.kt` = C3a batch1，**未冷讀**）：
+  - 新 real 測試 4 條：真警告變標註、`.svh` 標頭（`+incdir+`）、別檔警告不出現（再開 b.sv 驗反面）、filelist 缺檔 → `ConfigProblem` 通知且無標註。斷言用 `[verilator WIDTH` 前綴，不寫死 TRUNC。
+  - `gate.yml` 加 `Install verilator`＋`Check verilator runs`；`gate.sh` 加檢查；`check-real-server-tests.sh` 加類別；`gate.test.sh` 的 stub 加 verilator；README 工具清單。
+  - 預設 `projectRootProvider`：light fixture 的根是 `temp:///src`，provider 回 null，背景呼叫 `getBaseDirectories()` 沒炸。**只證明不炸，沒證明非 null 的真實磁碟根**；相對路徑仍只有 fake 測試守。
+  - mutation 3 組全紅（lint 關、行號 +1、annotator 沒註冊）。
+  - 閘門兩次 EXIT 1，紅的都是無關的偶發：`RtlumeRealDarkfieldTest.testCfgdb001…`（60 s 沒 highlight，兩次）、`RtlumeHierarchyFakeServerTest.testRestorePromiseSettlesOnFirstBuild`（一次）。單獨重跑兩類別綠。commit 前閘門要再綠一次。
+  - CI 的 apt verilator 版本未查證，push 後看 CI。
+- 第 1 輪冷讀（C3a batch1，已 stage）：沒有 🔴。reviewer 查證：CI 是 `ubuntu-24.04`，apt verilator **5.020-1**；5.020 有 WIDTHTRUNC（5.008 加入）；缺檔錯誤在 5.020（`V3Options.cpp:553`）與 5.052 都不帶位置，都含檔名。
+  - 修（主對話，batch2 = `git diff`，只動 `RtlumeRealVerilatorLintTest.kt`）：
+    - 🟡-1：第 4 條只檢查 `Verilator lint failed:` 前綴，任何 ConfigProblem（例如 CI 的 verilator 不認某旗標）都會讓它過。→ 只數 `Verilator` 開頭的通知，並斷言內容含 `missing.sv`。
+    - ⚪-4／5：`setUp` 先存 saved 欄位、清 `verilatorPath`，最後才 resolve 與 `fail`。避免 tearDown 連環拋例外，也讓檢查走產品實際用的 PATH 查找。
+    - ⚪-10：KDoc 前後矛盾（說斷言 WIDTHTRUNC，實際只斷言前綴）。
+  - 不修：
+    - 🟡-3：非 null 磁碟根的 real 測試。read action 疑點已由這 4 條清掉（同一個 `getBaseDirectories()` 呼叫、背景執行緒）。非 null 根多出的三處行為（`withWorkDirectory`、相對 `buildFile`、`baseDir.resolve`）都有 fake 測試守。要補的話照 `RtlumeRealVeribleLintTest.kt:58-70` 的單一測試 `getProjectDescriptor()` 先例，並先 `assertNotNull(projectRootProvider())`。
+    - ⚪-6／7：`gate.sh` 新檢查、`CLASSES` 登記沒有自測守，跟既有項目一致。
+    - ⚪-8：`apt-get update` 重複、沒加 `--no-install-recommends`，只是慢。
+    - ⚪-9：real 測試只斷言行號（跨版本穩定）。
+    - README 功能清單沒提 verilator lint（C2 之後的文件缺口，之後補）。
+  - 🟡-2 Darkfield：兩次閘門都紅 `RtlumeRealDarkfieldTest.testCfgdb001…`。reviewer 沒找到污染路徑（新類別在 `lint` 套件，先於 `lsp` 跑）。當時 pellicle 的閘門也在跑。處理：batch2 收斂後重跑閘門；再紅就在 HEAD 與 HEAD＋新類別各跑幾次做對照。
+- 第 2 輪冷讀（batch2，已 stage）：**沒有要改的，審查迴圈結束。** reviewer 確認 ConfigProblem 的 text 只取 verilator 第一個 `%Error` 標頭行，不含 argv，所以 `contains("missing.sv")` 不會假綠。
+- 收尾 mutation（主對話，複本，`mutc3.py`）：基準 4/4 綠；`--bogus-flag` 4 條紅，第 4 條紅在 `:181`（新的 `contains`）；`missing.sv` 換成存在的檔 → 第 4 條紅（紅在舊斷言 `:173`）；拿掉路徑過濾 → 只有第 3 條紅；拿掉 `-I` → 只有 `.svh` 那條紅。
+- 閘門第 3 次（batch2 後）EXIT 1：紅在 `RealIverilogRunConfigurationTest.testVvpStdoutIsPipeNotTty`（30 s 沒結束，就是 C3b 地圖第 3 處）。syspolicyd log 沒有超過 16 s 的掃描，沒有直接證據。
+  - C3a 三次閘門紅在三個不同的無關測試（Darkfield ×2、Hierarchy、iverilog wrapper）。為了排除 C3a 的影響，在複本跑 A/B：完整 `:plugin:test`，A = 拿掉 `RtlumeRealVerilatorLintTest.kt`，B = 保留，交替各 4 次（`ab_c3.sh`，log `ab_{A,B}_N.log`，在當時 session 的 scratchpad）。
+  - A/B 結果：A 4/4 綠（881 條）、B 4/4 綠（885 條），負載 4～13。沒有證據顯示 C3a 讓其他測試變不穩。
+  - 閘門第 4 次 EXIT 0（`BUILD SUCCESSFUL in 2m 56s`）。C3a commit、push。
+  - 接手點：看 CI（第一次在 CI 裝 apt verilator 5.020）。綠了就依上方「C3b 測繪結果」派 C3b。
+
+**C3b 測繪結果（surveyor，2026-10-15）**
+- 真的「新建可執行檔再 exec」的只有三處（都是 shebang 直接 exec，腳本本身就是被掃描的新檔）：
+  1. `lsp/RtlumeStdioFakeServerDarkfieldTest.kt:46-50`：3 條，每條複製 python 假 server 到新 temp 目錄。卡 `RtlumeHeavyLspTestCase.kt:92` 的 30 s。腳本用 `os.path.abspath(__file__)` 的目錄找 `scenario.json`、`received.jsonl`（`stdio_fake_server.py:12-15`，append 模式）。
+  2. `lint/RtlumeVerilatorLintServiceTest.kt:100-127`（`installFake`）＋`:72-81`（`warmUpFake`）：52 條，`setUp` 每條新建，之後原地改寫。`testChangedExecutablePathReruns`（`:396-400`）另建 `fake-verilator-2`，沒暖機。`testStartFailureIsConfigProblem`（`:189-198`）、`testStartFailureRerunsEachTime`（`:419-428`）會把腳本本身改成壞 shebang。
+  3. `run/iverilog/RealIverilogRunConfigurationTest.kt:247-252`：2 條 wrapper 測試（stdout 是 pipe 不是 TTY），每條新建 `vvp-wrapper.sh`／`iverilog-wrapper.sh`，卡 30 s。
+- 建了但從不 exec（不用改）：`RtlumeExecutablePathResolverTest`、`RtlumeServerPathResolverTest`、`RtlumeDarkfieldPathResolverTest`、`RtlumeLspNotificationTest`、`RtlumeWaveformOpenerFakeServerTest`、`RtlumeWaveformViewerTest`。
+- 沒有測試驗 `argv[0]`。cwd 測試記的是 `pwd`，跟腳本放哪無關。
+- 修法方向（主對話決定）：
+  - 2 與 3：照 `FakeVerilator`，JVM 一支暖機過的 `sh` 腳本＋被 source 的 body。可抽成 test 共用物件，放在 `exec/` 與 `RtlumeExecutableWarmup.kt` 並列，Annotator 的 `FakeVerilator` 改用它。`testChangedExecutablePathReruns` 要第二支暖機過的腳本。壞 shebang 的兩條用獨立路徑。
+  - 1：腳本在 JVM 共用目錄暖機一次。`setUp` 重寫 `scenario.json`、清空 `received.jsonl`（測試在同一個 JVM 內是循序的）。暖機方式要實測（stdin 關閉時 server 會不會自己結束）。
+  - 未實測：壞 shebang 的 exec 失敗會不會排掃描；symlink 指到已暖機檔算不算已掃。
+- 範圍外（推斷，未實測）：真 slang-server、darkfield-lsp 沒用 `RtlumeExecutableWarmup`。`RtlumeRealDarkfieldTest.kt:47` 的 darkfield-lsp 在另一個專案的 build 目錄，重建後是新 inode。
   - 腳本：新 session scratchpad `/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/4c46bbd9-d503-40d3-94e9-532380196494/scratchpad/`（`mut4.py`、`mut5.py`、`rep10.sh`），複本仍在舊 scratchpad 的 `copy/`。
 
 ### M8 — 淺層 PSI（有證據才做）

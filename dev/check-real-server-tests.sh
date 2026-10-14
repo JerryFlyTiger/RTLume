@@ -26,6 +26,7 @@ CLASSES=(
     dev.rtlume.trace.RtlumeRealServerSignalTraceTest
     dev.rtlume.format.RtlumeRealVeribleFormatTest
     dev.rtlume.lint.RtlumeRealVeribleLintTest
+    dev.rtlume.lint.RtlumeRealVerilatorLintTest
     dev.rtlume.run.filelist.RealIverilogFilelistTest
     dev.rtlume.run.iverilog.RealIverilogRunConfigurationTest
     dev.rtlume.run.iverilog.RealIverilogRunLineMarkerTest
