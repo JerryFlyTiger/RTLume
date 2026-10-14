@@ -7,6 +7,7 @@ import com.intellij.execution.runners.ExecutionEnvironmentBuilder
 import com.intellij.openapi.application.PathManager
 import dev.rtlume.RtlumePlatformTestCase
 import dev.rtlume.exec.RtlumeExecutablePathResolver
+import dev.rtlume.exec.RtlumeSharedFakeExecutable
 import dev.rtlume.settings.RtlumeSettings
 import java.nio.file.Files
 import java.nio.file.Path
@@ -244,15 +245,13 @@ class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
         getPath: (RtlumeSettings) -> String,
         setPath: (RtlumeSettings, String) -> Unit,
     ) {
-        val wrapper = dir.resolve("$name-wrapper.sh")
-        Files.writeString(
-            wrapper,
-            "#!/bin/sh\nif [ -t 1 ]; then echo STDOUT_IS_TTY; else echo STDOUT_IS_PIPE; fi\nexec \"$realPath\" \"\$@\"\n",
-        )
-        wrapper.toFile().setExecutable(true)
+        // The shared, already-warmed wrapper (a fresh script's first exec can queue behind macOS's scan for a long
+        // time); only its body is rewritten. The body is sourced by the script's own shell, so `[ -t 1 ]` sees the same stdout.
+        val wrapper = RtlumeSharedFakeExecutable.named("$name-wrapper")
+        wrapper.install("if [ -t 1 ]; then echo STDOUT_IS_TTY; else echo STDOUT_IS_PIPE; fi\nexec \"$realPath\" \"\$@\"\n")
         val settings = RtlumeSettings.getInstance()
         val originalPath = getPath(settings)
-        setPath(settings, wrapper.toString())
+        setPath(settings, wrapper.path)
         try {
             val configuration = sourceFileConfiguration(dir, dir.resolve("tb.sv"))
 

@@ -11,6 +11,7 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
 import com.intellij.testFramework.PlatformTestUtil
 import dev.rtlume.RtlumePlatformTestCase
+import dev.rtlume.exec.RtlumeSharedFakeExecutable
 import dev.rtlume.lint.RtlumeVerilatorLintService.Outcome
 import dev.rtlume.project.RtlumeCompilationSource
 import dev.rtlume.project.RtlumeProjectSettings
@@ -31,7 +32,7 @@ import java.util.concurrent.atomic.AtomicReference
 class RtlumeVerilatorLintServiceTest : RtlumePlatformTestCase() {
 
     private lateinit var dir: File
-    private lateinit var script: File
+    private val fake = RtlumeSharedFakeExecutable.named("fake-verilator")
     private lateinit var service: RtlumeVerilatorLintService
 
     private var savedEnabledValue = false
@@ -49,7 +50,7 @@ class RtlumeVerilatorLintServiceTest : RtlumePlatformTestCase() {
         service = RtlumeVerilatorLintService.getInstance(project)
         savedRootProvider = service.projectRootProvider
         savedTimeoutMs = service.timeoutMs
-        // A freshly written script's first exec can stall for tens of seconds under load.
+        // Generous: the fake is warmed up once per JVM, this only covers a loaded machine.
         service.timeoutMs = 60_000
         service.clearCacheForTest()
         service.projectRootProvider = { dir.toPath() }
@@ -67,25 +68,11 @@ class RtlumeVerilatorLintServiceTest : RtlumePlatformTestCase() {
         File(dir, "build.f").writeText("a.sv\n")
         settings.buildFile = File(dir, "build.f").absolutePath
         installFake(fixture = null, exitCode = 0)
-        warmUpFake()
-    }
-
-    /**
-     * macOS scans a freshly written script on its first exec (0.3-4 s when many new files are exec'd at once).
-     * Run it once up front so a short `timeoutMs` in a test does not start its clock inside that scan.
-     * Bounded: a stuck warm-up is killed instead of hanging setUp.
-     */
-    private fun warmUpFake() {
-        val p = ProcessBuilder(script.path).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
-        if (!p.waitFor(120, java.util.concurrent.TimeUnit.SECONDS)) {
-            p.destroyForcibly().waitFor()
-        }
-        for (n in listOf("pid", "count", "cwd", "argv")) File(dir, n).delete()
     }
 
     override fun tearDown() {
         try {
-            service.clearCacheForTest() // cancels and waits for an in-flight run before the fake goes away
+            service.clearCacheForTest() // cancels and waits for an in-flight run before dir (its count/pid/argv files) goes away
             val settings = RtlumeProjectSettings.getInstance(project)
             settings.verilatorLintEnabled = savedEnabledValue
             settings.compilationSource = savedSource
@@ -107,23 +94,20 @@ class RtlumeVerilatorLintServiceTest : RtlumePlatformTestCase() {
                 f.writeBytes(javaClass.getResourceAsStream("/verilator/$it")!!.use { s -> s.readBytes() })
             }
         }
-        script = File(dir, "fake-verilator").apply {
-            writeText(
-                buildString {
-                    appendLine("#!/bin/sh")
-                    appendLine("echo \$\$ > '${File(dir, "pid").path}'")
-                    appendLine("echo x >> '${File(dir, "count").path}'")
-                    appendLine("pwd > '${File(dir, "cwd").path}'")
-                    appendLine("for a in \"\$@\"; do printf '%s\\n' \"\$a\" >> '${File(dir, "argv").path}'; done")
-                    appendLine(body)
-                    if (fixtureFile != null) appendLine("cat '${fixtureFile.path}' >&2")
-                    appendLine("echo '%Error: ignored on stdout'")
-                    appendLine("exit $exitCode")
-                },
-            )
-            setExecutable(true)
-        }
-        RtlumeSettings.getInstance().verilatorPath = script.absolutePath
+        // Only the shared fake's body changes; the preamble paths are this test's temp dir.
+        fake.install(
+            buildString {
+                appendLine("echo \$\$ > '${File(dir, "pid").path}'")
+                appendLine("echo x >> '${File(dir, "count").path}'")
+                appendLine("pwd > '${File(dir, "cwd").path}'")
+                appendLine("for a in \"\$@\"; do printf '%s\\n' \"\$a\" >> '${File(dir, "argv").path}'; done")
+                appendLine(body)
+                if (fixtureFile != null) appendLine("cat '${fixtureFile.path}' >&2")
+                appendLine("echo '%Error: ignored on stdout'")
+                appendLine("exit $exitCode")
+            },
+        )
+        RtlumeSettings.getInstance().verilatorPath = fake.path
     }
 
     private fun lintOnce(): Outcome? =
@@ -186,10 +170,19 @@ class RtlumeVerilatorLintServiceTest : RtlumePlatformTestCase() {
         assertTrue(File(dir, "argv").readLines().contains("-DW=\$clog2(8)"))
     }
 
+    /** A private script (never the shared fake) whose interpreter is missing, so exec fails; verilatorPath points at it. */
+    private fun brokenScript(): File {
+        val f = File(dir, "broken-verilator").apply {
+            writeText("#!/nonexistent/interp\n")
+            setExecutable(true)
+        }
+        RtlumeSettings.getInstance().verilatorPath = f.absolutePath
+        return f
+    }
+
     fun testStartFailureIsConfigProblem() {
         // Executable (resolver says Found) but the interpreter is missing, so exec fails.
-        script.writeText("#!/nonexistent/interp\n")
-        script.setExecutable(true)
+        brokenScript()
         val outcome = lint()
         assertTrue("was $outcome", outcome is Outcome.ConfigProblem)
         assertTrue((outcome as Outcome.ConfigProblem).text, outcome.text.startsWith("failed to start verilator"))
@@ -394,10 +387,9 @@ class RtlumeVerilatorLintServiceTest : RtlumePlatformTestCase() {
 
     fun testChangedExecutablePathReruns() {
         lint()
-        val other = File(dir, "fake-verilator-2")
-        script.copyTo(other, overwrite = true)
-        other.setExecutable(true)
-        RtlumeSettings.getInstance().verilatorPath = other.absolutePath
+        val other = RtlumeSharedFakeExecutable.named("fake-verilator-2")
+        other.install("echo x >> '${File(dir, "count").path}'\nexit 0\n")
+        RtlumeSettings.getInstance().verilatorPath = other.path
         lint()
         assertEquals(2, callCount())
     }
@@ -417,10 +409,17 @@ class RtlumeVerilatorLintServiceTest : RtlumePlatformTestCase() {
 
     fun testStartFailureRerunsEachTime() {
         // Same key both times: the second call must try to start again, so it sees the repaired script.
-        script.writeText("#!/nonexistent/interp\n")
-        script.setExecutable(true)
+        val broken = brokenScript()
         assertTrue(lint() is Outcome.ConfigProblem)
-        script.writeText("#!/bin/sh\necho x >> '${File(dir, "count").path}'\nexit 0\n")
+        broken.writeText("#!/bin/sh\necho x >> '${File(dir, "count").path}'\nexit 0\n")
+        // Rewritten in place, but be safe against a fresh assessment: exec it once here, bounded, outside the
+        // service's timeout. The warm-up's own count line is dropped.
+        val p = ProcessBuilder(broken.path).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+        if (!p.waitFor(5, TimeUnit.MINUTES)) {
+            p.destroyForcibly()
+            error("warm-up exec of ${broken.path} did not finish in 5 min")
+        }
+        File(dir, "count").delete()
         assertEquals(Outcome.Messages(emptyList()), lint())
         assertEquals(1, callCount())
     }

@@ -5271,7 +5271,26 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - C3a 三次閘門紅在三個不同的無關測試（Darkfield ×2、Hierarchy、iverilog wrapper）。為了排除 C3a 的影響，在複本跑 A/B：完整 `:plugin:test`，A = 拿掉 `RtlumeRealVerilatorLintTest.kt`，B = 保留，交替各 4 次（`ab_c3.sh`，log `ab_{A,B}_N.log`，在當時 session 的 scratchpad）。
   - A/B 結果：A 4/4 綠（881 條）、B 4/4 綠（885 條），負載 4～13。沒有證據顯示 C3a 讓其他測試變不穩。
   - 閘門第 4 次 EXIT 0（`BUILD SUCCESSFUL in 2m 56s`）。C3a commit、push。
-  - 接手點：看 CI（第一次在 CI 裝 apt verilator 5.020）。綠了就依上方「C3b 測繪結果」派 C3b。
+  - C3a（`5d0b8ea`）CI run `38612993197` 綠，CI 上是 `Verilator 5.020 (Debian 5.020-1)`。
+- C3b 再切兩份，依序派（避免同時跑 gradle）：
+  - C3b-1：test 共用 helper（JVM 共用、暖機過的 `sh` 假執行檔＋被 source 的 body），套到 `RtlumeVerilatorLintServiceTest`、`RealIverilogRunConfigurationTest` 的兩條 wrapper 測試。annotator 的 `FakeVerilator` 已冷讀過，不搬。
+  - C3b-2：Darkfield python 假 server。
+  - **接手點**：C3b-1 implementer 已派，不准 `git add`，交件後 `git diff`（含未追蹤新檔）= C3b-1 batch1（未冷讀）。
+  - 第一個 implementer 動手前因 API 連線錯誤斷掉（工作樹沒動），重派。
+  - C3b-1 交件（batch1 = `git diff`＋未追蹤 `exec/RtlumeSharedFakeExecutable.kt`，**未冷讀**）：
+    - helper：`RtlumeSharedFakeExecutable.named(name)`（JVM 內同名同實例）、`path`、`install(text)`，行為照 `FakeVerilator`。
+    - service 測試：共用 `fake-verilator`、第二路徑 `fake-verilator-2`、拿掉 `warmUpFake()`。壞 shebang 兩條改用 `dir` 下獨立的 `broken-verilator`；`testStartFailureRerunsEachTime` 修回後自己暖機一次，再刪 `count`。
+    - iverilog：`vvp-wrapper`、`iverilog-wrapper` 各一支，body `exec` 真的執行檔。
+    - 正常跑 109/109 綠。放大（`timeoutMs` 100、`runToCompletion` 2 s）：63 條中 4 條紅，都是 body 要 `sleep 2～4` 的單飛／取消測試，在 100 ms 下必然逾時，屬預期。再拿掉暖機：多紅 3 條（各自第一次 exec 的測試）。iverilog 兩條拿掉暖機也沒紅，修法有效性在 iverilog 那邊沒被證明。
+  - 第 1 輪冷讀（C3b-1 batch1，已 stage）：沒有 🔴。reviewer 實測（無負載）：壞 shebang 新檔 exec 失敗只要 1～13 ms，不排掃描；失敗後原地修好，第一次成功 exec 仍要約 150 ms（失敗不算暖機，所以 `testStartFailureRerunsEachTime` 自己暖機是必要的）；成功 exec 過的檔原地改寫後再 exec 約 5 ms，不重掃。
+    - 修（主對話，batch2 = `git diff`）：🟡-1 helper 暖機失敗沒被記住，service 測試在欄位初始化呼叫 `named()`，52 條會各重試一次（最壞 52×5 分鐘）→ map 存 `Result`，失敗也快取；⚪-2 拿掉沒用到的 `val broken`；⚪-3 tearDown 註解改成保護 `dir`。
+    - 不修：⚪-4 `install()` 不是原子寫入（目前不可達，annotator 範本相同）；⚪-6 vvp wrapper 拿掉 `exec` 不會紅（HEAD 就這樣）；⚪-7 `computeIfAbsent` 持鎖阻塞（測試單執行緒）；⚪-8 helper 與 `FakeVerilator` 重複、helper 沒有自己的單元測試。
+    - ⚪-5：iverilog 兩條的修法是**合理的防禦，不是已證實的修復**（原本 30 s 失敗的根因沒有直接證據；無負載下新檔第一次 exec 只要 135～200 ms，放大到 2 s 也分不出差別）。
+    - reviewer 的 mutation 清單 M1–M10 在 scratchpad 外沒有存，收斂後主對話要跑的是：M2（`other.path`→`fake.path`）、M3（快取 start 失敗）、M4（刪 `count.delete()`）、M5／M6（`brokenScript()` 改成好腳本／指向共用那支）、M7（`install` no-op）、M8（`named` 忽略名稱）、M9（wrapper 無條件印 TTY）。
+  - 第 2 輪冷讀（batch2，已 stage）：**沒有要改的，審查迴圈結束。** batch2 下受影響三類別 109/109 綠。4 項 ⚪ 不修：`runCatching` 連 `Error`／`InterruptedException` 也快取（Gradle test worker 每次執行一個 JVM，不跨次）；`getOrThrow()` 重拋同一個物件、堆疊是第一個呼叫者的（訊息含路徑，找得到根因）；shutdown hook 註冊前失敗會漏 temp 目錄（batch1 就有，最多 1 個）；tearDown 註解漏寫 `cwd`。Result 快取本身黑箱不可觀測（沒有 helper 單元測試）。
+  - 收尾 mutation（主對話，複本，`mutc3b1.py`）8 條全紅且位置符合預期：M2、M8 → `testChangedExecutablePathReruns`；M3、M4 → `testStartFailureRerunsEachTime`；M5、M6 → 兩條 start-failure；M7 → 28 條含 iverilog 兩條；M9 → iverilog 兩條。
+  - 閘門 EXIT 0（`BUILD SUCCESSFUL in 2m 41s`）。C3b-1 commit、push。
+  - **接手點**：看 C3b-1 的 CI。綠了就派 C3b-2（Darkfield python 假 server，見「C3b 測繪結果」第 1 處與修法方向）。
 
 **C3b 測繪結果（surveyor，2026-10-15）**
 - 真的「新建可執行檔再 exec」的只有三處（都是 shebang 直接 exec，腳本本身就是被掃描的新檔）：
