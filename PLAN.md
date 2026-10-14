@@ -5290,7 +5290,13 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 第 2 輪冷讀（batch2，已 stage）：**沒有要改的，審查迴圈結束。** batch2 下受影響三類別 109/109 綠。4 項 ⚪ 不修：`runCatching` 連 `Error`／`InterruptedException` 也快取（Gradle test worker 每次執行一個 JVM，不跨次）；`getOrThrow()` 重拋同一個物件、堆疊是第一個呼叫者的（訊息含路徑，找得到根因）；shutdown hook 註冊前失敗會漏 temp 目錄（batch1 就有，最多 1 個）；tearDown 註解漏寫 `cwd`。Result 快取本身黑箱不可觀測（沒有 helper 單元測試）。
   - 收尾 mutation（主對話，複本，`mutc3b1.py`）8 條全紅且位置符合預期：M2、M8 → `testChangedExecutablePathReruns`；M3、M4 → `testStartFailureRerunsEachTime`；M5、M6 → 兩條 start-failure；M7 → 28 條含 iverilog 兩條；M9 → iverilog 兩條。
   - 閘門 EXIT 0（`BUILD SUCCESSFUL in 2m 41s`）。C3b-1 commit、push。
-  - **接手點**：看 C3b-1 的 CI。綠了就派 C3b-2（Darkfield python 假 server，見「C3b 測繪結果」第 1 處與修法方向）。
+  - C3b-1（`d9d32ff`）CI run `38655176864` 綠。
+  - **接手點（2026-10-15）**：派 C3b-2 implementer（Darkfield python 假 server，見「C3b 測繪結果」第 1 處與修法方向）。要點：
+    - `RtlumeStdioFakeServerDarkfieldTest.kt:46-50` 每條把 `stdio_fake_server.py` 複製到新 temp 目錄。改成 JVM 共用目錄，腳本暖機一次（先實測 stdin 關閉時 server 會不會自己結束，暖機要有上限）。
+    - 腳本用 `os.path.abspath(__file__)` 的目錄找 `scenario.json`、`received.jsonl`（`stdio_fake_server.py:12-15`，append 模式）。`setUp` 重寫 `scenario.json`、清空 `received.jsonl`。`serverDir`（`:29`）要改指共用目錄。
+    - `RtlumeHeavyLspTestCase.kt:150` 的洩漏檢查靠 `commandLine` 含 `stdio_fake_server.py`，要保持成立。
+    - 放大驗證：`openFileAndWaitForLspClient` 的 30 s 暫改小，修後綠、拿掉暖機紅。
+    - 之後照流程：冷讀 → mutation → 閘門 → commit → push → CI。C3b-2 收完，M11 結案（README 功能清單補 verilator lint）。
 
 **C3b 測繪結果（surveyor，2026-10-15）**
 - 真的「新建可執行檔再 exec」的只有三處（都是 shebang 直接 exec，腳本本身就是被掃描的新檔）：
