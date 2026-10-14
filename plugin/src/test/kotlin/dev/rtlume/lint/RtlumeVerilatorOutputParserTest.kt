@@ -396,4 +396,44 @@ class RtlumeVerilatorOutputParserTest {
         // reading the byte column as a char column would land at offset 77
         assertTrue(77 != s.start)
     }
+
+    @Test
+    fun `always_ff multidriven repeats the primary location with empty text and keeps source line and marker`() {
+        val text = resource("multidriven-always-ff")
+        // The test premise: line 3 is the empty-text repeat of the primary location; editors strip this trailing space.
+        assertTrue("line 3 was: [${text.lines()[2]}]", text.lines()[2].endsWith(": "))
+        val m = RtlumeVerilatorOutputParser.parse(text).single()
+        assertEquals("MULTIDRIVEN", m.code)
+        assertEquals("/proj/m.sv", m.path)
+        assertEquals(3, m.line)
+        assertEquals(28, m.column)
+        assertEquals(1, m.markerLength)
+        assertEquals("  always_ff @(posedge clk) y <= ~a;", m.sourceLine)
+    }
+
+    @Test
+    fun `repeated location with empty text but another column is still secondary`() {
+        val text = "%Warning-X: /p/a.sv:3:5: primary\n                      /p/a.sv:3:6: \n    3 | abc\n      |  ^~~\n"
+        val m = RtlumeVerilatorOutputParser.parse(text).single()
+        assertNull(m.sourceLine)
+        assertNull(m.markerLength)
+    }
+
+    @Test
+    fun `repeated location with another line or path is still secondary`() {
+        for (loc in listOf("/p/a.sv:4:5: ", "/p/b.sv:3:5: ")) {
+            val text = "%Warning-X: /p/a.sv:3:5: primary\n                      $loc\n    3 | abc\n      |  ^~~\n"
+            val m = RtlumeVerilatorOutputParser.parse(text).single()
+            assertNull(loc, m.sourceLine)
+            assertNull(loc, m.markerLength)
+        }
+    }
+
+    @Test
+    fun `repeated location with non-empty text is still secondary`() {
+        val text = "%Warning-X: /p/a.sv:3:5: primary\n                      /p/a.sv:3:5: ... Location of other\n    3 | abc\n      |  ^~~\n"
+        val m = RtlumeVerilatorOutputParser.parse(text).single()
+        assertNull(m.sourceLine)
+        assertNull(m.markerLength)
+    }
 }

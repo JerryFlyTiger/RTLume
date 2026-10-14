@@ -67,6 +67,20 @@ class RtlumeVerilatorLintServiceTest : RtlumePlatformTestCase() {
         File(dir, "build.f").writeText("a.sv\n")
         settings.buildFile = File(dir, "build.f").absolutePath
         installFake(fixture = null, exitCode = 0)
+        warmUpFake()
+    }
+
+    /**
+     * macOS scans a freshly written script on its first exec (0.3-4 s when many new files are exec'd at once).
+     * Run it once up front so a short `timeoutMs` in a test does not start its clock inside that scan.
+     * Bounded: a stuck warm-up is killed instead of hanging setUp.
+     */
+    private fun warmUpFake() {
+        val p = ProcessBuilder(script.path).redirectErrorStream(true).redirectOutput(ProcessBuilder.Redirect.DISCARD).start()
+        if (!p.waitFor(120, java.util.concurrent.TimeUnit.SECONDS)) {
+            p.destroyForcibly().waitFor()
+        }
+        for (n in listOf("pid", "count", "cwd", "argv")) File(dir, n).delete()
     }
 
     override fun tearDown() {
@@ -391,13 +405,14 @@ class RtlumeVerilatorLintServiceTest : RtlumePlatformTestCase() {
     fun testTimeoutIsNegativeCachedUntilCountChanges() {
         installFake(null, exitCode = 0, body = "exec sleep 30")
         service.timeoutMs = 2000
-        assertNull(lintOnce())
+        val r1 = lintOnce()
+        assertNull(r1)
         val n = callCount()
         assertNull(lintOnce())
-        assertEquals(n, callCount())
+        assertEquals("n=$n", n, callCount())
         runWriteAction { VfsUtil.saveText(vfile(File(dir, "a.sv")), "module a; wire y; endmodule\n") }
         assertNull(lintOnce())
-        assertEquals(n + 1, callCount())
+        assertEquals("n=$n", n + 1, callCount())
     }
 
     fun testStartFailureRerunsEachTime() {

@@ -62,6 +62,15 @@ object RtlumeVerilatorOutputParser {
         /** True once a secondary-location line was seen: later markers belong to it, not to us. */
         var inSecondary = false
 
+        /** True for an indented location line equal to ours in path, line and column, with an empty text. */
+        fun isPrimaryRepeat(indentedLine: String): Boolean {
+            val loc = LOCATION_REGEX.matchEntire(indentedLine.trimStart()) ?: return false
+            return loc.groupValues[4].isBlank() &&
+                loc.groupValues[1] == path &&
+                loc.groupValues[2].toIntOrNull() == line &&
+                loc.groupValues[3].toIntOrNull() == column
+        }
+
         fun build() = RtlumeVerilatorMessage(isError, code, path, line, column, markerLength, text, sourceLine)
     }
 
@@ -108,7 +117,9 @@ object RtlumeVerilatorOutputParser {
                 continue
             }
             if (SECONDARY_LOCATION_REGEX.matches(line)) {
-                b.inSecondary = true
+                // Some warnings (MULTIDRIVEN in always_ff) repeat the primary location with an empty
+                // text right before the primary's source line: that is the primary, not a secondary.
+                if (!b.isPrimaryRepeat(line)) b.inSecondary = true
                 continue
             }
             if (!b.inSecondary && b.markerLength == null) {

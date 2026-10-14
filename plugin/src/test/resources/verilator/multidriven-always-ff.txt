@@ -1,0 +1,10 @@
+%Warning-MULTIDRIVEN: /proj/m.sv:3:28: Variable written to in always_ff also written by other process (IEEE 1800-2023 9.2.2.4): 'y'
+                                : ... note: In instance 'm'
+                      /proj/m.sv:3:28: 
+    3 |   always_ff @(posedge clk) y <= ~a;
+      |                            ^
+                      /proj/m.sv:2:28: ... Location of other write
+    2 |   always_ff @(posedge clk) y <= a;
+      |                            ^
+                      ... For warning description see https://verilator.org/warn/MULTIDRIVEN?v=5.052
+                      ... Use "/* verilator lint_off MULTIDRIVEN */" and lint_on around source to disable this message.

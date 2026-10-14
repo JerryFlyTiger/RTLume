@@ -111,6 +111,14 @@
             language="Verilog"
             implementationClass="dev.rtlume.lint.RtlumeVeribleLintAnnotator"/>
 
+        <!-- PLAN.md M11-C2: optional verilator lint over the build filelist, off by default. -->
+        <externalAnnotator
+            language="SystemVerilog"
+            implementationClass="dev.rtlume.lint.RtlumeVerilatorLintAnnotator"/>
+        <externalAnnotator
+            language="Verilog"
+            implementationClass="dev.rtlume.lint.RtlumeVerilatorLintAnnotator"/>
+
         <!-- PLAN.md §4 M5b spec 2/4: iverilog/vvp Run Configuration. -->
         <configurationType implementation="dev.rtlume.run.iverilog.RtlumeIverilogConfigurationType"/>
         <runConfigurationProducer implementation="dev.rtlume.run.iverilog.RtlumeIverilogRunConfigurationProducer"/>

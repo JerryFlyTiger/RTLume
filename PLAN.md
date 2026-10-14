@@ -5101,6 +5101,143 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - C1a（`3b0ec3c`）已 push，CI run `38266214586` 綠（17 分鐘）。
   - 交給 C2：`lint()` 回 null 一律靜默（⚪6）。C2 的測試若把 `verilatorLintEnabled` 設成 true，每個 `configureByText` 的 VFS 事件都會觸發 `restart()`。
 
+**M11-C2 規格決定（2026-10-14 主對話）**
+- C1b（`4288b8f`）還沒 push。C2 跟 CI 平行開工：C2 只新增 annotator 並改 `plugin.xml`、parser，不動服務。CI 若紅，修在服務，跟 C2 不衝突。
+- G1 `RtlumeVerilatorLintAnnotator`（`lint/`），照 `RtlumeVeribleLintAnnotator` 的骨架：
+  - 3 參數 `collectInformation` 直接轉 1 參數（不受 `hasErrors` 影響）。
+  - `collectInformation`：`verilatorLintEnabled` 關 → null。不是 RTLume 檔 → null。**`.vh`／`.svh` 照跑**：verilator 是整個 filelist 一起 lint，標頭裡的警告帶的是標頭自己的路徑。收集 project 與檔案路徑。
+  - `doAnnotate`：呼叫 `RtlumeVerilatorLintService.lint()`，依 Outcome 分派（G2），回傳「屬於這個檔案的訊息」。PCE 重丟。
+  - `apply`：用 apply 當下的 document 換算位置（G4），`HighlightSeverity.WARNING`，訊息 `[verilator CODE] text`。
+- G2 Outcome 分派（抽成 `internal` 純函式，好測）：
+  - `Disabled` → 不通知，null。
+  - `NotFound(p)` → `notifyVerilatorNotFound(project, p)`，null。
+  - `NeedsBuildFile` → `notifyVerilatorNeedsBuildFile`，null。
+  - `Skipped(reason)` → `LOG.info`，不通知，null。
+  - `ConfigProblem(text)` → `notifyVerilatorLintFailed(project, text)`，null。
+  - `Messages` → 依 G3 過濾。
+  - `lint()` 回 null → 靜默，null（逾時、被取代都不通知）。
+- G3 過濾（D4）：`!isError`、`code != null`、`path != null`、`line != null`，且路徑等於目前檔案。
+  - 路徑比對：兩邊 `Path.normalize()` 相等就算；不等時兩邊都存在就比 `toRealPath()`（macOS 的 `/tmp` → `/private/tmp`），IOException 當不等。
+  - 檔案沒有 nio path（light fixture 的 `temp:`）就比 `VirtualFile.path` 字串。測試需要的話加 `internal` 接縫，不要為了測試改產品語意。
+- G4 位置（D5）：
+  - `line` < 1 或超過 `document.lineCount` → 丟掉這則。
+  - `column` 為 null → 標整行。否則 `RtlumeVerilatorOutputParser.toLineSpan(該行文字, column, markerLength)`。
+  - 結果為空範圍（空行）→ 長度 0 的範圍放在行首，加 `afterEndOfLine()`。平台若不接受，改成跳過，並在交件時說明。
+  - 文件有未存檔修改時照樣標（D6），範圍一律在目前文件那一行之內。
+  - **不要**拿 `sourceLine` 跟文件原文比相等（它是 verilator 淨化過的文字）。
+- G5 `plugin.xml`：照 verible，SystemVerilog、Verilog 各註冊一次。
+- G6 parser F1（M11-A／B 第 3 輪留的）：MULTIDRIVEN「written to in always_ff also written by other process」那種格式，主位置的原始碼行之前多一行「跟主位置相同、文字為空」的位置行，被當成 secondary，主訊息的 `sourceLine`、`markerLength` 變 null。
+  - 修法：位置行跟目前主訊息的路徑、行、欄都相同且文字為空時，不設 `inSecondary`。
+  - 先看 `test/resources/verilator/multidriven.txt` 有沒有這種格式。沒有就用本機 verilator 5.052 錄一份（錄法照既有 fixture：只要 stderr）。
+- 測試：
+  - 純函式：G2 每個分支（通知用既有的 `RtlumeLspNotificationTest` 那套觀測法）、G3 每個條件與路徑比對、G4 每個邊界（行 0、行越界、欄 null、空行、中文行、標記超出行尾）。
+  - 整合：至少一條用 C1b 測試的假 verilator 寫法，從開檔到出現 annotation。若 light 測試裡 `doAnnotate` 跑在 EDT，`lint()` 的 `assertIsNonDispatchThread` 會炸，這時改成在背景執行緒呼叫分派函式驗證，交件時說明。
+  - C2 的測試若把 `verilatorLintEnabled` 設成 true，每個 `configureByText` 的 VFS 事件都會觸發 `restart()`。
+- 不在 C2：real 測試、CI／閘門（C3）。
+
+**M11-C2 實作與冷讀（2026-10-14）**
+- implementer 交件（自報約 38 次工具呼叫）：annotator 約 150 行、測試 32 條，parser G6 加 4 條測試，新 fixture `multidriven-always-ff.txt`，`plugin.xml` +8。
+  - `doAnnotate` 在 `doHighlighting()` 下不在 EDT，沒用備案。空範圍用 `afterEndOfLine()`，平台接受，有整合測試。
+  - 自報 mutation 14 條全紅。沒做：G3 `line == null`、`nioPath == null` 的字串比對、G6 路徑比對。
+  - 疑點：`samePath` 的 IOException 分支沒測；`isPrimaryRepeat` 路徑字串全等；沒驗未存檔修改。
+- ⚠️ C1b 測試偶發紅：`RtlumeVerilatorLintServiceTest.testTimeoutIsNegativeCachedUntilCountChanges` 跑 `lint.*` 時紅一次（`expected:<1> but was:<0>`），單獨重跑綠。C2 沒動服務。原因未查，C2 commit 前要處理（至少判斷是測試競態還是產品碼）。
+- batch1 = C2 全部＋這段 PLAN，已 `git add -A`，送第 1 輪 reviewer。
+- 第 1 輪冷讀（batch1，已 stage）：沒有 🔴。reviewer 用真 verilator 5.052 與探針整合測試實測。探針檔在 scratchpad `probes-annotator-tests.kt.txt`。
+  - 修（修復輪 1，batch2 = `git diff`）：
+    - 🟡F1：verilator 印**相對路徑**時警告被丟掉。情境：標頭在專案根（verilator 的 cwd），`+incdir` 沒涵蓋，靠隱含的 `.` 找到，印成 `h.svh:1:15:`。`Files.exists` 對的是 JVM cwd。修法：`Info` 加 `baseDir`（取服務的 `projectRootProvider()`，跟服務的 `workDir` 同源），`samePath` 在相對路徑且 `baseDir != null` 時先 `baseDir.resolve(raw)` 再 normalize。補整合測試（磁碟上的 `h.svh`，假 verilator 印相對路徑）與兩條純函式測試（同檔 true、子目錄 false）。
+    - ⚪F2：`samePath` 對每則訊息做 4 次檔案系統呼叫。改成依相異 `path` 分組比一次，目前檔案的 `toRealPath()` 只算一次。
+    - ⚪F3：拿掉兩個 `Files.exists` 前置檢查，讓 catch 真的接 `NoSuchFileException`，`testNonexistentDifferentPathsAreNotEqualAndDoNotThrow` 就守住 catch。
+    - ⚪F4：補整合測試：`.v` 檔（守 `language="Verilog"` 註冊）、`.svh` 照跑、磁碟檔＋symlink 路徑（守 `Info.nioPath` 接線）、行號越界不炸（守 `apply` 的 `?: continue`）、標註的起訖 offset 與文字（守 `.range`）、直接呼叫 3 參數 `collectInformation(file, editor, true)` 不回 null。
+    - ⚪F5：fixture `multidriven-always-ff.txt` 第 3 行的行尾空白是 G6 測試的前提。測試加斷言確認該行以 `": "` 結尾，避免被編輯器刪掉後空轉。
+    - ⚪F7：`Messages` 過濾後 `.distinct()`。平台不去重；verilator 實測自己會去重，屬保險。
+    - C1b 偶發紅：根因是測試計時競態。macOS 對新寫腳本第一次 exec 會掃描，延遲 0.3～4 秒，`timeoutMs = 2000` 的時鐘在 process handler 建好後才起算，腳本還沒寫 `count` 就被殺。同時 exec 很多新檔時才會發生（純 CPU 負載不會）。reviewer 用新腳本風暴 A/B 重現（未修紅 2 次、修後 5/5 綠）。修法：`RtlumeVerilatorLintServiceTest.setUp` 結尾 `warmUpFake()`（跑一次腳本再刪 `pid`、`count`、`cwd`、`argv`）；`:400` 的斷言帶訊息 `"r1=$r1 n=$n"`。只動測試。
+  - 不修：
+    - ⚪F6：`Skipped` 每次 daemon pass 寫一行 `LOG.info`。只是雜訊，info 級別，留著方便診斷。
+    - ⚪F8：`normalize()` 是字面運算，「symlink 目錄＋`..`」會判錯。罕見。
+    - `:294` 的 early return 暖機後可改硬斷言：不改，避免多一個新的偶發紅來源。
+  - 不可觀測／等價（不跑）：刪 `verilatorLintEnabled`／`isRtlumeFile` 守衛（服務與註冊已擋）、刪 `Skipped` 的 log、`?: return false`→`?: ""`、空行 `TextRange(lineStart, lineStart)`→`(start, end)`、`isBlank`→`isEmpty`、`apply` 的 `code ?: continue`。
+  - mutation 清單（主對話收斂後跑）：reviewer 第 1 輪 M1–M25（含 M5b／M5c／M8b／M10b／M10c／M13b／M17b／M17c），加上修復輪應補上的 S1–S7（`language="Verilog"`、nioPath 傳 null、`?: continue`→`!!`、整行範圍、跳過 `.vh`/`.svh`、刪 3 參數 overload、拿掉 `baseDir.resolve`），以及 F3 修後「刪 catch」應紅。M18 前先確認 fixture 行尾空白還在。
+  - 修復輪 1 交件（29 次工具呼叫）：annotator 測試 43 條、`lint.*` 159 條綠（56 秒），沒有 `w:`。
+    - 結構：annotator 內新增 private `FileIdentity`（目前檔案的 `toRealPath()` lazy 算一次），`ownWarnings` 依相異 `path` 比一次。`samePath`／`isOwnWarning` 多選用參數 `baseDir`。
+    - 自報 mutation 10 條全紅：S1–S7、F3 刪 catch、F7 拿掉 `distinct`、F5 刪行尾空白。
+    - 疑點：目前檔案 `toRealPath()` 失敗（lazy 回 null）的路徑沒有測試；暖機只暖 `setUp` 那份腳本，之後原地改寫的腳本是否仍快（reviewer 第 1 輪實測原地改寫約 6 ms）。
+- batch2 = 修復輪 1 的 `git diff`（不含 PLAN，PLAN 已 stage），送第 2 輪 reviewer。
+- 第 2 輪冷讀（batch2，已 stage）：沒有 🔴，產品碼沒有 bug。reviewer 確認 `baseDir` 與服務 `workDir` 同源（同一個 `projectRootProvider()`，預設 provider 不需 read action）、分組不改語意、3 參數 overload 必要（基類 `hasErrors` 時回 null）。
+  - 偶發紅修法獨立 A/B：64 條執行緒寫新腳本並 exec 的壓力下，未修 6/6 紅、已修 6/6 綠（8、24 條壓力下未修也綠）。原地改寫同一 inode 的 exec 只要 4～6 ms，所以只暖 `setUp` 那份就夠。壓力腳本在 scratchpad `ab.py`（`fixed|unfixed 輪數 執行緒數`，只動複本）。
+  - 修（修復輪 2，batch3 = `git diff`，只動測試）：
+    - 🟡（低）F1 整合測試分不出「baseDir 取自服務 root」和「取自檔案父目錄」。補 `dir/sub/h.svh`、假 verilator 印 `sub/h.svh:2:14` 的測試（reviewer 已驗：父目錄版 mutant 紅）。
+    - ⚪ 補 `baseDir == null`＋相對路徑的純函式測試（守 `baseDir != null` 守衛）。
+    - ⚪ 補 `.vh` 照跑的整合測試。
+    - ⚪ `testOnDiskFileSamePath` 註解改成實情（nioPath 傳 null 時它照綠，接線由 `testOnDiskFileViaSymlink`、`testRelativeHeaderPathInProjectRoot` 守）。
+    - ⚪ `testTimeoutIsNegativeCachedUntilCountChanges` 的訊息拿掉沒資訊量的 `r1`；F5 的 `assertTrue` 加訊息。
+  - 不修：
+    - `FileIdentity.realPath` lazy 內的 catch 行為上多餘（外層 catch 也接得到），只省重複 syscall，保留。
+    - `isOwnWarning`／`samePath` 只有測試在呼叫，跟 production 共用 `hasLocation` 與 `FileIdentity`，組合由整合測試守。
+    - `warmUpFake()` 每條測試多約 0.3 秒；Linux 上 `start()` 若 ETXTBSY 會在 `setUp` 出錯，這個曝險原本就在 `lint()`。
+    - `.distinct()` 不合併「相對與絕對路徑指向同一檔」的重複。
+  - 第 2 輪 mutation 清單（主對話收斂後跑，reviewer 已在複本跑過一次）：拿掉 `baseDir.resolve`、baseDir 傳 null、`resolve(a.fileName)`、刪 `distinct`、刪 `matches` 的 catch、`toRealPath()==` 改 false、nioPath 傳 null、拿掉 `hasLocation &&`、分組 key 寫死、拿掉 `.range`、`?: continue`→`!!`、跳過 `svh`、刪 3 參數 overload、3 參數加 `hasErrors` 閘門、刪 verilator 的 `language="Verilog"`、fixture 拿掉行尾空白、暖機刪檔拿掉 `count`、拿掉 `warmUpFake()`（要 64 條壓力，用 `ab.py`）。修復輪 2 後另加：baseDir 改父目錄、`baseDir!!`、跳過 `vh`。
+  - 不可觀測／等價：lazy 內 catch、`distinct` 移到 filter 前、`HashMap` 快取本身、暖機刪 `pid`／`cwd`／`argv`。
+- **接手點（2026-10-14，context 過 150K 停在這裡）**：index = batch1＋batch2，兩輪都冷讀過。工作樹乾淨（沒有 unstaged）。C1b（`4288b8f`）還沒 push。下一步依序：
+  1. 派修復輪 2 implementer，照上面「修（修復輪 2）」五條，只動測試，**不准 `git add`**，`git diff` 就是 batch3。
+  2. batch3 交 reviewer 冷讀（只給 `git diff`），收斂為止。
+  3. 主對話跑收尾 mutation：第 1 輪 M1–M25、S1–S7，第 2 輪清單（見上）。每條單獨跑、gradle 包 `timeout 400`、還原掛 `trap`。
+     - 「拿掉 `warmUpFake()`」要在壓力下跑：腳本在 `/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/handoff-m11c2/ab.py`（另有 `jx/Spawn.java`、`probes-annotator-tests.kt.txt`）。`ab.py` 第 4 行的 `S` 寫死舊 session 的 scratchpad，裡面要有 `copy/`（工作樹的 rsync 複本）。用之前把 `S` 改成新 scratchpad，並 `rsync` 一份複本到 `S/copy`。用法 `python3 ab.py fixed|unfixed 輪數 64`。
+  4. `./dev/gate.sh` → commit C2 → 使用者 push → 看 CI → 派 C3（real 測試＋D8）。
+- 修復輪 2 交件：新增 3 條測試（子目錄相對路徑、`baseDir == null`、`.vh`），改 1 段註解、2 處斷言訊息。自報 mutation 3 條全紅。
+- 第 3 輪冷讀（batch3）：**沒有要改的**。3 條 ⚪ 不修：
+  - `testRelativePathWithoutBaseDirIsNotEqual` 兩個斷言走同一路徑。
+  - 擋不住「baseDir 與父目錄聯集」這個假想 mutant。
+  - `.vh` 測試守的是假想退化。
+  - batch3 已 `git add -A`。
+- 收尾 mutation（主對話，2026-10-14）：
+  - 跑在 scratchpad 複本。電池是 `battery.py`，共 48 條，涵蓋 G2–G6、`plugin.xml`、fixture、暖機。
+  - 第 1 輪 M1–M25 的內容上個 session 沒記下來，這次照原始碼逐分支重建。
+  - 基準線：`lint.*` 162/162 綠。
+  - 結果：47 條紅。
+  - `p_repeat_false`、`p_no_blank` 第一版是我寫錯的 mutant，編譯不過。改寫後重跑，兩條都紅。
+  - 🟡 `ap_no_aeol`（`apply` 拿掉 `.afterEndOfLine()`）**存活**。原因是整合測試只檢查行號。
+    - 主對話補 1 行：`testHighlightingEmptyLineWarningIsAccepted` 加 `isAfterEndOfLine` 斷言。這是 batch4，未 stage、**未冷讀**。
+    - 補完後這條 mutant 紅。
+  - 暖機 A/B（64 條執行緒壓力）：拿掉 `warmUpFake()` 3/3 紅，已修版 0/3 紅。`wu_keep_count`（暖機後不刪 `count`）沒加壓力也紅（29 條）。
+  - ⚠️ 偶發紅：`ap_text`、`ap_no_aeol` 跟磁碟檔測試無關，卻讓 `testOnDiskFileSamePath`（兩次）、`testRelativeHeaderPathInSubdirResolvesAgainstProjectRoot`（一次）出現 `expected:<1> but was:<0>`。
+- 偶發紅根因（architect，2026-10-14）：**測試問題，不是產品碼**。
+  - 每個整合測試新建一支 `fake-verilator`。macOS 第一次 exec 新檔時，AppleSystemPolicy 要等 `syspolicyd` 掃描。
+  - 掃描佇列是全機共用的，當時塞著別的專案的 Rust 測試執行檔，其中一支掃了 43 秒。
+  - 三次失敗的 process 都剛好跑滿 60.00 秒才被殺，也就是 `timeoutMs` 到期。系統 log 對到同一個 pid（`ASP: Security policy would not allow process`）。
+  - VFS `restart()` 取代已排除：被取代的執行會立刻取消，不會等 60 秒。
+  - 放大 A/B（`timeoutMs = 100`）：未修 22/22 紅，修後 0/22 紅。修後維持 60 s 跑 1 次，46/46 綠。
+  - 產品端殘留：安裝後第一次 lint 若撞上卡超過 20 s 的掃描，逾時結果會被負快取，下次 VFS 變動才恢復。這是現行規格，不改。
+- 修法（batch4 的一部分，主對話照 architect 的 `fix.diff` 套用）：
+  - annotator 測試改用 JVM 共用的 `FakeVerilator` object。
+  - init 時 exec 一次暖機，上限 5 分鐘，逾時就 `error()`。
+  - 每個測試只改寫被 `.` source 的 `body.sh`。
+  - ~~`setUp` 呼叫 `reset()`，把 body 設成 `exit 3`。~~ 第 4 輪冷讀後刪掉，見下方。
+- 修法的 mutation 清單（除了 M5，都要先把 `setUp` 的 `timeoutMs` 暫改成 100 才看得到）：
+  - M1：拿掉暖機 exec。預期 1 條紅；architect 實跑過。
+  - M2：改回每個測試新建腳本。預期 11 條紅；architect 實跑過。
+  - M3：`reset()` 時重建 script（換新 inode）。預期第一條以外全紅。
+  - M4：拿掉 `reset()`，同時刪掉某條測試的 `installFake`。預期紅，屬於低價值。
+  - M5：`log show --last 5m --predicate 'process == "syspolicyd" AND eventMessage CONTAINS "performScan"'`，預期每個 JVM 最多掃一次 rtlume-fake-verilator。
+- 交給 C3（不在 C2 做）：
+  - `RtlumeVerilatorLintServiceTest` 每條測試仍新建腳本，再 `warmUpFake()`。每條都要付一次掃描。暖機上限 120 s，超過後**不出聲就繼續**。可以套用同一個 dispatcher 做法。
+  - 其他用 fake 執行檔的測試（verible 等）可能也有同樣暴露，還沒逐一查。
+  - 已確認一例：`RtlumeStdioFakeServerDarkfieldTest` 每條測試把 python 假 server 複製成新的可執行檔。2026-10-15 C2 閘門第 1 次紅在 `testMixedDiagnosticsEachCoverExactlyTheirIdentifier`（「did not open darkfield_mix.sv within 30s」）。同時段 syspolicyd 正在掃別的專案的 Rust 測試執行檔，每支 17～22 秒。PLAN:4882 的 M11-A/B 閘門也紅過同一個症狀。`verilatorLintEnabled` 預設 false，C2 的 annotator 在這個測試裡不會跑。
+- 第 4 輪冷讀（batch4，2026-10-15）：沒有 🔴。採納 3 項，由主對話修（batch5，只動測試）：
+  - F1–F3：`setUp` 的 `FakeVerilator.reset()` 不可觀測。`verilatorPath` 只在 `installFake` 指向 fake，tearDown 會還原，所以忘了 install 的測試根本不會 exec fake。它還讓純函式測試也依賴暖機。它排在 `lateinit` saved 欄位賦值之前，暖機失敗時 tearDown 會連環拋例外。→ 刪掉 `reset()`，init 直接寫暖機 body `exit 3`。上面的 M3、M4 因此作廢。
+  - F4：暖機不檢查 exit code。→ 加 `check(p.exitValue() == 3)`。
+  - F5：`isAfterEndOfLine` 斷言守不住「apply 一律加 afterEndOfLine」。→ `testHighlightingShowsWarningOfOpenFileOnly` 加 `assertFalse(info.isAfterEndOfLine)`。
+  - 不修：init 失敗後其餘測試是 `NoClassDefFoundError`，JDK 17+ 帶 cause，根因找得到；`writeText` 非原子改寫目前不可達；shutdown hook 拿掉沒有測試會紅（只能比對 temp 目錄殘留）。
+- 第 5 輪冷讀（batch5）：**沒有要改的。審查迴圈結束。** 兩個 ⚪ 不修（`exit 3` 與 `== 3` 是兩個字面值；被訊號殺時訊息不會提示）。
+- 修法 mutation（主對話，2026-10-15，scratchpad 複本，`mut4.py`／`mut5.py`）：
+  - `timeoutMs = 100` 基準線 46/46 綠。M1 1 條紅、M2 11 條紅、M3（batch4 版）11 條紅，全部符合預期。
+  - batch5：apply 一律 `afterEndOfLine()` → `testHighlightingShowsWarningOfOpenFileOnly` 紅，失敗訊息就是新斷言。暖機 body 改 `exit 4` → 12 條整合測試紅（`ExceptionInInitializerError`＋`NoClassDefFoundError`），沒有 `UninitializedPropertyAccessException`。
+- 收尾（2026-10-15）：
+  - annotator 類別重跑 10 次（60 s 原設定）：10/10 全綠，沒有 `expected:<1> but was:<0>`。
+  - 閘門第 1 次紅 1 條，是無關的 Darkfield 偶發紅（見上方「交給 C3」）。第 2 次 EXIT 0（`BUILD SUCCESSFUL in 4m 59s`）。
+  - C2 commit。
+- **接手點（2026-10-15）**：C2 已 commit。下一步：使用者 push（C1b `4288b8f` 和 C2 都還沒 push）→ 看 CI → 派 C3（real 測試＋D8，加上「交給 C3」那幾項 fake 執行檔暴露）。
+  - 腳本：新 session scratchpad `/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/4c46bbd9-d503-40d3-94e9-532380196494/scratchpad/`（`mut4.py`、`mut5.py`、`rep10.sh`），複本仍在舊 scratchpad 的 `copy/`。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
