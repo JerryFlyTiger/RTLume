@@ -5297,6 +5297,26 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - `RtlumeHeavyLspTestCase.kt:150` 的洩漏檢查靠 `commandLine` 含 `stdio_fake_server.py`，要保持成立。
     - 放大驗證：`openFileAndWaitForLspClient` 的 30 s 暫改小，修後綠、拿掉暖機紅。
     - 之後照流程：冷讀 → mutation → 閘門 → commit → push → CI。C3b-2 收完，M11 結案（README 功能清單補 verilator lint）。
+  - C3b-2 implementer 已派（背景），不准 `git add`。交件後 `git diff`（含未追蹤新檔）= C3b-2 batch1（未冷讀）。若 session 中斷時工作樹是乾淨的，重派即可。
+  - C3b-2 交件（17 次工具呼叫，batch1 已 stage，只動 `RtlumeStdioFakeServerDarkfieldTest.kt`，**冷讀中**）：
+    - nested `SharedServer`，`by lazy { runCatching { … } }`，失敗也快取。init：共用 temp 目錄＋shutdown hook、複製腳本、寫 `{}` scenario、暖機（stdin `/dev/null`，`waitFor` 5 分鐘，逾時 `destroyForcibly`），暖機後刪 `received.jsonl`。
+    - 沒重用 `RtlumeExecutableWarmup`（它固定帶 `--version`）。
+    - 實測：stdin EOF 時 server 自行結束、exit 0。
+    - 單類別 3/3 綠。`lsp.*` 兩次：一次紅 `RtlumeFakeServerFeatureTest.testRenameOnIdentifierRoutesThroughRealHandlerToFakeServer`（`Thread leaked: DefaultDispatcher-worker … NativeLibraries.load`，無關類別），一次全綠。
+    - 放大（30 s→3 s）：有暖機 3/3 綠；無暖機 3 次 1 紅（紅在類別第一條）。另一次無暖機 30 s 原值也紅一次。**統計力不足，只是跡象。**
+  - 第 1 輪冷讀（batch1，已 stage）：沒有 🔴。
+    - 🟡-2 證據強度：3 對 3 的 Fisher 單尾 p = 0.5，分不開。reviewer 實測（負載 35.9）：新複製的 python 腳本第一次 exec 190～485 ms，第二次起 45～95 ms；重寫旁邊的 `scenario.json`／刪 `received.jsonl` 後再 exec 不重掃。3 s 下第一條紅更可能是冷啟動（heavy project、LSP 初始化）。**定性：合理的防禦，不是已證實的修復**（同 C3b-1 ⚪-5）。要證實就量時間：放大模式下記錄類別第一條 `openFileAndWaitForLspClient` 耗時，有／無暖機各 ≥10 次。這次不做。
+    - 修（主對話，batch2 = `git diff -- plugin/`）：
+      - 🟡-1：`received.jsonl` 的清空沒有被任何斷言釘住，舊的 completion 記錄可能遮住「server 沒收到請求」。→ `testKnownLimitation…` 斷言 `initialize` 剛好 1 筆。實際執行順序 `testKnownLimitation…` 排第二，所以拿掉 setUp 的 delete 會紅（順序依 `getDeclaredMethods`，不保證）。
+      - ⚪-7＋🟡-2：`SharedServer` KDoc 改成「懷疑、未證實；防禦不是修復」，並註明 scenario 只在 server 啟動時讀。
+      - 單類別 3/3 綠。
+    - 不修：⚪-3 暖機在 setUp（EDT）內，`RtlumeRealVerilatorLintTest:68` 有先例；⚪-4 `runCatching` 快取語意同 C3b-1；⚪-5 三套暖機實作重複；⚪-6 tearDown 的 `testDescriptorFactory = null` 與 base 冗餘；⚪-8 `lsp.*` 那次 `Thread leaked: DefaultDispatcher-worker` 無法歸因，閘門再紅就拿 HEAD 量基準紅率。
+    - 不可觀測的防線（不要記成已 mutation 驗證）：失敗快取、shutdown hook、暖機後那次 delete（與 setUp 冗餘）、暖機 exit code 單獨拿掉。
+    - 第 2 輪冷讀（batch2，已 stage）：**沒有要改的，審查迴圈結束。** reviewer 確認腳本在判斷 method 前就記下每則訊息（`stdio_fake_server.py:52-53`），測試內沒有重送 initialize 的路徑。3 項 ⚪ 不修：新斷言防的情境實務上幾乎走不到（`completionItems` 沒回應本來就會丟例外），算便宜的保險，**不是修掉可達的 bug**；KDoc「exec'd once」指的是第一次被評估的 exec；讀 `received.jsonl` 時最後一行可能寫一半（既有，風險極低）。
+    - 收尾 mutation：在 scratchpad 複本 `copy/` 跑 `mutc3b2.py`（背景，log 在 `mut/summary.txt`），含 base、下列各條、reviewer 補的 B（預寫殘留 initialize＋completion）、C1／C2（B 加上刪掉 completion 請求，有斷言應紅、無斷言應綠）、D1–D10（不改，連跑 10 次，新斷言不得偶發紅）。
+    - **mutation 結果（23 次全部符合預期，無殘留 python）**：base 綠；M1、M4、M5、M6、M7、M10 → 3 條紅，訊息各如預期；M2、B、C1 → 只有 `testKnownLimitation…` 紅在新斷言；**C2（拿掉斷言）綠**，證明是新斷言擋住的；M4+M13 綠（exit code 檢查是 M4 的唯一防線）；M9 → `testKnownLimitation…` 紅 `NoSuchFileException`；D1–D10 全綠，新斷言沒有偶發紅。
+    - 閘門第 1 次 EXIT 0（`BUILD SUCCESSFUL in 4m 8s`）。C3b-2 commit、push。
+    - mutation 清單（收斂後主對話跑）：M1 刪 setUp 寫 scenario → 3 條紅；M2 刪 setUp delete → `testKnownLimitation…` 紅在新斷言；M4 刪暖機前寫 `{}` → 3 條紅在 setUp（exited 1）；M4+M13 同時刪 exit code 檢查 → 預期綠；M5 拿掉 `/dev/null` 並把上限改 3 s → 3 條紅 "did not finish"、無殘留 python；M6 上限 1 ms → 同上；M7 拿掉 `setExecutable` → 3 條紅；M9 `serverDir` 指別的目錄 → `testKnownLimitation…` 紅；M10 洩漏檢查字串改掉 → 3 條紅在 "leak check would be blind"。
 
 **C3b 測繪結果（surveyor，2026-10-15）**
 - 真的「新建可執行檔再 exec」的只有三處（都是 shebang 直接 exec，腳本本身就是被掃描的新檔）：

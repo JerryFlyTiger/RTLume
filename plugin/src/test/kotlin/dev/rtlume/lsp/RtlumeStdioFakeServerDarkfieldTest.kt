@@ -1,7 +1,6 @@
 package dev.rtlume.lsp
 
 import com.google.gson.JsonParser
-import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.testFramework.PlatformTestUtil
@@ -9,8 +8,10 @@ import org.eclipse.lsp4j.CompletionItem
 import org.eclipse.lsp4j.CompletionParams
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.TextDocumentIdentifier
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 
 /**
  * PLAN.md M12-3 D2: a python3 stdio fake server (`fake-lsp/stdio_fake_server.py`, scripted by `scenario.json`)
@@ -22,10 +23,9 @@ import java.nio.file.Path
  */
 class RtlumeStdioFakeServerDarkfieldTest : RtlumeHeavyLspTestCase() {
 
-    // A final field on purpose: UsefulTestCase.clearFields nulls every non-final reference field in
-    // super.tearDown(), which would make the cleanup in our own tearDown depend on when it reads it.
-    private val createdDirs = mutableListOf<Path>()
-    private val serverDir get() = createdDirs.single()
+    // No per-test state held in fields: UsefulTestCase.clearFields nulls every non-final reference field in
+    // super.tearDown(). The shared directory lives in the companion object, which clearFields does not touch.
+    private val serverDir: Path get() = SharedServer.get().dir
 
     private val text = "/* 溫度😀 */ wire abc_one; wire abc_two;\n"
     private val oneUtf16 = text.indexOf("abc_one")
@@ -40,14 +40,10 @@ class RtlumeStdioFakeServerDarkfieldTest : RtlumeHeavyLspTestCase() {
 
     override fun setUp() {
         super.setUp()
-        val dir = Files.createTempDirectory("rtlume-stdio-fake")
-        createdDirs.add(dir)
-        // No try/catch needed: UsefulTestCase runs tearDown even when setUp throws, and tearDown deletes createdDirs.
-        val script = dir.resolve("stdio_fake_server.py")
-        val stream = javaClass.getResourceAsStream("/fake-lsp/stdio_fake_server.py")
-            ?: error("missing test resource fake-lsp/stdio_fake_server.py")
-        stream.use { Files.copy(it, script) }
-        assertTrue("could not make the fake server executable", script.toFile().setExecutable(true))
+        // One warmed-up copy of the script for the whole JVM (see SharedServer); each test only rewrites the
+        // scenario and starts from an empty received.jsonl, neither of which is an exec.
+        val shared = SharedServer.get()
+        Files.deleteIfExists(shared.dir.resolve("received.jsonl"))
 
         // Sanity: the fixture must actually have different UTF-16 and byte columns.
         assertTrue(byteCol(oneUtf16) > oneUtf16)
@@ -71,9 +67,9 @@ class RtlumeStdioFakeServerDarkfieldTest : RtlumeHeavyLspTestCase() {
               ]}
             }
         """.trimIndent()
-        Files.writeString(dir.resolve("scenario.json"), scenario)
+        Files.writeString(shared.dir.resolve("scenario.json"), scenario)
 
-        val scriptPath = script.toAbsolutePath().toString()
+        val scriptPath = shared.script.toString()
         RtlumeLspIntegrationProvider.testDescriptorFactory = { project -> RtlumeLspClientDescriptor(project, scriptPath) }
     }
 
@@ -83,10 +79,46 @@ class RtlumeStdioFakeServerDarkfieldTest : RtlumeHeavyLspTestCase() {
             super.tearDown()
         } finally {
             RtlumeLspIntegrationProvider.testDescriptorFactory = null
-            for (dir in createdDirs) {
-                FileUtil.delete(dir.toFile())
-                check(!Files.exists(dir)) { "fake server temp dir was not deleted: $dir" }
+        }
+    }
+
+    /**
+     * JVM-wide copy of the fake server script. macOS assesses every newly created executable on its first exec;
+     * a per-test copy is suspected (not proven) of stalling inside the 30 s client wait under load. So the script
+     * is copied once and exec'd once (bounded warm-up) instead of once per test: a defence, not a verified fix.
+     * The script finds `scenario.json` and `received.jsonl` next to itself; tests rewrite those. It reads
+     * `scenario.json` only when it starts, so rewriting it after the server is up has no effect. A failed
+     * warm-up is cached too.
+     */
+    private class SharedServer private constructor() {
+        val dir: Path = Files.createTempDirectory("rtlume-stdio-fake").toFile().canonicalFile.toPath()
+        val script: Path = dir.resolve("stdio_fake_server.py")
+
+        init {
+            Runtime.getRuntime().addShutdownHook(Thread { dir.toFile().deleteRecursively() })
+            val stream = RtlumeStdioFakeServerDarkfieldTest::class.java.getResourceAsStream("/fake-lsp/stdio_fake_server.py")
+                ?: error("missing test resource fake-lsp/stdio_fake_server.py")
+            stream.use { Files.copy(it, script) }
+            check(script.toFile().setExecutable(true)) { "could not make the fake server executable" }
+            // The script loads scenario.json on start, so it needs one; it exits on stdin EOF (measured ~0.4 s).
+            Files.writeString(dir.resolve("scenario.json"), "{}")
+            val p = ProcessBuilder(script.toString())
+                .redirectInput(ProcessBuilder.Redirect.from(File("/dev/null")))
+                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .start()
+            if (!p.waitFor(5, TimeUnit.MINUTES)) {
+                p.destroyForcibly()
+                error("warm-up exec of $script did not finish in 5 min (macOS exec assessment stuck?)")
             }
+            check(p.exitValue() == 0) { "warm-up exec of $script exited ${p.exitValue()}, expected 0" }
+            Files.deleteIfExists(dir.resolve("received.jsonl"))
+        }
+
+        companion object {
+            private val instance: Result<SharedServer> by lazy { runCatching { SharedServer() } }
+
+            fun get(): SharedServer = instance.getOrThrow()
         }
     }
 
@@ -150,6 +182,13 @@ class RtlumeStdioFakeServerDarkfieldTest : RtlumeHeavyLspTestCase() {
         completionItems(fileUri(psi.virtualFile))
         val received = Files.readAllLines(serverDir.resolve("received.jsonl")).filter { it.isNotBlank() }
             .map { JsonParser.parseString(it).asJsonObject }
+        // received.jsonl is shared across tests (append mode): exactly one initialize proves it holds only this
+        // test's server, so a stale completion record from an earlier test cannot stand in for a missing one.
+        assertEquals(
+            "received.jsonl must hold only this test's session; methods: ${received.map { it.get("method") }}",
+            1,
+            received.count { it.get("method")?.asString == "initialize" },
+        )
         val req = received.firstOrNull { it.get("method")?.asString == "textDocument/completion" }
             ?: error("fake server never received textDocument/completion; received: ${received.map { it.get("method") }}")
         val character = req.getAsJsonObject("params").getAsJsonObject("position").get("character").asInt
