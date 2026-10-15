@@ -9,6 +9,7 @@ import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.openapi.options.SettingsEditor
 import com.intellij.openapi.project.Project
+import dev.rtlume.run.RtlumeSimulationRunConfiguration
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -17,30 +18,30 @@ import java.nio.file.Path
  * ([filelistPath]) or explicit source files ([sourceFiles]), never both.
  */
 class RtlumeVerilatorRunConfiguration(project: Project, factory: ConfigurationFactory, name: String) :
-    LocatableConfigurationBase<RtlumeVerilatorRunOptions>(project, factory, name) {
+    LocatableConfigurationBase<RtlumeVerilatorRunOptions>(project, factory, name), RtlumeSimulationRunConfiguration {
 
     override fun getOptions(): RtlumeVerilatorRunOptions = super.getOptions() as RtlumeVerilatorRunOptions
 
-    var filelistPath: String
+    override var filelistPath: String
         get() = options.filelistPath ?: ""
         set(value) {
             options.filelistPath = value
         }
 
-    var sourceFiles: MutableList<String>
+    override var sourceFiles: MutableList<String>
         get() = options.sourceFiles
         set(value) {
             options.sourceFiles = value
         }
 
-    var topModule: String
+    override var topModule: String
         get() = options.topModule ?: ""
         set(value) {
             options.topModule = value
         }
 
     /** Empty means "use the project base directory" - resolved by [effectiveWorkingDirectory]. */
-    var workingDirectory: String
+    override var workingDirectory: String
         get() = options.workingDirectory ?: ""
         set(value) {
             options.workingDirectory = value

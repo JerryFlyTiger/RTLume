@@ -9,6 +9,7 @@ import com.intellij.execution.configurations.RuntimeConfigurationError
 import com.intellij.execution.runners.ExecutionEnvironment
 import com.intellij.openapi.options.SettingsEditor
 import com.intellij.openapi.project.Project
+import dev.rtlume.run.RtlumeSimulationRunConfiguration
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -18,30 +19,30 @@ import java.nio.file.Path
  * ([sourceFiles]), never both.
  */
 class RtlumeIverilogRunConfiguration(project: Project, factory: ConfigurationFactory, name: String) :
-    LocatableConfigurationBase<RtlumeIverilogRunOptions>(project, factory, name) {
+    LocatableConfigurationBase<RtlumeIverilogRunOptions>(project, factory, name), RtlumeSimulationRunConfiguration {
 
     override fun getOptions(): RtlumeIverilogRunOptions = super.getOptions() as RtlumeIverilogRunOptions
 
-    var filelistPath: String
+    override var filelistPath: String
         get() = options.filelistPath ?: ""
         set(value) {
             options.filelistPath = value
         }
 
-    var sourceFiles: MutableList<String>
+    override var sourceFiles: MutableList<String>
         get() = options.sourceFiles
         set(value) {
             options.sourceFiles = value
         }
 
-    var topModule: String
+    override var topModule: String
         get() = options.topModule ?: ""
         set(value) {
             options.topModule = value
         }
 
     /** Empty means "use the project base directory" - resolved by [effectiveWorkingDirectory], never left empty at run time. */
-    var workingDirectory: String
+    override var workingDirectory: String
         get() = options.workingDirectory ?: ""
         set(value) {
             options.workingDirectory = value
@@ -75,17 +76,19 @@ class RtlumeIverilogRunConfiguration(project: Project, factory: ConfigurationFac
         if (hasFilelist == hasSourceFiles) {
             throw RuntimeConfigurationError("Specify either a .f filelist or one or more source files, not both.")
         }
-        if (hasFilelist && !Files.isRegularFile(Path.of(filelistPath))) {
+        // Relative paths resolve against the working directory, like ProfileState does.
+        val workDir = Path.of(effectiveWorkingDirectory())
+        if (!Files.isDirectory(workDir)) {
+            throw RuntimeConfigurationError("Working directory \"${effectiveWorkingDirectory()}\" doesn't exist.")
+        }
+        if (hasFilelist && !Files.isRegularFile(workDir.resolve(filelistPath))) {
             throw RuntimeConfigurationError("Filelist \"$filelistPath\" doesn't exist.")
         }
         if (hasSourceFiles) {
-            val missing = sourceFiles.filterNot { Files.isRegularFile(Path.of(it)) }
+            val missing = sourceFiles.filterNot { Files.isRegularFile(workDir.resolve(it)) }
             if (missing.isNotEmpty()) {
                 throw RuntimeConfigurationError("Source file(s) don't exist: ${missing.joinToString(", ")}")
             }
-        }
-        if (!Files.isDirectory(Path.of(effectiveWorkingDirectory()))) {
-            throw RuntimeConfigurationError("Working directory \"${effectiveWorkingDirectory()}\" doesn't exist.")
         }
     }
 

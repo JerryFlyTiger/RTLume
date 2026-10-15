@@ -101,4 +101,62 @@ class RtlumeIverilogRunConfigurationTest : RtlumePlatformTestCase() {
             // expected
         }
     }
+
+    fun testCheckConfigurationResolvesRelativeSourceFileAgainstWorkingDirectory() {
+        val configuration = newConfiguration()
+        val dir = Files.createTempDirectory("rtlume-check-test")
+        Files.writeString(dir.resolve("rel_a.sv"), "")
+        configuration.sourceFiles = mutableListOf("rel_a.sv")
+        configuration.workingDirectory = dir.toString()
+        configuration.checkConfiguration() // must not throw
+    }
+
+    fun testCheckConfigurationResolvesRelativeFilelistAgainstWorkingDirectory() {
+        val configuration = newConfiguration()
+        val dir = Files.createTempDirectory("rtlume-check-test")
+        Files.writeString(dir.resolve("rel_build.f"), "")
+        configuration.filelistPath = "rel_build.f"
+        configuration.workingDirectory = dir.toString()
+        configuration.checkConfiguration() // must not throw
+    }
+
+    fun testCheckConfigurationReportsMissingWorkingDirectoryFirst() {
+        val configuration = newConfiguration()
+        configuration.sourceFiles = mutableListOf("rel_a.sv")
+        configuration.workingDirectory = "/no/such/rtlume-workdir"
+        assertRejectedWith(configuration, "Working directory")
+    }
+
+    fun testCheckConfigurationReportsWorkingDirectoryBeforeMissingRelativeFilelist() {
+        val configuration = newConfiguration()
+        configuration.filelistPath = "rel/missing.f"
+        configuration.workingDirectory = "/no/such/rtlume-workdir"
+        assertRejectedWith(configuration, "Working directory")
+    }
+
+    fun testCheckConfigurationRejectsRelativePathThatOnlyExistsInJvmCwd() {
+        // The JVM cwd (the Gradle test worker's project dir) has build.gradle.kts,
+        // but the configured working directory doesn't.
+        val jvmCwdFile = java.nio.file.Path.of("").toAbsolutePath().resolve("build.gradle.kts")
+        assertTrue("precondition: $jvmCwdFile exists", Files.isRegularFile(jvmCwdFile))
+        val workDir = Files.createTempDirectory("rtlume-check-test").toString()
+        val bySource = newConfiguration()
+        bySource.sourceFiles = mutableListOf("build.gradle.kts")
+        bySource.workingDirectory = workDir
+        assertRejectedWith(bySource, "build.gradle.kts")
+        val byFilelist = newConfiguration()
+        byFilelist.filelistPath = "build.gradle.kts"
+        byFilelist.workingDirectory = workDir
+        assertRejectedWith(byFilelist, "build.gradle.kts")
+    }
+
+    private fun assertRejectedWith(configuration: RtlumeIverilogRunConfiguration, expected: String) {
+        try {
+            configuration.checkConfiguration()
+            fail("expected RuntimeConfigurationError")
+        } catch (e: RuntimeConfigurationError) {
+            val msg = e.localizedMessage.orEmpty()
+            assertTrue(msg, msg.contains(expected))
+        }
+    }
 }
