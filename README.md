@@ -20,6 +20,7 @@ the IntelliJ Platform's built-in LSP client; formatting and lint come from
   inlay hints, structure view (slang-server)
 - Project setup from a build file (`.f`) or a top file
 - Formatting (`verible-verilog-format`) and optional lint (`verible-verilog-lint`, off by default)
+- Optional Verilator lint over the whole build file (`verilator --lint-only`, off by default; needs a `.f` build file)
 - Design hierarchy tool window (slang-server custom commands)
 - Icarus Verilog run configurations
 - Waveforms: opens Surfer through slang-server (WCP), otherwise an external
@@ -79,8 +80,9 @@ Not bundled. RTLume uses them when they are installed:
 
 - [Icarus Verilog](https://github.com/steveicarus/iverilog) — simulation
 - [Surfer](https://surfer-project.org/) — waveform viewer (launched by slang-server)
+- [Verilator](https://www.veripool.org/verilator/) — lint
 
-Planned: [Verilator](https://www.veripool.org/verilator/) run configurations and lint.
+Planned: Verilator run configurations.
 
 ## License
 

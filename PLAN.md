@@ -4775,7 +4775,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 沒測：取消。小設計的 trace 不到一秒就回來，按不到取消；`isCancellable` 與取消轉換已有單元測試。
 - **接手點（M15 煙霧測試之後）**：從「之後的候選」挑下一個里程碑，開工前先派 surveyor。M14-B 仍是被動等待。
 
-### M11 — Verilator lint（2026-10-11 開工）
+### M11 — Verilator lint（2026-10-11 開工，2026-10-15 完成）
 
 使用者 2026-10-11 說「繼續」，M15 結案後沒有排定的下一步。主對話選這一項，理由：
 - 2026-10-01 就排定「M11 做 verilator lint」，verilator 5.052 本機已在（`/opt/homebrew/bin/verilator`）。
@@ -5316,6 +5316,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - 收尾 mutation：在 scratchpad 複本 `copy/` 跑 `mutc3b2.py`（背景，log 在 `mut/summary.txt`），含 base、下列各條、reviewer 補的 B（預寫殘留 initialize＋completion）、C1／C2（B 加上刪掉 completion 請求，有斷言應紅、無斷言應綠）、D1–D10（不改，連跑 10 次，新斷言不得偶發紅）。
     - **mutation 結果（23 次全部符合預期，無殘留 python）**：base 綠；M1、M4、M5、M6、M7、M10 → 3 條紅，訊息各如預期；M2、B、C1 → 只有 `testKnownLimitation…` 紅在新斷言；**C2（拿掉斷言）綠**，證明是新斷言擋住的；M4+M13 綠（exit code 檢查是 M4 的唯一防線）；M9 → `testKnownLimitation…` 紅 `NoSuchFileException`；D1–D10 全綠，新斷言沒有偶發紅。
     - 閘門第 1 次 EXIT 0（`BUILD SUCCESSFUL in 4m 8s`）。C3b-2 commit、push。
+  - C3b-2（`4c79973`）CI run `38723322882` 綠。
+  - M11 收尾：README 功能清單補 verilator lint（預設關、需要 `.f`），「Optional external tools」加 Verilator — lint，Planned 只剩 run configurations。只動文件，不送冷讀。**M11 結案。**
     - mutation 清單（收斂後主對話跑）：M1 刪 setUp 寫 scenario → 3 條紅；M2 刪 setUp delete → `testKnownLimitation…` 紅在新斷言；M4 刪暖機前寫 `{}` → 3 條紅在 setUp（exited 1）；M4+M13 同時刪 exit code 檢查 → 預期綠；M5 拿掉 `/dev/null` 並把上限改 3 s → 3 條紅 "did not finish"、無殘留 python；M6 上限 1 ms → 同上；M7 拿掉 `setExecutable` → 3 條紅；M9 `serverDir` 指別的目錄 → `testKnownLimitation…` 紅；M10 洩漏檢查字串改掉 → 3 條紅在 "leak check would be blind"。
 
 **C3b 測繪結果（surveyor，2026-10-15）**
