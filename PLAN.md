@@ -5387,7 +5387,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - D4 建置目錄**持久**：`PathManager.getSystemDir()/rtlume/verilator/<project.locationHash>/<設定名稱的 sha256 前 16 hex>`。增量重建約 0.1 s；同一設定平台預設不並行。shim 內容不同才寫（不動 mtime，避免多餘重建）。
 - D5 兩段：verilator（cwd = 工作目錄）→ `<buildDir>/sim <extraSimulationArgs>`（cwd = 工作目錄，波形相對路徑落在這）。直接重用 `RtlumeIverilogProcessHandler`，不改名。兩段都是 pipe。
 - D6 找不到 verilator：照 iverilog 丟 `ExecutionException`，指向設定頁。不用 lint 的通知。
-- D7 console filter：新類別 `RtlumeVerilatorConsoleFilter`。認 `%Error[-CODE]:`／`%Warning[-CODE]:`／`[t] %Fatal|%Error|%Warning:`／`- path:line: Verilog $finish`／`-Info:`，有欄號就用。解析順序：絕對路徑 → 對工作目錄 → 只有檔名時在這次的輸入檔中唯一比對。只連 RTLume 檔案類型。
+- D7 console filter：新類別 `RtlumeVerilatorConsoleFilter`。認 `%Error[-CODE]:`／`%Warning[-CODE]:`／`[t] %Fatal|%Error|%Warning:`／`- path:line: Verilog $finish`／`-Info:`，有欄號就用。解析順序：絕對路徑 → 只有檔名時先在這次的輸入檔中唯一比對 → 找不到才對工作目錄解析（M16-B 第 1 輪冷讀 ⚪-3 改的順序；原本是先對工作目錄）。只連 RTLume 檔案類型。
 - D8 producer：抽共用介面（filelist／sourceFiles／top／workdir）與共用 producer 基底，iverilog producer 改用基底、行為不變；verilator producer 同三個分支。同一個 context 兩種設定都出現，不設 preferred。gutter 不動。
 - D9 不做：自動開波形、執行逾時、FST 選項（可用 extra args）。
 - D10 測試：real 類別 `RealVerilatorRunConfigurationTest` 進 `CLASSES`；洩漏檢查涵蓋 verilator、make、c++／clang、`sim`。等待上限至少 180 s（第一次執行延遲）。
@@ -5458,7 +5458,50 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - mutation 電池（第 1～3 輪清單，第 4、5 輪的已由 reviewer 實跑）：runner `/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/50f81708-8f36-4e04-ae6f-5296f5f5dfbd/scratchpad/mut16a.py`（54 條，在同目錄 `r4copy/` 複本跑，結果寫 `mut16a.out`，每條 log `m16a-<id>.log`；`finally`／訊號都會還原，跑一半被砍時看 `mut16a.MUTATED` marker）。複本要先 `rsync -a --delete --exclude build --exclude .gradle --exclude .intellijPlatform --exclude .git --exclude .kotlin <repo>/ r4copy/`。
 - mutation 電池結果：54/54 紅（沒有編譯錯誤；基線 BuildTest 35、RunConfigurationTest 17、ArgsTest 8 全綠）。
 - `./dev/gate.sh` 綠（6m17s）。**M16-A commit。**
-- **接手點（M16-A commit 之後）**：使用者 push → 看 CI（Linux 上 `RtlumeVerilatorBuildTest`、`RtlumeVerilatorRunConfigurationTest`；失敗訊息從 artifact 的 test-results XML 讀）→ 綠了派 B（console filter）、C（producer 共用基底）平行，規格見上方「切法」。D 刀要多做：ProfileState 的 fake verilator 接線測試（exit 2＋`No rule to make target` 刪目錄、exit 1 保留、IOException 包裝、`chooseBuildDir` 兩個 String 參數對調、`onTextAvailable` 接線、`Path.of(filelistPath)`）。
+- **M16-B／C1 已派（2026-10-16）**：C 刀拆成 C1（共用介面 `dev.rtlume.run` 下的 RunConfiguration 介面＋producer 基底、iverilog producer 改繼承、iverilog `checkConfiguration` 修 🟡-3）與 C2（verilator producer＋plugin.xml＋同 context 兩種設定的測試）。B 與 C1 平行、檔案不重疊，兩個都不准 `git add`。交件後依檔案分開送冷讀（B：`run/verilator/RtlumeVerilatorConsoleFilter*`、`RtlumeVerilatorRunProfileState.kt`；C1：其餘）。A 已 push，CI run `38783750677` 綠（14m48s）。
+- **M16-C1**
+  - C1 交件（batch1，已 stage）：新 `dev/rtlume/run/RtlumeSimulationRunConfiguration.kt`（介面）、`RtlumeSimulationRunConfigurationProducer.kt`（泛型基底，`T : 介面`），iverilog producer 只剩 `getConfigurationFactory()`；iverilog `checkConfiguration` 對工作目錄解析、先檢查工作目錄。既有 producer／line marker 測試一行未改、全綠。
+  - 第 1 輪冷讀（batch1）：產品碼沒有要改的。搬移逐字相同（只有型別換成 `T`）；檢查與執行（`FilelistParser` 對 cwd、子程序 cwd = 工作目錄）一致。
+    - 🟡-1 iverilog 測試比 verilator 少：filelist 模式的工作目錄順序、「只存在 JVM cwd」負向測試、空工作目錄（用 `basePath`）。
+    - ⚪-2 `T` 擦除成介面，子類 `getConfigurationFactory()` 抄錯 type 時不會 ClassCastException → C2 測試要 `as RtlumeVerilatorRunConfiguration` 或斷言 type。
+    - ⚪-3 同 context 兩個 producer：平台 COMPARATOR 對兩者回 0，順序 = plugin.xml 註冊順序；`RtlumeIverilogRunLineMarkerContributorTest.kt:107`、`RealIverilogRunLineMarkerTest.kt:159-160` 依賴 iverilog 在前 → C2 把 verilator 註冊在後。兩個 type 同 icon、同名稱 → 右鍵兩條一樣的 "Run 'tb'"，C2 處理（換 icon 或名稱後綴）。
+    - ⚪-4 基底 `workingDirectory` 三處（`.f`、RTLume 檔分支）與 `.f` 分支 `name` 沒被測試釘住（舊缺口）→ C2 的 verilator producer 測試要斷言。
+    - ⚪-5 `..` 正規化差異、⚪-6 `e.message!!` 風格。
+    - 建議：基底反向 import `run.iverilog` 的 helper，C2 之後另做純搬移 commit。
+  - 修（主對話，batch2 = `git diff`，只動測試）：🟡-1 a、b 補兩條測試，抽 `assertRejectedWith`（用 `localizedMessage`，順帶 ⚪-6），檔名改 `rel_a.sv`／`rel_build.f`。
+  - 不修：🟡-1 c（空工作目錄；verilator 側同樣沒測，light fixture 的 `basePath` 不是實體路徑）；⚪-5（舊碼同樣、極罕見）。
+  - mutation（主對話，`mutc1.py`）：checkConfiguration 9 條（A1–A6、A6f filelist 版、A9 兩條）全紅。基底 15 條（`mutc1p.py`；B1 第一版編譯錯誤，改 `&& moduleName.length < 0` 重跑）全紅。runner 與結果在本 session scratchpad `mutc1*.py`／`mutc1*.out`。
+  - 第 2 輪冷讀（batch2，已 stage）：**沒有要改的，C1 冷讀迴圈結束。** 確認 `expected` 子字串不會誤綠、CI 的 JVM cwd 是 `plugin/`（前置條件成立）、改名沒漏。
+    - 不修（皆為低嚴重度，且 verilator 版同樣沒有，屬既有缺口）：`expected` 可收緊成整則訊息（`:82` 訊息改用 `workingDirectory` 會存活）；多來源檔只檢查第一個（`take(1)`）存活；`isRegularFile`→`exists` 存活；空工作目錄 fallback 沒測。若日後要補，iverilog 與 verilator 兩邊一起補。
+  - C1 等 B 冷讀收斂後一起跑閘門，分兩個 commit（C1、B）。C2 在兩個 commit 之後才派（避免閘門跑到一半工作樹被改）。
+- **M16-B**
+  - B 交件（batch1，已 stage）：`RtlumeVerilatorConsoleFilter(project, workingDirectory, inputFiles: () -> Collection<Path>)`，單一 regex，連結只涵蓋 `path:line[:col]`；ProfileState 在 `loadFilelist` 後填 `@Volatile inputFiles`、覆寫 `createConsole`。javap 確認 `CommandLineState.execute` 先 `startProcess` 再 `createConsole`。`RtlumeVerilatorConsoleFilterTest` 17 條綠。
+  - 第 1 輪冷讀（batch1）：沒有 🔴。reviewer 用 5.052 真實輸出（含空白／CJK 路徑）與真 `ConsoleViewImpl` 端到端驗過；note 行、`^~~~`、C++／make 輸出都不誤認。複本實跑 28 條 mutation。
+    - 🟡-1 ProfileState 接線零測試（刪 `addFilter`、工作目錄改 `/nonexistent`、刪 `inputFiles =` 都全綠）。
+    - 🟡-2 filter 存活 mutant：`[t] -Info:`（`$info` 真實形式）沒測；`.+?`→`\S+?`（空白路徑）；拿掉 `^`；候選 `isRegularFile` 拿掉；解析順序互換；`column > 0` 拿掉；`.normalize()`；`InvalidPathException` catch；`toIntOrNull`→`toInt`；`isRegularFile(direct)`→`exists`。`|| '/' in text` 是等價 mutant（測試註解宣稱測它，其實測不到）。
+    - ⚪-3 純檔名先對工作目錄解析：工作目錄有同名檔時執行期訊息會連到錯的檔。⚪-4 縮排的次要位置行（`... Location of original declaration`）不連。⚪-5 verilator 欄號是 byte 欄，前面有非 ASCII 會偏右。⚪-6 `%Error: Internal Error:` 不連。⚪-7 `inputFiles` 不含 `-v`／`-y`／include 檔。⚪-8 相對輸入檔雙重 resolve（只在工作目錄是相對時）。⚪-9 行號 0 → -1。⚪-10 使用者 `$display` 模仿格式也會被連。
+  - 決定：⚪-3 改順序——**純檔名先在本次輸入檔中唯一比對，找不到才對工作目錄解析**（D7 原文的順序作廢；理由：執行期只印 basename，對 cwd 解讀沒有語意依據）。
+  - 修（修復輪 1，batch2 = `git diff`）：🟡-1 照 `RtlumeIverilogRunProfileStateTest` 新增 console 接線測試（絕對路徑行＋相對路徑行）；🟡-2 每一項補會紅的測試；`'/' in text` 守衛的註解改成「省 I/O 的捷徑」並刪掉測試裡的錯誤宣稱；⚪-3 改順序＋誘餌測試；⚪-9 `coerceAtLeast(0)`＋測試。
+  - 不修：⚪-4（D7 沒列，要另寫分支；列入之後的候選）；⚪-5（要讀檔換算 byte→字元，罕見）；⚪-6、⚪-10（罕見／無法區分）；⚪-7（D7 字面就是本次輸入檔）；⚪-8（預設工作目錄是絕對）。
+  - 排進 D 刀：純檔名經 console 連到輸入檔（`inputFiles =` 的接線，要 fake verilator 才走得到 `startProcess`）。
+  - mutation 清單（B 第 1 輪 reviewer，`F`=`RtlumeVerilatorConsoleFilter.kt`、`S`=`RtlumeVerilatorRunProfileState.kt`，行號是 batch1 當時的）：
+    - 已在複本實跑且紅（修復輪後要在工作樹重跑確認）：`F:56` `entireLength - line.length`→`entireLength`；`F:58` `pathGroup.range.first`→`match.range.first`；`F:57` `loc.range.last`→`match.range.last`；`F:62` `lineNumber - 1`→`lineNumber`；`F:63` `column - 1`→`column`；`F:52` 刪 `isRtlumeFileType`；`F:82` 刪 `.distinct()`；`F:83` `singleOrNull`→`firstOrNull`；`F:80` 相對輸入不 resolve；`F:93` 分別刪 `|-Info: `、`|- `、`Fatal`、`Warning`、整個 `[t]` 前綴；`F:93` 前綴整組改 optional；`F:94` 刪欄號群組。
+    - 修復輪 1 後應轉紅：`[t]` 只留給 `%` 系；`.+?`→`\S+?`；拿掉 `^`；刪 `F:81` 候選 `isRegularFile`；解析順序互換（⚪-3 改順序後的誘餌）；拿掉 `column > 0`；拿掉 `F:80` `.normalize()`；`InvalidPathException` catch 改 rethrow；`toIntOrNull`→`toInt`；`F:75` `isRegularFile(direct)`→`exists`；`S:53` `if (false) builder.addFilter`；`S:56` 工作目錄改 `"/nonexistent"`（相對路徑行才紅）。`S:67` 刪 `inputFiles =` 留給 D 刀。
+    - reviewer 的 runner：`/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/66953829-b8d6-4b24-80ef-df4adf15ee3c/scratchpad/mutb.py`（在同目錄 `bcopy/` 複本跑）。主對話的 C1 runner `mutc1.py`／`mutc1p.py` 與 `counts.py`（JUnit XML 摘要，參數是類別名片段）在同一個 scratchpad。
+  - 修復輪 1 交件（batch2 = `git diff -- plugin/`，新檔 `RtlumeVerilatorRunProfileStateTest.kt` 已 `git add -N`；diff 存本 session scratchpad `b-batch2.diff`）：五項都做，S 沒改。FilterTest 29、ProfileStateTest 2、`dev.rtlume.run.*` 256 條綠（implementer 自報）。`fieldValue` 找不到欄位改丟 AssertionError。第 2 輪冷讀（batch2）已派。
+  - 第 2 輪冷讀（batch2，已 stage）：沒有 🔴。複本實跑 23 條 mutation。
+    - 🟡-1 多個同名輸入檔 → 退回工作目錄，沒測（加 `size > 1 → null` 存活）。⚪-2 欄號 `toIntOrNull`→`toInt` 存活。⚪-6 `'/' !in text` 註解說「省 I/O」不準（`&&` 短路，省的是 resolve）。
+    - 修（主對話，batch3 = `git diff -- plugin/`，49 行）：🟡-1、⚪-2 各補一條 probe 測試（`testSeveralSameNameInputsFallBackToWorkingDirectoryFile`、`testColumnBeyondIntLinksToTheLine`），⚪-6 改註解。FilterTest 31、ProfileStateTest 2 綠。
+    - 第 3 輪冷讀（batch3，已 stage）：**沒有要改的，B 冷讀迴圈結束。** 兩條新測試確實測到宣稱的東西（與 `testBareNameWithTwoInputsOfSameNameGetsNoLink` 分工：一條擋 `size > 1 → null`、一條擋 `firstOrNull`），註解屬實。
+    - 不修：S:56 換原始欄位存活（空工作目錄，同 C1 🟡-1 c）；S:57 留 D 刀；⚪-4 新順序在「build-time 純檔名、檔在 cwd 不在輸入檔、輸入檔恰有一個別處同名檔」會連錯（刻意取捨；可用「有欄號 → 只對 cwd」收斂，列入候選）；⚪-5 等價 mutant（`if (path.isAbsolute)` 整行刪、`'/' !in text`→`true`、map 的 `isAbsolute` 條件式）；⚪-7 `Path.of(workingDirectory)` 在 try 外（實際到不了）；⚪-8 測試暫存目錄沒清（同 iverilog）。
+    - mutation 電池（主對話）：runner 本 session scratchpad `mmut.py`（在 `mcopy/` 複本跑，結果 `mmut.out`，marker `mmut.MUTATED`），33 條＝第 2 輪清單＋batch1 清單，跳過等價 2 條與已知存活 2 條。**33/33 紅，無編譯錯誤。**
+- **接手點（2026-10-16，context 過 150K 停在這裡）**：index = C1 batch1＋batch2（冷讀已收斂、mutation 24 條全紅）＋B batch1（第 1 輪冷讀完）。工作樹只有這段 PLAN 改動（unstaged）。M16-A CI 已綠。下一步依序：
+  1. 派 B 修復輪 1 implementer：照上面「M16-B」的「修（修復輪 1）」五項，**不准 `git add`**，只能動 `RtlumeVerilatorConsoleFilter.kt`、`RtlumeVerilatorConsoleFilterTest.kt`、新檔 `RtlumeVerilatorRunProfileStateTest.kt`（`S` 本身只在接線測試需要時才碰）。⚪-3 改順序時同步改 PLAN D7 的文字由主對話做。
+  2. 交件後 `git diff > <scratchpad>/b-batch2.diff`（含未追蹤的新測試檔，先 `git add -N`），送 reviewer 冷讀 batch2，收斂為止。
+  3. 主對話在工作樹跑上面 B 的 mutation 清單。
+  4. `./dev/gate.sh` → 兩個 commit：先 C1（`git commit` 只含 C1 的檔，B 的檔先 `git restore --staged` 留在工作樹，或用路徑 commit），再 B（含 PLAN）。→ 使用者 push → 看 CI。
+  5. 派 C2（verilator producer＋plugin.xml 註冊在 iverilog **之後**＋同 context 兩種設定測試），帶進 C1 冷讀的 ⚪-2（測試要 `as RtlumeVerilatorRunConfiguration`）、⚪-3（icon 或名稱後綴，避免右鍵兩條一樣的 "Run 'tb'"）、⚪-4（斷言 `workingDirectory` 與 `.f` 分支 `name`）。
+- （歷史）**接手點（M16-A commit 之後）**：使用者 push → 看 CI（Linux 上 `RtlumeVerilatorBuildTest`、`RtlumeVerilatorRunConfigurationTest`；失敗訊息從 artifact 的 test-results XML 讀）→ 綠了派 B（console filter）、C（producer 共用基底）平行，規格見上方「切法」。D 刀要多做：ProfileState 的 fake verilator 接線測試（exit 2＋`No rule to make target` 刪目錄、exit 1 保留、IOException 包裝、`chooseBuildDir` 兩個 String 參數對調、`onTextAvailable` 接線、`Path.of(filelistPath)`）。
 
 ### M8 — 淺層 PSI（有證據才做）
 

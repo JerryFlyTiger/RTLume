@@ -1,12 +1,15 @@
 package dev.rtlume.run.verilator
 
 import com.intellij.execution.ExecutionException
+import com.intellij.execution.Executor
 import com.intellij.execution.configurations.CommandLineState
 import com.intellij.execution.configurations.GeneralCommandLine
+import com.intellij.execution.filters.TextConsoleBuilderFactory
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessHandler
 import com.intellij.execution.process.ProcessListener
 import com.intellij.execution.runners.ExecutionEnvironment
+import com.intellij.execution.ui.ConsoleView
 import com.intellij.openapi.application.PathManager
 import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.util.Key
@@ -25,8 +28,8 @@ import java.nio.file.Path
  * Runs [configuration] as two sequential processes into one console (PLAN.md
  * M16 D5): `verilator --binary` builds into a persistent per-configuration
  * directory (D4), then (only if that succeeded) `<buildDir>/sim` runs. Both
- * stages use plain pipes. The console is the default one; the console filter
- * comes in a later slice.
+ * stages use plain pipes. The console is the default one plus
+ * [RtlumeVerilatorConsoleFilter] (see [createConsole]).
  */
 class RtlumeVerilatorRunProfileState(
     environment: ExecutionEnvironment,
@@ -37,11 +40,31 @@ class RtlumeVerilatorRunProfileState(
         val LOG = Logger.getInstance(RtlumeVerilatorRunProfileState::class.java)
     }
 
+    /**
+     * This run's source files, filled by [startProcess] once the filelist is
+     * loaded. `CommandLineState.execute` calls `startProcess` before
+     * `createConsole`, and the filter only reads this lazily, per output line.
+     */
+    @Volatile
+    private var inputFiles: List<Path> = emptyList()
+
+    override fun createConsole(executor: Executor): ConsoleView {
+        val builder = TextConsoleBuilderFactory.getInstance().createBuilder(environment.project)
+        builder.addFilter(
+            RtlumeVerilatorConsoleFilter(
+                environment.project,
+                configuration.effectiveWorkingDirectory(),
+            ) { inputFiles },
+        )
+        return builder.console
+    }
+
     override fun startProcess(): ProcessHandler {
         val verilatorPath = resolveOrThrow(RtlumeVerilatorPathResolver.resolve(), "verilator")
         val workingDirectory = Path.of(configuration.effectiveWorkingDirectory())
 
         val filelist = loadFilelist(workingDirectory)
+        inputFiles = filelist.files.map { workingDirectory.resolve(it) }
         if (filelist.diagnostics.isNotEmpty()) {
             // Blocking parser diagnostics: print them, run nothing (exit 1), like iverilog.
             val preamble = filelist.diagnostics.joinToString("\n", postfix = "\n") { it.render() }
