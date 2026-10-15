@@ -123,6 +123,9 @@
         <configurationType implementation="dev.rtlume.run.iverilog.RtlumeIverilogConfigurationType"/>
         <runConfigurationProducer implementation="dev.rtlume.run.iverilog.RtlumeIverilogRunConfigurationProducer"/>
 
+        <!-- PLAN.md M16: Verilator Run Configuration (no producer yet). -->
+        <configurationType implementation="dev.rtlume.run.verilator.RtlumeVerilatorConfigurationType"/>
+
         <!-- PLAN.md §4 M13-3: gutter run icon on portless modules. -->
         <!-- language="" : lexer tokens are Language.ANY, and RunLineMarkerProvider looks contributors up by the leaf's language. -->
         <runLineMarkerContributor

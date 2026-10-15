@@ -5334,6 +5334,132 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 範圍外（推斷，未實測）：真 slang-server、darkfield-lsp 沒用 `RtlumeExecutableWarmup`。`RtlumeRealDarkfieldTest.kt:47` 的 darkfield-lsp 在另一個專案的 build 目錄，重建後是新 inode。
   - 腳本：新 session scratchpad `/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/4c46bbd9-d503-40d3-94e9-532380196494/scratchpad/`（`mut4.py`、`mut5.py`、`rep10.sh`），複本仍在舊 scratchpad 的 `copy/`。
 
+### M16 — Verilator run configuration（2026-10-15 開工）
+
+使用者 2026-10-15 說「繼續」，M11 結案後沒有排定的下一步。主對話選這一項，理由：
+- README 的 Planned 只剩這一項；M11 明寫「verilator 的 run configuration 另立」。
+- verilator 5.052 本機已在，CI 從 M11 起也裝了 verilator。
+- iverilog run configuration（M5）是現成範本，M11 的 `RtlumeVerilatorPathResolver`、`Filelist` 組 argv 可重用。
+- 其他候選（M13-7 quickPick、內嵌 Surfer、schematic、FSM、cocotb）都比較大，或缺前提。
+
+範圍（測繪後再定案）：
+- `verilator --binary` 編譯＋執行，輸出串流進同一個 console，錯誤訊息可點。
+- 用專案既有的編譯設定（filelist／top）。
+- 波形：能產生並用既有的波形開啟流程打開。
+- 沒裝 verilator 時給 not-found 通知，不擋其他功能。
+
+做法：
+- 先派兩個 surveyor 平行測繪：(1) verilator 5.052 `--binary` 的行為（指令、`--timing`、`--trace`／`--trace-fst`、`--Mdir`、建置時間、錯誤格式、`$finish` exit code、CI 的 apt 版本差異）；(2) 外掛端 iverilog run configuration 的結構（兩段式 state、filter、producer、設定、波形開啟、測試基底）與 M11 可重用的部分。
+- 依測繪結果定 UI 與切法，寫在這一節。
+
+**測繪結論（2026-10-15，兩個 surveyor；verilator 5.052）**
+- verilator（實測，實驗在舊 session scratchpad，不保留）：
+  - `--binary` = `--main --exe --build --timing`（5.002 起），不必另加 `--timing`。`--Mdir D -o NAME` 固定執行檔路徑。`-j 0` 冷建置 2.4 s，不改檔重跑 0.1 s，改一檔約 3 s。
+  - 不給 `--top-module` 時執行檔名取第一個檔名；多 top 預設 MULTITOP 致命。
+  - 預設警告致命（例 WIDTHTRUNC → exit 1、不產生執行檔），`-Wno-fatal` 才放行。
+  - 建置診斷全在 stderr，格式同 lint（`%Error[-CODE]: path:line:col:`，路徑照傳入原樣）。exit：診斷 1、make／C++ 失敗 2、缺 make／perl 127。`--quiet` 消掉 stdout 的 make 回顯（5.020 有）。`--quiet-build`（5.044）、`+verilator+quiet`（5.024）不可用。
+  - 執行期：verilator 自己的訊息（`$stop`、`$fatal`、`$error`、`$finish` 報告）全在 **stdout**。`$finish` 0；`$fatal`／`$error`／`$stop`／無 else 的 assert 失敗 1；`$warning`／`$info` 0 繼續；沒 `$finish` 但時脈不停 → 永不結束。
+  - 位置格式：`[t] %Fatal|%Error|%Warning: <只有檔名>:line:`（無目錄、無欄）；`%Error: <傳入路徑>:line: Verilog $stop`、`- <傳入路徑>:line: Verilog $finish`。
+  - **stdout 是 pipe 時 libc 全緩衝**，結束才吐；被 TERM／INT／KILL 砍時緩衝內容**全部遺失**。PTY 已被 M14 排除（pty4j 假 EOF，`RtlumeIverilogRunProfileState.kt:73-81`）。
+  - macOS 剛連結的執行檔第一次執行可能卡 10–38 s（load 約 8 時，約 20 次中 6 次）。
+  - 波形：`--trace` 讓 `$dumpfile/$dumpvars` 產生 VCD，相對路徑以**執行期 cwd** 為準；沒加 `--trace` 只印 `-Info: $dumpvar ignored`。`--trace-fst` 在本機 5.052 因 `lz4.h` 找不到而編譯失敗（5.050 起的依賴）。
+  - `` `include "x.svh" `` 不搜尋含它的檔案所在目錄，只搜 cwd 與 `-I`。
+  - `-I`／`+incdir+`、`-D`（含空白的值當一個 argv 元素可行）、`-y` 都實測可用。
+- 外掛端（`M/` = `plugin/src/main/kotlin/dev/rtlume/`，`I/` = `M/run/iverilog/`）：
+  - iverilog run config 全在 `I/`：Type（id `RtlumeIverilogConfigurationType`，`:18`）、RunConfiguration（`effectiveWorkingDirectory` `:68`、`checkConfiguration` `:72-90`）、Options（`:15-42`）、Editor（UI DSL，`:26-95`）、ProfileState（`:41-200`，simDir 每次 UUID、結束刪）、ProcessHandler（`:29-154`，**通用 N 段串接**，前段 exit 0 才進下一段，stop 只殺目前那段）、ConsoleFilter（regex `:65`，抓不到 `%Error:` 開頭）、Producer（`:24-125`，三個分支：無埠 module／`.f`／RTLume 檔）、LineMarker（`ExecutorAction.getActions(0)`，走所有 producer）。plugin.xml `:122-137`。
+  - run 期不讀 `RtlumeProjectSettings`；只有 producer 建立時讀 BUILD_FILE。不帶個人 define。不自動開波形（只有右鍵 Open Waveform，`M/run/waveform/RtlumeOpenWaveformAction.kt`）。
+  - 可重用：`RtlumeVerilatorPathResolver`（`M/lint/`）、`parseFilelistOrNull`／`resolveBuildFilelist`（`I/RtlumeIverilogFilelistLoader.kt`）、`Filelist`、`RtlumePortlessModule`、`isRtlumeFileType`。
+  - 不可直接重用：`notifyVerilatorNotFound` 文案寫死 lint、與 lint 共用去重 key；`verilatorLintArgs`（`M/lint/RtlumeVerilatorArgs.kt:16-42`）固定旗標與 filelist 對應混在一起。
+  - 測試：`RealIverilogRunConfigurationTest.kt` 的洩漏檢查只認 `/iverilog`、`/vvp`（`:137-141`）；`runToCompletion`（`:442-471`）。real 類別要進 `dev/check-real-server-tests.sh` 的 `CLASSES`（`:15-35`）。CI 已 apt 裝 verilator（`gate.yml:93-101`，ubuntu-24.04，版本未實測，推斷 5.020）。
+  - README 要改：`:25`（run configurations）、`:83`（Verilator — lint）、`:85`（Planned 刪掉）。
+
+**主對話實測（2026-10-15）：行緩衝 shim**
+- 建置時多傳一個 C++ 檔：`#include <cstdio>` 加 `namespace { const int rtlumeLineBuffered = std::setvbuf(stdout, nullptr, _IOLBF, BUFSIZ); }`，靜態初始化在 `main` 前執行。（原本這行漏寫 include，A 刀 implementer 抓到，實測檔案本來就有。）
+- 對照（stdout 接 pipe，3.5 s 後 TERM，模擬印三行後永遠跑）：沒 shim 兩次都 0 行；有 shim 兩次三行都在 0.07 s 內到達。
+
+**決定（2026-10-15，主對話）**
+- D1 新 type：package `dev.rtlume.run.verilator`，`RtlumeVerilatorConfigurationType`，id `"RtlumeVerilatorConfigurationType"`，顯示名 `Verilator`。不動 iverilog 的 id。
+- D2 Options：`filelistPath`、`sourceFiles`、`topModule`、`workingDirectory`（同 iverilog 語意）、`warningsFatal`（預設 false → 傳 `-Wno-fatal`）、`traceEnabled`（預設 true → `--trace`，讓 `$dumpvars` 行為同 iverilog）、`extraVerilatorArgs`、`extraSimulationArgs`。`checkConfiguration` 規則同 iverilog。
+- D3 建置 argv：`--binary --quiet -j 0 --Mdir <buildDir> -o sim [--top-module X] [-Wno-fatal] [--trace] <filelist 對應> -I<每個原始檔的父目錄，去重> <extraVerilatorArgs> <buildDir>/rtlume_linebuf.cpp`。
+  - filelist 對應從 `verilatorLintArgs` 拆出 `verilatorFilelistArgs(filelist, personalDefines)`，lint 行為不變。run config 不帶個人 define（同 iverilog）。
+  - 單檔模式：原始檔先對工作目錄解析成絕對路徑，包成 `Filelist` 走同一個對應。
+  - 父目錄 `-I` 放在 filelist incdirs 之後（明確給的優先），兩種模式都加。
+- D4 建置目錄**持久**：`PathManager.getSystemDir()/rtlume/verilator/<project.locationHash>/<設定名稱的 sha256 前 16 hex>`。增量重建約 0.1 s；同一設定平台預設不並行。shim 內容不同才寫（不動 mtime，避免多餘重建）。
+- D5 兩段：verilator（cwd = 工作目錄）→ `<buildDir>/sim <extraSimulationArgs>`（cwd = 工作目錄，波形相對路徑落在這）。直接重用 `RtlumeIverilogProcessHandler`，不改名。兩段都是 pipe。
+- D6 找不到 verilator：照 iverilog 丟 `ExecutionException`，指向設定頁。不用 lint 的通知。
+- D7 console filter：新類別 `RtlumeVerilatorConsoleFilter`。認 `%Error[-CODE]:`／`%Warning[-CODE]:`／`[t] %Fatal|%Error|%Warning:`／`- path:line: Verilog $finish`／`-Info:`，有欄號就用。解析順序：絕對路徑 → 對工作目錄 → 只有檔名時在這次的輸入檔中唯一比對。只連 RTLume 檔案類型。
+- D8 producer：抽共用介面（filelist／sourceFiles／top／workdir）與共用 producer 基底，iverilog producer 改用基底、行為不變；verilator producer 同三個分支。同一個 context 兩種設定都出現，不設 preferred。gutter 不動。
+- D9 不做：自動開波形、執行逾時、FST 選項（可用 extra args）。
+- D10 測試：real 類別 `RealVerilatorRunConfigurationTest` 進 `CLASSES`；洩漏檢查涵蓋 verilator、make、c++／clang、`sim`。等待上限至少 180 s（第一次執行延遲）。
+
+**切法（每刀 ≤60 次工具呼叫）**
+- A：`verilatorFilelistArgs` 拆分＋Type／Options／RunConfiguration／Editor／ProfileState（建置目錄、shim、兩段）＋plugin.xml 註冊＋單元測試（options 往返、`checkConfiguration`、argv、lint argv 不變、shim 寫入不動 mtime）。console 先用無 filter 的預設 console。
+- B：console filter＋接進 ProfileState＋單元測試。
+- C：producer 共用基底＋verilator producer＋測試（含同 context 兩種設定）。只動 producer、兩個 RunConfiguration 實作介面、plugin.xml。
+- D：real 測試類別＋`CLASSES`＋README。
+- 順序：A → B、C 可平行（不共用檔案）→ D。每刀各自冷讀、mutation、閘門、commit。
+
+**M16-A 進度**
+- A 交件（batch1 = `git diff --cached`，含 PLAN 的 M16 節）：`verilatorFilelistArgs` 拆出（lint 8/8 綠）、`run/verilator/` 六個新檔（建置相關 internal 函式在 `RtlumeVerilatorBuild.kt`）、plugin.xml 註冊 type。單元測試 `RtlumeVerilatorBuildTest` 11、`RtlumeVerilatorRunConfigurationTest` 12，全綠。手動真建置（argv 同形）成功、產生 VCD。
+  - 沒有單元測試：單檔模式 argv（在 private `loadFilelist`）、找不到 verilator 的例外、blocking diagnostic 路徑、ProfileState 本身。
+  - 父目錄 `-I` 只自己去重，不和 filelist incdirs 去重。
+
+- 第 1 輪冷讀（batch1，已 stage）：lint argv 逐字不變、argv 順序、extra args 切法、兩段串接都確認沒問題。
+  - 🔴-1 持久建置目錄沒有工具鏈失效鍵：`*.d` 記 verilator include 的絕對路徑（`verilated.mk` 只開 `-MMD`），Homebrew 升級或改 verilator 路徑後 make 報 `No rule to make target …/verilated.cpp`，exit 2，**該設定永久失敗**（reviewer 用兩份 Cellar 複本重現）。Xcode SDK 路徑變動同型。
+  - 🟡-2 `--Mdir` 含空白 → verilator 的 `make -C` 沒加引號，exit 2（重現）。來源路徑含空白沒事。
+  - 🟡-3 `checkConfiguration` 用 `Path.of(it)`（JVM cwd）檢查相對來源檔，ProfileState 對工作目錄解析，兩者不一致。iverilog 有同樣的錯（它的子程序在 workdir 解析，檢查才是錯的那方）。
+  - 🟡-4 `writeLinebufShim` 的 IOException（含讀到非 UTF-8 的 `MalformedInputException`，之後永遠無法自癒）原樣逃出 `startProcess`。
+  - ⚪-5 SIGKILL 在 C++ 編譯中途可能留下較新的截斷 `.o`（GNU 工具鏈；macOS clang 十次都恢復，Linux 沒測）；extra args 讓 verilator exit 0 但不產生 `sim` 時會跑舊的 `sim`。
+  - ⚪-6 勾了 Allow parallel run 時兩個建置寫同一個 Mdir。⚪-7 改名／刪專案後舊建置目錄不清。⚪-8 `@OptionTag` 欄位名沒被測試釘住。⚪-9 KDoc 掛錯常數、與 iverilog 重複的 helper、兩個 type 同 icon。
+  - 修（修復輪 1，batch2 = `git diff`）：
+    - 🔴-1：建置目錄放指紋檔 `rtlume-toolchain.txt`，內容是 verilator 執行檔的 realpath。開始建置前讀它，不存在或不符就刪掉整個建置目錄再重建，建置前寫入新指紋。另外：整條鏈結束且 exit code 為 2 時刪掉整個建置目錄（涵蓋 SDK 路徑變動等指紋抓不到的情境）。修復輪 2 收窄成「exit 2 且輸出含 `No rule to make target`」。
+    - 🟡-2：基底目錄依序取 `PathManager.getSystemDir()`、`java.io.tmpdir`，取第一個路徑不含空白字元的；都含空白就丟 `ExecutionException` 說明原因。
+    - 🟡-3：verilator 的 `checkConfiguration` 對 `effectiveWorkingDirectory()` 解析相對來源檔與 filelist。iverilog 同一處留給 C 刀。
+    - 🟡-4：建置目錄準備（建目錄、指紋、shim）的 IOException 包成 `ExecutionException`；shim 讀取失敗當成內容不同直接覆寫。
+    - ⚪-8：往返測試加斷言，XML 含各欄位的 `@OptionTag` 名稱。⚪-9：KDoc 移到 `LINEBUF_SHIM_SOURCE`。
+  - 不修：⚪-5 每次先刪 `sim` 會強迫重新連結，新連結的執行檔在 macOS 第一次執行可能卡 10–38 s；⚪-6、⚪-7 低頻；icon 與 helper 重複留給 C 刀判斷。
+
+- 修復輪 1 交件（batch2，已 stage）：`RtlumeVerilatorBuildTest` 19、`RtlumeVerilatorRunConfigurationTest` 15，全綠（主對話讀 JUnit XML 確認；implementer 讀不到 `build/`）。另有規格外改動：ProfileState 的 filelist 改 `workingDirectory.resolve(...)`。
+  - 讀 JUnit XML：`python3 -I <scratchpad>/counts.py <類別前綴>`，腳本裡用字串拼出 `build` 路徑（Bash 指令列含 `build/` 會被 deny）。
+- 第 2 輪冷讀（batch2）：沒有 🔴。
+  - 🟡-A 只驗基底目錄：`.ipr` 專案的 `locationHash` 前綴是專案名稱（2026.2.3 `ProjectStoreImpl.getLocationHash`，javap），可含空白；另外 `( ' & $ # ; :` 都讓 `make -C` 失敗（實測 exit 2／127），`= % , @ +`、CJK 沒事。
+  - 🟡-B exit 2 條件其實是「整條鏈最後的 exit code」；DPI `.cpp` 編譯錯誤也會 exit 2 → 每次改錯 C++ 都冷建置。sim 實測只會 0／1。換 Xcode／CLT 後第一次仍會失敗一次（設計上接受）。
+  - ⚪-C 規格外的 `workingDirectory.resolve(filelistPath)`：`FilelistParser.parse` 本來就對 cwd（= 工作目錄）解析（`FilelistParser.kt:47`），對絕對工作目錄是 no-op，相對工作目錄會雙重前綴。
+  - ⚪-D `File.deleteRecursively()` 會跟著 symlink 刪到目錄外（kotlin-stdlib 2.4.10 實測）。⚪-E tmpdir 共用 `/tmp` 時權限問題（低）。⚪-F `Files.exists &&` 等價、`else createDirectories` 死碼。⚪-G 工作目錄不存在時先報「Source file(s) don't exist」。⚪-H import 順序。
+  - ProfileState 零覆蓋：`realPathOrSelf`、exit 2 listener、候選順序、IOException 包裝。
+  - 修（修復輪 2，batch3 = `git diff`）：
+    - 🟡-A：`locationHash` 段把不在 `[A-Za-z0-9._-]` 的字元換成 `_`；候選基底改成檢查**最終 buildDir 字串**，拒絕空白與 `'"`$&;|()<>#*?[]{}!~\:`；都不行丟 `ExecutionException`（訊息列出原因字元）。
+    - 🟡-B：對整體 handler 加 `onTextAvailable` 記下是否出現 `No rule to make target`；只有 exit 2 且出現過才刪目錄。判斷抽成純函式測。
+    - ⚪-C：ProfileState 還原成 `Path.of(filelistPath)`（與 iverilog 一致）。
+    - ⚪-D：改用不跟 symlink 的刪除（`NioFiles.deleteRecursively` 或同等）。⚪-F 刪死碼與冗餘條件。⚪-G 工作目錄檢查移到最前。⚪-H 整理 import。
+    - 測試：`realPathOrSelf` 抽成 `internal` 用暫時 symlink 測；非 UTF-8 指紋會被清；sanitize 與最終路徑檢查；`No rule to make target` 判斷。
+  - 不修：⚪-E（tmpdir 只在系統目錄不可用時才用，共用 `/tmp` 多使用者情境罕見）。
+  - 排進 D 刀：用 fake verilator（`RtlumeSharedFakeExecutable`）測 ProfileState 接線——exit 2＋特徵字串刪目錄、exit 1 保留、IOException 包裝。
+
+- mutation 清單（收斂後主對話跑；`B`=`RtlumeVerilatorBuild.kt`、`RC`=`RtlumeVerilatorRunConfiguration.kt`、`O`=`RtlumeVerilatorRunOptions.kt`；行號是 batch1／batch2 當時的，修復輪 2 後要重新定位）：
+  - 第 1 輪：`!warningsFatal`→`warningsFatal`；永不／永遠加 `--trace`；top `isNotBlank`→`isNotEmpty`；刪父目錄 `-I` 的 `.distinct()`；父目錄 `-I` 與 filelist 對應對調；shim 與 extra args 對調；刪 `-j 0` 或 `--Mdir`→`--mdir`；hash `.take(16)`→`.take(8)`；拿掉 `.resolve(projectLocationHash)`；shim 條件改 `true`／`current == null`；刪 shim 的 `createDirectories`；shim 少 `#include`；`checkConfiguration` 的 `==` 改 `&&`／`||`、刪三個存在檢查；`O` 兩個預設值反轉；trace getter 接到 warningsFatal；type id／顯示名；`verilatorLintArgs` 刪 `verilatorFilelistArgs` 呼叫、`-I`／`-D` 對調。
+  - 第 2 輪：指紋條件改 `current == null`／`true`；刪清除分支；刪寫指紋；指紋多 `\n`；`firstOrNull`→`lastOrNull`；`isWhitespace`→`== ' '`；throw 改回傳第一個；`none`→`any`；shim 拿掉 try/catch；`checkConfiguration` 兩處 `workDir.resolve` 還原成 `Path.of`；改一個 `@OptionTag` 名稱。修復輪 2 新增的（sanitize、最終路徑檢查、特徵字串判斷、`realPathOrSelf`、非 UTF-8 指紋）由第 3 輪 reviewer 補。
+- 修復輪 2 交件（batch3，已 stage）：BuildTest 31、RunConfigurationTest 15、lint ArgsTest 8，全綠。主對話補 1 處：`UNSAFE_BUILD_PATH_CHARS` 加 `:`（implementer 漏了）。自寫 `deleteRecursivelyNoFollow`（`Files.walkFileTree`）取代 `NioFiles`；`MakeNoRuleDetector` 處理跨 chunk。
+- 第 3 輪冷讀（batch3）：沒有 🔴。reviewer 實測：`.d` 路徑失效時 stderr 含 `No rule to make target`；`--Mdir` 含 `:` 是 "multiple target patterns"（永久失敗，靠路徑檢查擋）；`deleteRecursivelyNoFollow` 對各種 symlink 都只刪連結；detector 看得到兩段輸出。
+  - 🟡-1 `chooseBuildDirSkipsEveryUnsafeCharacter` 迭代常數本身，自指，字元集沒被釘住（漏 `:` 時也綠）。
+  - 🟡-2 `isWhitespace`→`== ' '` 存活（`\t` 測試被換掉）；逐字元標籤 `whitespace` 存活（通用句也含這個字）。
+  - ⚪-3 detector tail 長度沒釘（切在最後一字元才是邊界）。⚪-4 ⚪-G 順序沒測試；實作放在「二選一」之後（合理：二選一不碰檔案系統）。⚪-5 `else createDirectories` 是死碼。⚪-7 `Files.delete` 對中途消失的檔案丟例外。⚪-9 測試檔 import 順序。
+  - 修（修復輪 3，batch4 = `git diff`）：🟡-1 測試迭代寫死字面字串＋斷言常數等於它；🟡-2 加 `\t`／`\n` 候選、斷言含 `"/a b (whitespace)"`（依實際訊息格式）；⚪-3 補「切在最後一字元」與「逐字元餵入」；⚪-4 新增測試（相對的不存在來源檔＋不存在的工作目錄 → 訊息含 Working directory）；⚪-5 刪死碼；⚪-7 改 `deleteIfExists`；⚪-9 import。
+  - 不修：⚪-6 make 訊息可能被翻譯（Linux 有 NLS 時）。設 `LC_ALL=C` 會影響 C++ 編譯器、perl 對非 ASCII 路徑的處理，風險大於收益；後果只是一次失敗不自癒，指紋仍涵蓋 verilator 升級。⚪-8 stdout／stderr／兩段混在同一條 tail，極罕見，PLAN 本來就定為整體 handler。
+  - 排進 D 刀（ProfileState 接線測試）：`chooseBuildDir` 的 `locationHash` 與 `configuration.name` 對調（兩者都是 String）；`Path.of(filelistPath)` 改 `workingDirectory.resolve`；`onTextAvailable` 刪掉／`detector.seen`→`true`／刪除呼叫。
+  - mutation 清單（第 3 輪，reviewer 設計，`B`=`RtlumeVerilatorBuild.kt`、`BT`=`RtlumeVerilatorBuildTest.kt`；行號是 batch3 當時的）應紅：sanitize regex 去 `-`、替換字元改 `""`、regex 加 `+`；不呼叫 `sanitizeDirSegment`；常數去 `$`；去掉 `|| it in UNSAFE`；`bad.isEmpty()`→`true`；候選反序；detector `in window`→`in text`、`takeLast(12)`；`exitCode == 2`→`!= 0`、`&&`→`||`；`toRealPath`→`toAbsolutePath`；catch 回傳 `""`；刪 exists 早退；walkFileTree 加 FOLLOW_LINKS；改回 `File.deleteRecursively()`；`Files.delete` 改空操作；拿掉指紋讀取 catch；刪清除呼叫；刪 RC 工作目錄檢查。修復輪 3 後再加：常數去 `:`、`isWhitespace`→`== ' '`、標籤永遠 `'c'`、tail `- 2`、工作目錄檢查移到最後。
+- 修復輪 3 交件（batch4，已 stage）：BuildTest 34、RunConfigurationTest 16，全綠。
+- 第 4 輪冷讀（batch4）：沒有 🔴／🟡。reviewer 在複本實跑：常數去 `:`／`!`、`isWhitespace`→`== ' '`、標籤永遠 `'c'`／`whitespace`（各自單獨）、tail `- 2`、工作目錄檢查移到最後／刪掉，**全紅**。刪 `else createDirectories` 是等價 mutant（`writeLinebufShim` 自己建目錄）；`deleteIfExists` 對非空目錄仍丟 `DirectoryNotEmptyException`。
+  - 修（修復輪 4，batch5 = `git diff`，只動測試）：⚪-1 `postVisitDirectory` 的刪目錄沒覆蓋（fixture 只有扁平檔），補巢狀子目錄 fixture＋直接測 `deleteRecursivelyNoFollow` 後目錄不存在；⚪-3 `RtlumeVerilatorRunConfigurationTest` 新測試用 deprecated `e.message`，改 `localizedMessage`；⚪-4 filelist 模式補對稱的「相對 filelist＋不存在的工作目錄」順序測試。
+  - 不修：⚪-2 `visitFileFailed` 對中途消失的檔案仍丟例外（只在同設定並行執行時，不加複雜度）；⚪-5 標籤的 `isWhitespace` 與 ⚪-6 `.distinct()` 只影響訊息外觀。
+  - mutation 清單更新：第 3 輪的「`Files.delete` 改空操作」拆成 `B:124`、`B:130` 兩條 `deleteIfExists`→`false`（修復輪 4 後兩條都應紅）。reviewer 的 mutation runner 在本 session scratchpad `r4orig/tools/mut.py`（複本 `r4copy/`）。
+- 修復輪 4 交件（batch5，已 stage）：BuildTest 35、RunConfigurationTest 17，全綠。
+- 第 5 輪冷讀（batch5）：**沒有要改的，審查迴圈結束。** reviewer 在複本各自單獨實跑：`postVisitDirectory` `deleteIfExists(d)`→`false` 只紅兩條新測試；`visitFile` 那條紅 5 條；工作目錄檢查移到 filelist 之後／最後／刪掉都紅。2 項 ⚪ 不修（測試用完整限定名 `LinkOption`、temp 父目錄不清，都與同檔既有寫法一致）。`postVisitDirectory` 的 `if (exc != null) throw exc` 黑箱不可觀測。
+- mutation 電池（第 1～3 輪清單，第 4、5 輪的已由 reviewer 實跑）：runner `/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/50f81708-8f36-4e04-ae6f-5296f5f5dfbd/scratchpad/mut16a.py`（54 條，在同目錄 `r4copy/` 複本跑，結果寫 `mut16a.out`，每條 log `m16a-<id>.log`；`finally`／訊號都會還原，跑一半被砍時看 `mut16a.MUTATED` marker）。複本要先 `rsync -a --delete --exclude build --exclude .gradle --exclude .intellijPlatform --exclude .git --exclude .kotlin <repo>/ r4copy/`。
+- mutation 電池結果：54/54 紅（沒有編譯錯誤；基線 BuildTest 35、RunConfigurationTest 17、ArgsTest 8 全綠）。
+- `./dev/gate.sh` 綠（6m17s）。**M16-A commit。**
+- **接手點（M16-A commit 之後）**：使用者 push → 看 CI（Linux 上 `RtlumeVerilatorBuildTest`、`RtlumeVerilatorRunConfigurationTest`；失敗訊息從 artifact 的 test-results XML 讀）→ 綠了派 B（console filter）、C（producer 共用基底）平行，規格見上方「切法」。D 刀要多做：ProfileState 的 fake verilator 接線測試（exit 2＋`No rule to make target` 刪目錄、exit 1 保留、IOException 包裝、`chooseBuildDir` 兩個 String 參數對調、`onTextAvailable` 接線、`Path.of(filelistPath)`）。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。

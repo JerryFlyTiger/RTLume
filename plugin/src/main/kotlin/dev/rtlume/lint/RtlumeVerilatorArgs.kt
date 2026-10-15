@@ -8,7 +8,7 @@ import dev.rtlume.run.filelist.Filelist
  * built from a parsed [Filelist], so the `.f` itself never reaches verilator
  * (slang-dialect flags and cwd-relative paths would break it).
  *
- * Order: fixed flags, `-I`, `-D` (filelist defines, then [personalDefines]),
+ * Order: fixed flags, then [verilatorFilelistArgs]: `-I`, `-D` (filelist defines, then [personalDefines]),
  * `-y`, `+libext+`, `-v`, files. `unknownArgs` and `diagnostics` are dropped.
  * Every fixed flag exists since verilator 5.002 or earlier (`--timing` is the
  * newest, 5.002).
@@ -22,6 +22,17 @@ fun verilatorLintArgs(filelist: Filelist, personalDefines: List<String>): List<S
         "-Wno-MULTITOP",
         "--timing",
     )
+    args += verilatorFilelistArgs(filelist, personalDefines)
+    return args
+}
+
+/**
+ * The part of the verilator argv that maps a [Filelist] (PLAN.md M16 D3, split
+ * out of [verilatorLintArgs] so the run configuration shares it): `-I`, `-D`
+ * (filelist defines, then [personalDefines]), `-y`, `+libext+`, `-v`, files.
+ */
+fun verilatorFilelistArgs(filelist: Filelist, personalDefines: List<String>): List<String> {
+    val args = mutableListOf<String>()
     filelist.incdirs.forEach { args += "-I$it" }
     filelist.defines.forEach { (name, value) ->
         args += defineToFlagToken(if (value == null) name else "$name=$value")
