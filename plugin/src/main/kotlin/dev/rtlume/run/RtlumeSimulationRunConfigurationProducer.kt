@@ -47,21 +47,21 @@ abstract class RtlumeSimulationRunConfigurationProducer<T : RtlumeSimulationRunC
                 configuration.workingDirectory = workingDirectory
             }
             configuration.topModule = moduleName
-            configuration.name = moduleName
+            configuration.name = configurationName(moduleName)
             return true
         }
 
         if (virtualFile.extension == "f") {
             configuration.filelistPath = virtualFile.path
             configuration.workingDirectory = workingDirectory
-            configuration.name = virtualFile.name
+            configuration.name = configurationName(virtualFile.name)
             return true
         }
 
         if (isRtlumeFile(virtualFile)) {
             configuration.sourceFiles = mutableListOf(virtualFile.path)
             configuration.workingDirectory = workingDirectory
-            configuration.name = virtualFile.name
+            configuration.name = configurationName(virtualFile.name)
             return true
         }
 
@@ -92,6 +92,9 @@ abstract class RtlumeSimulationRunConfigurationProducer<T : RtlumeSimulationRunC
         }
         return false
     }
+
+    /** Display name for a generated configuration; open so a simulator can tell itself apart from its siblings. */
+    protected open fun configurationName(base: String): String = base
 
     private fun moduleNameAt(context: ConfigurationContext): String? {
         val element = context.psiLocation ?: return null

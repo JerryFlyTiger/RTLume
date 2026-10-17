@@ -123,8 +123,9 @@
         <configurationType implementation="dev.rtlume.run.iverilog.RtlumeIverilogConfigurationType"/>
         <runConfigurationProducer implementation="dev.rtlume.run.iverilog.RtlumeIverilogRunConfigurationProducer"/>
 
-        <!-- PLAN.md M16: Verilator Run Configuration (no producer yet). -->
+        <!-- PLAN.md M16: Verilator Run Configuration. Producer registered after iverilog's: the platform comparator ties, so registration order is the menu order in the editor right-click menu (iverilog first). In the gutter popup and its Alt+Enter the Verilator producer makes nothing unless a Verilator configuration for the same context is already saved, so the gutter defaults to the one-click iverilog Run and reuses a saved Verilator one. Editor right-click lists both when neither is saved; once one is saved only that one remains, and with both saved iverilog wins (registered first). -->
         <configurationType implementation="dev.rtlume.run.verilator.RtlumeVerilatorConfigurationType"/>
+        <runConfigurationProducer implementation="dev.rtlume.run.verilator.RtlumeVerilatorRunConfigurationProducer"/>
 
         <!-- PLAN.md §4 M13-3: gutter run icon on portless modules. -->
         <!-- language="" : lexer tokens are Language.ANY, and RunLineMarkerProvider looks contributors up by the leaf's language. -->

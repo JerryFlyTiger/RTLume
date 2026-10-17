@@ -5388,7 +5388,11 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - D5 兩段：verilator（cwd = 工作目錄）→ `<buildDir>/sim <extraSimulationArgs>`（cwd = 工作目錄，波形相對路徑落在這）。直接重用 `RtlumeIverilogProcessHandler`，不改名。兩段都是 pipe。
 - D6 找不到 verilator：照 iverilog 丟 `ExecutionException`，指向設定頁。不用 lint 的通知。
 - D7 console filter：新類別 `RtlumeVerilatorConsoleFilter`。認 `%Error[-CODE]:`／`%Warning[-CODE]:`／`[t] %Fatal|%Error|%Warning:`／`- path:line: Verilog $finish`／`-Info:`，有欄號就用。解析順序：絕對路徑 → 只有檔名時先在這次的輸入檔中唯一比對 → 找不到才對工作目錄解析（M16-B 第 1 輪冷讀 ⚪-3 改的順序；原本是先對工作目錄）。只連 RTLume 檔案類型。
-- D8 producer：抽共用介面（filelist／sourceFiles／top／workdir）與共用 producer 基底，iverilog producer 改用基底、行為不變；verilator producer 同三個分支。同一個 context 兩種設定都出現，不設 preferred。gutter 不動。
+- D8 producer：抽共用介面（filelist／sourceFiles／top／workdir）與共用 producer 基底，iverilog producer 改用基底、行為不變；verilator producer 同三個分支，名稱加後綴 ` (Verilator)`，不設 preferred。（2026-10-17 依 C2 第 1 輪冷讀 F1–F3 更正：）
+  - 編輯器右鍵與鍵盤快捷鍵：該 context 兩種都沒存過設定時兩種都出現，順序＝plugin.xml 註冊順序。存過其中一個（平台存成 temporary）之後只剩那個；兩個都存時平手取 iverilog。這是平台語意（Registry `suggest.all.run.configurations.from.context` 預設 false），不處理。Project view 右鍵不看已存設定，永遠兩個。
+  - gutter（彈出選單與 Alt+Enter）：一律一鍵。預設 iverilog `Run 'tb'`：verilator producer 在 `EDITOR_GUTTER_POPUP` 與 `INTENTION_MENU` 不產生設定，因為兩個 producer 都產生時會變子選單。例外：該 context 已存 verilator 設定時，verilator producer 照常產生，gutter 重用它（C2 第 2 輪冷讀 🟡-1；平台要求 existing 在這次產生的結果裡才會被重用）。gutter 的 hover tooltip 不看設定，永遠是 `Run 'tb'`。
+  - 後果：存過其中一種之後，編輯器內（gutter／右鍵／Alt+Enter／鍵盤）都只跑那一種；要換就刪掉那個 temporary 設定，或從 run 下拉選單選。Project view 右鍵永遠兩個都有。
+  - Run Current File（Run widget）：兩種都產生時每次跳 chooser，以名稱列出。已知限制，不處理。
 - D9 不做：自動開波形、執行逾時、FST 選項（可用 extra args）。
 - D10 測試：real 類別 `RealVerilatorRunConfigurationTest` 進 `CLASSES`；洩漏檢查涵蓋 verilator、make、c++／clang、`sim`。等待上限至少 180 s（第一次執行延遲）。
 
@@ -5495,7 +5499,81 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - 第 3 輪冷讀（batch3，已 stage）：**沒有要改的，B 冷讀迴圈結束。** 兩條新測試確實測到宣稱的東西（與 `testBareNameWithTwoInputsOfSameNameGetsNoLink` 分工：一條擋 `size > 1 → null`、一條擋 `firstOrNull`），註解屬實。
     - 不修：S:56 換原始欄位存活（空工作目錄，同 C1 🟡-1 c）；S:57 留 D 刀；⚪-4 新順序在「build-time 純檔名、檔在 cwd 不在輸入檔、輸入檔恰有一個別處同名檔」會連錯（刻意取捨；可用「有欄號 → 只對 cwd」收斂，列入候選）；⚪-5 等價 mutant（`if (path.isAbsolute)` 整行刪、`'/' !in text`→`true`、map 的 `isAbsolute` 條件式）；⚪-7 `Path.of(workingDirectory)` 在 try 外（實際到不了）；⚪-8 測試暫存目錄沒清（同 iverilog）。
     - mutation 電池（主對話）：runner 本 session scratchpad `mmut.py`（在 `mcopy/` 複本跑，結果 `mmut.out`，marker `mmut.MUTATED`），33 條＝第 2 輪清單＋batch1 清單，跳過等價 2 條與已知存活 2 條。**33/33 紅，無編譯錯誤。**
-- **接手點（2026-10-16，context 過 150K 停在這裡）**：index = C1 batch1＋batch2（冷讀已收斂、mutation 24 條全紅）＋B batch1（第 1 輪冷讀完）。工作樹只有這段 PLAN 改動（unstaged）。M16-A CI 已綠。下一步依序：
+- **M16-C2**
+  - 閘門綠（8m14s），已 commit `ba1194a`（C1）、`3bf4cd0`（B）。2026-10-17 已 push，CI run `38979975832` 綠。
+  - C2 交件（batch1，已 stage）：新 `run/verilator/RtlumeVerilatorRunConfigurationProducer.kt`（factory＝verilator type，覆寫 `configurationName` 加後綴 ` (Verilator)`）；基底加 `protected open fun configurationName(base)`，三處 `configuration.name` 經過它；plugin.xml 註冊在 iverilog 之後；新 `RtlumeVerilatorRunConfigurationProducerTest.kt` 7 條。`dev.rtlume.run.*` 265 條綠（自報）。
+  - 第 1 輪冷讀（batch1）：程式碼本身沒錯，錯在 D8 的設計假設。reviewer 反編譯 2026.2.3 平台並實測（實驗測試 `logs/m16-c2/ExperimentChooserTest.kt`，原本放在 `plugin/src/test/kotlin/dev/rtlume/run/verilator/` 跑；輸出 `logs/m16-c2/exp-out.txt`；`dump()` 可改成正式測試。2026-10-17 從上一個 session 的 scratchpad 複製進 gitignore 的 `logs/`）。
+    - 🔴 F1 gutter 的 Run 從一鍵變子選單。`BaseRunConfigurationAction.update`：`performGroup = existing != null || fromContext.size() <= 1 || orderKey != null`；gutter 用 order 0，`orderKey` null。C2 前 `Run 'tb'` performGroup=true 無子項；C2 後（無已存設定）`Run` performGroup=false，子項 `tb`、`tb (Verilator)`。既有 line marker 測試（`RealIverilogRunLineMarkerTest.configurationFromGutter` `:146-163`、`RtlumeIverilogRunLineMarkerContributorTest:99-111`）走 `ConfigurationContext.getFromContext(ctx).configuration`，不經 `update`／`getChildren`，所以抓不到。
+    - 🟡 F2 先跑過哪個（`setTemporaryConfiguration`），之後 gutter／右鍵只剩那個：Registry `suggest.all.run.configurations.from.context` 預設 false。平台語意，不改程式，D8 要更正。
+    - 🟡 F3 Run Current File（Run widget）有兩個設定時每次跳 chooser（以名稱列出，後綴在這裡有用）。不改，記為已知限制。
+    - 🟡 F4 `testIverilogConfigurationIsNotClaimedByVerilatorProducer` 只比兩個單例不同，沒測到東西。
+    - ⚪ F5 後綴不對稱（iverilog 裸名稱）：不改。⚪ F6 `RtlumeIverilogRunLineMarkerContributor.kt:12-14` KDoc、plugin.xml 註冊處註解與行為不符。
+    - 其餘確認沒問題：排序穩定＝註冊順序；`isConfigurationFromContext` 不看名稱，已存設定照常重用；build dir 對名稱取 sha256，後綴安全。
+  - **決定（主對話）：F1 採 B**——verilator producer 在 gutter 的 place 不產生設定，gutter 維持 iverilog 一鍵，右鍵選單兩個都有。理由：gutter 是 iverilog 的 contributor，D8 寫「gutter 不動」。
+  - mutation 清單（reviewer，行號為 batch1 工作樹）：M1–M3 基底三處 `configurationName(x)`→`x`；M4／M5 verilator 後綴拿掉／刪覆寫；M6 基底預設 `base`→`"$base!"`（iverilog 名稱斷言紅）；M7 plugin.xml 兩個 producer 互換（同 context 測試＋line marker 測試紅）；M8 刪 verilator 註冊（只有同 context 測試紅）；M9 verilator factory 換 iverilog type（`configure()` 的 factory 斷言紅）。修復輪後加：拿掉 gutter place 判斷 → 新的 gutter 呈現測試要紅。
+- 2026-10-17：修復輪 1 implementer 已派出（不 stage，交件後工作樹 `git diff` = batch2）。D8 已由主對話更正。
+  - 修復輪 1 交件（batch2，未 stage；新測試檔已 `git add -N`）：gutter place 判斷 `context.place == ActionPlaces.EDITOR_GUTTER_POPUP`（值 `"ICON_NAVIGATION_SECONDARY_BUTTON"`；右鍵是 `EDITOR_POPUP`）→ verilator 回 false；新測試 `RtlumeRunMenuPresentationTest`（2 條）；F4、F6 已改。`dev.rtlume.run.*` 267 條綠（自報）。拿掉判斷 → gutter 測試紅（implementer 自驗）。
+  - 限制：gutter place 是測試自己傳的常數，真實點擊的 place 沒量。第 2 輪冷讀已派出，重點查這件事。
+  - 第 2 輪冷讀（batch2，之後已 stage）：沒有 🔴。
+    - 真實 gutter place：反編譯 2026.2.3 `EditorGutterComponentImpl.invokePopup` → `showGutterContextMenu(group, e, "ICON_NAVIGATION_SECONDARY_BUTTON")`，左右鍵都走這裡；`LineMarkerActionWrapper` 只換 data context、保留 place。測試不是自己騙自己。headless 打不了真實 MouseEvent，平台升版改字串時沒有測試會紅（無法用 mutation 證明）。
+    - 🟡-1 KDoc／D8「已存 verilator 設定仍被 gutter 重用」不成立：`findPreferredConfiguration` 要求 existing 在這次 fromContext 結果裡，gutter 下 verilator 不產生 → 被丟掉。只存 verilator 的人點 gutter 會新建並跑 iverilog。**決定：修**——gutter 下若已存相符的 verilator 設定就交給 super（`existing != null` 讓 gutter 仍是一鍵）。
+    - 🟡-2 D8／三處註解的「右鍵兩個都有」缺前提。實測矩陣（reviewer 複本 `exp2-out.txt`）：none→右鍵／鍵盤子選單兩個；ivsaved→全部 iverilog；vlsaved→右鍵／鍵盤 verilator、gutter iverilog（修前）；bothsaved→平手取 iverilog。Project view 右鍵不看 existing，永遠兩個。隨修復輪 2 改文件，D8 主對話改。
+    - ⚪-3 Alt+Enter（`GutterIntentionAction`，place `IntentionMenu`）可能仍是子選單：修復輪 2 實測，重現不了就只寫進 KDoc。單子項 gutter 走 `ICON_NAVIGATION` 直接執行，取 producers[0]＝iverilog，不處理。
+    - ⚪-4 新測試只測 none、`as DataSnapshotProvider` 假設無 Separator、找不到時是 NoSuchElementException：修復輪 2 補。
+    - ⚪-5 F4 的 `assertNull` 被平台按 factory type 過濾自動滿足，只擋 factory 型別弄錯；可接受，不改。
+    - ⚪-6 使用者 ignore 掉 iverilog producer 時 gutter 沒有可用的 Run：exotic，不處理。
+    - mutation 清單（batch2，reviewer 複本已預跑）：M1 刪 guard → gutter 測試紅；M2 `EDITOR_GUTTER_POPUP`→`EDITOR_POPUP` → 兩條 menu 紅；M3 guard 恆 false → 6 條紅；M4 `==`→`!=` → 7 條紅；M5 factory 換 iverilog type → 13 條紅含 F4；M6 刪 F4 的 `setTemporaryConfiguration` → F4 紅；M7 `isConfigurationFromContext=true` 存活（等價）；M8 plugin.xml 互換 → 同 context＋右鍵測試紅；M9 guard 常數換 `EDITOR_GUTTER` → gutter 測試紅。修復輪 2 會改 guard，M1–M4、M9 的行要依 batch3 重定。
+  - 修復輪 2 已派出（batch3 ＝ 工作樹 `git diff -- plugin`）：a gutter 重用已存 verilator；b Alt+Enter 實測；c 補測試（vlsaved gutter、bothsaved 右鍵、Separator、斷言訊息）；d KDoc／plugin.xml 註解。
+  - 修復輪 2 交件（batch3，未 stage）：guard 改成 `place == EDITOR_GUTTER_POPUP && findExistingConfiguration(context) == null` 才回 false；四種狀態 gutter 都一鍵（vlsaved → `Run 'tb (Verilator)'`，bothsaved 平手取 iverilog）。`RtlumeRunMenuPresentationTest` 擴成 6 條。b 重現不了（IDE lib 找不到 `GutterIntentionAction`，`availableIntentions` 沒有 gutter Run），沒改 guard，KDoc 寫明不含 Alt+Enter。自驗 mutation：拿掉 guard → none gutter 紅；guard 恆 false（gutter）→ vlsaved gutter 紅。`run.*` 綠（自報）。第 3 輪冷讀已派出，含 Alt+Enter 的 update place 查證。
+  - 第 3 輪冷讀（batch3，之後已 stage）：沒有 🔴，產品碼無 bug。vlsaved 時 gutter 點擊執行的是已存的同一實例（reviewer 用真 `LineMarkerActionWrapper` 實測，RunManager 沒多出設定）。`findExistingConfiguration` 在 setup 裡唯讀、不遞迴、只掃 verilator 型別。tearDown 乾淨。
+    - 🟡-1 Alt+Enter（`GutterIntentionAction`）update／invoke 都用 `INTENTION_MENU`（`CachedIntentions.wrapAndUpdateGutters`），none 時是子選單。上一輪「重現不了」不成立：`availableIntentions` 不展開 gutter，要走 `GutterIntentionMenuContributor().collectActions`＋`CachedIntentions.create(...).wrapAndUpdateGutters()`（實驗 `r3/ExperimentR3Test.kt.keep`）。**決定：修**，guard 納入 `INTENTION_MENU`（平台其他用它的 ModCommand／SuggestedRefactoring／Declarative hints 不經 run producer）。命令補全（place `"unknown"`）與單子項左鍵（`ICON_NAVIGATION`，行為不受影響）不處理。
+    - 🟡-2 相符判斷變寬（`isConfigurationFromContext = true`）沒有測試會紅。**決定：補**別檔、別 module 兩條測試。
+    - ⚪-3 vlsaved 時 gutter tooltip（`ModuleTooltip`）仍是 `Run 'tb'`，彈出項文字是對的。不修：tooltip 不看設定，hover 提示與實際執行不符屬小瑕疵。
+    - ⚪-4 vlsaved 之後編輯器內沒有路徑能跑 iverilog（gutter／右鍵／Alt+Enter 都是 verilator），要刪 temporary 設定或用 run 下拉選單；反之 ivsaved 亦然。不修：與平台「已存的優先」語意一致，寫進 D8。
+    - ⚪-5 contributor KDoc／plugin.xml 註解漏了「兩個都存取 iverilog」：修。
+    - ⚪-6 使用者手改過 `sourceFiles` 的已存設定不再相符，gutter 退回 iverilog：與 iverilog 既有語意相同，不修。
+    - ⚪-7 vlsaved 測試只比文字：加 `assertSame(findExisting())`。其餘測試強度說明（情境釘子、`filter DataSnapshotProvider` 目前等價、tearDown 移除 mutation 順序相依）只記錄。
+    - mutation 清單（行號為 batch3 的 producer `:44`；reviewer 複本預跑，基準 92 條綠）：新-1 去掉 `&& findExisting…==null` → vlsaved gutter 紅；新-2 `== null`→`!= null` → none＋vlsaved gutter 紅；新-3 `&&`→`||` → 9 紅；新-4 去掉 place 條件 → 9 紅；新-5 運算元對調 等價；M1 刪 guard → none gutter 紅；M2 `EDITOR_GUTTER_POPUP`→`EDITOR_POPUP` → 2 紅；M3 恆 false → 9 紅；M4 place `==`→`!=` → 10 紅；M9 換 `EDITOR_GUTTER` → none gutter 紅；M5 factory 換 iverilog type → 17 紅；M6 刪 F4 `setTemporaryConfiguration`（producer test `:131`）→ F4 紅；M8 plugin.xml `:124`／`:128` 互換 → 8 紅；新-6 `:37` 後綴改裸名稱 → 7 紅；新-7 刪 tearDown 移除 → 順序相依；M7' `isConfigurationFromContext = true` → 現在存活，修復輪 3 補測後應紅。修復輪 3 加：拿掉 `INTENTION_MENU` → Alt+Enter none 測試紅。
+  - 修復輪 3 已派出（batch4 ＝ 工作樹 `git diff -- plugin`）：a guard 加 `INTENTION_MENU`；b Alt+Enter 呈現測試（none／vlsaved）；c 別檔／別 module 測試；d `assertSame`；e 註解。
+  - 修復輪 3 交件（batch4，未 stage）：guard `context.place in GUTTER_PLACES && findExistingConfiguration(context) == null`（`private companion object` 的 set）；新測試 `testAltEnterGutterRunIsOneClickIverilogOnly`、`testAltEnterGutterRunReusesSavedVerilatorConfiguration`（helper 先 `findAllGutters()` 觸發 highlighting）、`testGutterIgnoresSavedVerilatorOfAnother{File,Module}`；`assertSame` 已加。自驗 mutation 3 條都紅；`run.*` 275 條綠（自報，先清舊結果檔）。第 4 輪冷讀已派出。
+  - 第 4 輪冷讀（batch4，之後已 stage）：**產品碼與測試沒有要改的**，只有 ⚪。reviewer 複本實測：`place` 為 null 時 `in setOf` 回 false，同 `==`；Alt+Enter 測試確實走 `CachedIntentions`（寫死 `"IntentionMenu"`），文字 `Run '<name>'` 當且僅當 performGroup；12 類別×同 JVM＋8 個 `yes` 吃 CPU 跑 120 次 0 失敗，不 flaky；拿掉 helper 的 `findAllGutters()` 兩條 Alt+Enter 紅；tearDown 清乾淨。
+    - ⚪-1 `assertSame` 無法被自然 mutant 單獨殺掉（前一行文字斷言先紅）：冗餘防線，不改。
+    - ⚪-2 producer KDoc「command completion (place unknown) 沒涵蓋」不對：`RunMarkerCompletionCommand.execute` 走 `wrapAndUpdateGutters`（`IntentionMenu`），只有列表階段是 `unknown`；命令名與 gutter 項文字在 C2 前就比對不上，不是回歸。**主對話改了 KDoc**（batch5）。
+    - ⚪-3 set 加 `ICON_NAVIGATION`／`"unknown"` 的 mutant 存活：與 KDoc 一致，不改。Alt+Enter 沒有 ivsaved／bothsaved 測試，同路徑，不補。
+    - ⚪-4 測試 `:92` 多餘 `?.` 編譯警告（batch3 來的）：**主對話改了**（batch5）。`findExisting` 讓已存 verilator 設定的 `isConfigurationFromContext` 求值兩次，可忽略。
+    - mutation 清單（reviewer 複本預跑，範圍 RunMenu 10＋ProducerTest＋`iverilog.*` 共 96 條，基準 0 紅；行號：producer guard `:47`、set `:53`；基底 `isConfigurationFromContext` `:71`、topModule `:76`、單檔比對 `:81`；plugin.xml `:124`／`:128`；測試 tearDown `:45`、helper `findAllGutters` `:119`）。完整表與 runner 在 `logs/m16-c2/r4/`（`mut4.py`、`mut4.out`）：
+      - P1 set 拿掉 `INTENTION_MENU` → AltEnter none 紅；P10 換 `EDITOR_POPUP` → 2 紅；P12 換 `EDITOR_GUTTER` → 1 紅；P11 set 加 `EDITOR_POPUP` → 1 紅。
+      - P13 基底 `:71` 開頭 `return true` → AnotherFile／AnotherModule＋iverilog 6 條紅（舊 M7' 已被殺）；P14 刪 `:76` topModule 檢查 → AnotherModule＋2 紅；P15 刪 `:81` `&& sourceFiles ==` → AnotherFile＋1 紅。
+      - P16 刪 tearDown 移除 → 2 紅（順序相依）；P17 刪 `:119` `findAllGutters()` → 2 條 Alt+Enter 紅。
+      - P3 guard 去掉 `&& findExisting…` → 3 紅；P4 `== null`→`!= null` → 6 紅；P5 `&&`→`||` → 12 紅；P6 刪 place 條件 → 12 紅；P8 刪 guard → 4 紅；P25 set 的 `EDITOR_GUTTER_POPUP`→`EDITOR_POPUP` → 4 紅；P2 set 拿掉 `EDITOR_GUTTER_POPUP` → 3 紅；P9 恆 false → 12 紅；P7 `in`→`!in` → 14 紅；P26 `EDITOR_GUTTER_POPUP`→`EDITOR_GUTTER` → 3 紅；P18 plugin.xml 互換 → 5 紅。
+      - 不受影響照舊：M5（factory 換 iverilog type）、M6（刪 F4 `setTemporaryConfiguration`，producer test `:131`）、新-6（後綴改裸名稱）。
+      - 等價：運算元對調、set 元素對調、`emptySet()`≡刪 guard。存活：P21／P22（未涵蓋 place）。
+  - batch5（主對話改的 KDoc＋測試 `:92`）：`run.*` 275 條綠，`?.` 警告消失。第 5 輪冷讀：**沒有要改的，C2 冷讀迴圈結束**，已 `git add -A plugin`。
+    - ⚪ KDoc「command completion 有涵蓋」機制上對，但那個指令在 C2 前就是 no-op（命令名 `Run 'top.sv'` 對不上 gutter 文字 `Run 'tb'`）。不改，同第 4 輪 ⚪-2。
+    - ⚪ `ICON_NAVIGATION` 那句只寫了沒存設定的情況；實務上到不了（iverilog 群組有多個 executor 子項）。不改。
+    - 測試 `:92` 語意不變（null 時第一項短路；`Shown.text` 是穩定 val）。mutation 加兩條：拿掉 `!`、`startsWith("Run '")`→`"Zzz"`，預期經 `runItem()` 的測試全紅。
+  - 主對話 mutation（2026-10-17，scratchpad `r5/mut5.py`＝`mut4.py` 改路徑、加 `--rerun`、加 M5／M6／N6、去 P20；`mut5.py`／`mut5.out` 已複製到 `logs/m16-c2/r5/`）：**29 條全部符合預期**。基準 96 條 0 紅；P1–P19、P25、P26、M5（21 紅）、M6（1 紅）、N6（9 紅）全紅，無編譯錯誤；P21–P24 照預期存活（未涵蓋 place／等價）。工作樹沒動，marker 已清。task 的 exit 1 是結尾 `ls marker` 找不到檔，不是失敗。
+  - `:92` 兩條 mutation（T1 拿掉 `!`、T2 `"Run '"`→`"Zzz"`）：兩條都紅，各 6 條 gutter 測試（經 `runItem()`）。C2 mutation 全部做完。
+  - 接手點：閘門（log `logs/m16-c2/r5/gate.log`）→ commit C2（PLAN 一起）→ 提醒 push → 看 CI。
+- **接手點（2026-10-17，context 過 150K 停在這裡）**：
+  - index = C2 batch1–4（冷讀到第 4 輪已收斂）。
+  - 工作樹 `git diff -- plugin` = **batch5，還沒冷讀也還沒跑過測試**：主對話改的兩處——producer KDoc 改寫 command completion 那句（⚪-2）、`RtlumeRunMenuPresentationTest.kt:92` 改成 `!it.text.endsWith(...)`（⚪-4，靠 `?.startsWith == true` 的 smart cast；編不過就改回 `?.` 並接受警告）。另有本段 PLAN 改動（unstaged）。
+  - 實驗檔已從 scratchpad 複製到 gitignore 的 `logs/m16-c2/r4/`：`ExperimentR3Test.kt.keep`（Alt+Enter 取法）、`ExperimentR4Test.kt.keep`、`exp2-out.txt`、`exp3-fix-out.txt`、`mut4.py`、`mut4.out`。`mut4.py` 開頭 `B=` 寫死舊 scratchpad 路徑，用前要改。
+  - 下一步依序：
+    1. 跑 `dev.rtlume.run.*`（`--rerun`，先清舊 test-results）確認 batch5 編得過、全綠。
+    2. batch5 送 reviewer 冷讀（只有 KDoc 與一行測試，告訴它前四輪看過什麼；沒東西改就直說）→ 收斂後 `git add -A plugin`。
+    3. 主對話跑上面 mutation 清單（rsync 複本，改 `mut4.py` 的路徑）。
+    4. `./dev/gate.sh` → commit C2 → 提醒使用者 push → 看 CI。
+- （歷史）**接手點（2026-10-16 晚，context 過 150K 停在這裡）**：index = C2 batch1（第 1 輪冷讀完）。工作樹只有本段 PLAN 改動。下一步依序：
+  1. 派**新的** C2 修復輪 1 implementer（不准 `git add`）：
+     - a. F1-B：verilator producer 覆寫 `setupConfigurationFromContext`，`context.place` 是 gutter popup 時回 false。**先實測 gutter popup 傳進來的 place 字串**（可從 reviewer 的 `ExperimentChooserTest` 改，印 `context.place`），並確認右鍵 editor popup 的 place 不同；分不出來就停下回報。另評估 `isConfigurationFromContext` 是否也要擋（已存 verilator 設定時 gutter 會重用它——可接受，記錄即可）。
+     - b. 新測試釘住呈現：gutter 的 Run 項 `isPerformGroup=true` 且無子項、文字 `Run 'tb'`；右鍵（editor popup）的 Run 有兩個子項。寫法照 `ExperimentChooserTest.dump()`。
+     - c. F4：改寫成把 iverilog settings `setTemporaryConfiguration` 存進 RunManager（`finally` 移除），斷言 `RtlumeVerilatorRunConfigurationProducer().findExistingConfiguration(context) == null`、iverilog producer 同呼叫非 null。
+     - d. F6：改 `RtlumeIverilogRunLineMarkerContributor.kt:12-14` KDoc 與 plugin.xml 註解。
+     - 可動：verilator producer、其測試、iverilog line marker contributor（只 KDoc）、plugin.xml（只註解）。
+  2. 主對話同步改 PLAN D8：「同一個 context 兩種設定都出現」只在右鍵、且只在尚未存過設定前；gutter 只有 iverilog；Run Current File 會跳 chooser（F2、F3）。
+  3. 尾段 diff 送冷讀到收斂 → 主對話跑上面 mutation 清單（在 rsync 複本，runner 可參考 `logs/m16-c2/mmut.py`；它開頭的 `S` 寫死了上一個 session 的 scratchpad 路徑，用之前要改成新 session 的）→ `./dev/gate.sh` → commit C2。
+- （歷史）**接手點（2026-10-16，context 過 150K 停在這裡）**：index = C1 batch1＋batch2（冷讀已收斂、mutation 24 條全紅）＋B batch1（第 1 輪冷讀完）。工作樹只有這段 PLAN 改動（unstaged）。M16-A CI 已綠。下一步依序：
   1. 派 B 修復輪 1 implementer：照上面「M16-B」的「修（修復輪 1）」五項，**不准 `git add`**，只能動 `RtlumeVerilatorConsoleFilter.kt`、`RtlumeVerilatorConsoleFilterTest.kt`、新檔 `RtlumeVerilatorRunProfileStateTest.kt`（`S` 本身只在接線測試需要時才碰）。⚪-3 改順序時同步改 PLAN D7 的文字由主對話做。
   2. 交件後 `git diff > <scratchpad>/b-batch2.diff`（含未追蹤的新測試檔，先 `git add -N`），送 reviewer 冷讀 batch2，收斂為止。
   3. 主對話在工作樹跑上面 B 的 mutation 清單。

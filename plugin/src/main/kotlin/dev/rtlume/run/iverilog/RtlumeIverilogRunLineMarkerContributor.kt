@@ -13,7 +13,14 @@ import java.util.function.Function
  * Gutter run icon on the name token of a portless module (PLAN.md §4 M13-3
  * spec 2). Only the name leaf gets an [Info], so the icon appears once per
  * module and on the right line. Clicking it goes through
- * [RtlumeIverilogRunConfigurationProducer]'s module path. The tooltip is our
+ * [RtlumeIverilogRunConfigurationProducer]'s module path. Only iverilog gets
+ * this gutter entry: by default the Verilator producer makes nothing for the
+ * gutter popup and its Alt+Enter, so the click stays a one-step `Run 'tb'` instead of a submenu.
+ * Once a Verilator configuration for the same context is saved, the gutter
+ * reuses it (still one click, `Run 'tb (Verilator)'`). The editor right-click
+ * menu lists both simulators when neither is saved, in producer registration
+ * order (iverilog first). Once one of them is saved only that one remains; if
+ * both are saved, iverilog wins (it ties and is registered first). The tooltip is our
  * own because the platform's default one builds its DataContext from only
  * PROJECT and PSI_ELEMENT, which falls back to the file ("Run 'top.sv'").
  */
