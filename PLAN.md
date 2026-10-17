@@ -5554,8 +5554,42 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - 測試 `:92` 語意不變（null 時第一項短路；`Shown.text` 是穩定 val）。mutation 加兩條：拿掉 `!`、`startsWith("Run '")`→`"Zzz"`，預期經 `runItem()` 的測試全紅。
   - 主對話 mutation（2026-10-17，scratchpad `r5/mut5.py`＝`mut4.py` 改路徑、加 `--rerun`、加 M5／M6／N6、去 P20；`mut5.py`／`mut5.out` 已複製到 `logs/m16-c2/r5/`）：**29 條全部符合預期**。基準 96 條 0 紅；P1–P19、P25、P26、M5（21 紅）、M6（1 紅）、N6（9 紅）全紅，無編譯錯誤；P21–P24 照預期存活（未涵蓋 place／等價）。工作樹沒動，marker 已清。task 的 exit 1 是結尾 `ls marker` 找不到檔，不是失敗。
   - `:92` 兩條 mutation（T1 拿掉 `!`、T2 `"Run '"`→`"Zzz"`）：兩條都紅，各 6 條 gutter 測試（經 `runItem()`）。C2 mutation 全部做完。
-  - 接手點：閘門（log `logs/m16-c2/r5/gate.log`）→ commit C2（PLAN 一起）→ 提醒 push → 看 CI。
-- **接手點（2026-10-17，context 過 150K 停在這裡）**：
+  - 閘門綠（4m37s），已 commit `029de03`。2026-10-17 已 push，CI run `39004056323` 綠。**M16-C2 完成。**
+- （歷史）**接手點（2026-10-17，C2 完成後）**：下一刀 M16-D（見上方「切法」D 與 D10）：real 測試類別 `RealVerilatorRunConfigurationTest`＋`check-real-server-tests.sh` 的 `CLASSES`＋README。開工前先派 surveyor 測繪 `RealIverilogRunConfigurationTest` 的寫法與洩漏檢查、C3 的 `CLASSES` 接法；C1 留下的 S:57（留 D 刀）一併看。工作樹只有本行 PLAN 改動（unstaged），隨 D 一起 commit。
+- **M16-D（2026-10-17 開工）**
+  - 測繪（surveyor）的新事實：
+    - `verilator` 是 Perl 腳本（`#!/usr/bin/env perl`），程序樹 perl → `verilator_bin` → make → c++（`verilated.mk:16-17`）。D10 的洩漏名單改成：`verilator_bin`、`make`、`c++`、`clang`、`clang++`、`g++`、`cc1plus`、`sim`，以及 arguments 含 `verilator` 的 perl。
+    - `ProcessHandle.current().descendants()` 看不到被 reparent 的孫程序。洩漏檢查改成：stop 前先記下所有後代 pid，stop 後逐一 `ProcessHandle.of(pid)` 檢查 `isAlive`。
+    - 持久建置目錄：設定名相同的測試共用目錄。real 測試每條用不同設定名，tearDown 刪 `verilatorBuildDir(...)`。
+    - `startProcess` 零測試（ProfileStateTest 只測 `createConsole`）。
+    - `gate.sh` 前置檢查與 CI 都沒查 `make`／`c++`；`check-real-server-tests.sh` 只在 CI 跑（`gate.yml:106-107`）。
+  - 切法（依序，共用 `plugin/build` 不平行）：
+    - D1a（fake verilator，`RtlumeVerilatorRunProfileStateTest.kt`）：共用 helper（`RtlumeSharedFakeExecutable` 經 `verilatorPath` 注入，記 argv／cwd／呼叫次數）；(a) `--Mdir` 等於 `verilatorBuildDir(getSystemDir(), locationHash, name)`、cwd、shim 路徑；(b) `.f` 模式 argv 與相對 `filelistPath` 對工作目錄解析；(c) exit 2＋`No rule to make target` 刪目錄、exit 1＋標記保留、exit 2 無標記保留；(i) fake 開 `sleep` 孫程序，stop 後孫程序死；(j) fake 在 `--Mdir` 放 `sim`（symlink 到已 warm 的第二個 shared fake），驗第二段 argv＝`extraSimulationArgs`、cwd＝工作目錄、輸出到 console。
+    - D1b（同檔）：(d) shim 寫入 IOException → `ExecutionException("Couldn't prepare…")`；(e) `verilatorPath` 指向不可執行檔 → ExecutionException；(f) blocking diagnostics → 印前言 exit 1、fake 沒被呼叫；(g) `.f` 讀檔 IOException（chmod 0）→ ExecutionException；(h) `inputFiles` 接線：fake 印純檔名診斷，檔案是輸入檔且不在 cwd，console 連到它（S:57／S:67）。
+    - D2：`RealVerilatorRunConfigurationTest`（照 `RealIverilogRunConfigurationTest` 的測試清單，扣掉 simDir 兩條；setUp 照 `RtlumeRealVerilatorLintTest:47-84` 清覆寫＋fail 不 skip＋warm-up；上限 180 s；stop 測試用上面的洩漏檢查）＋`CLASSES`＋`gate.sh`／`gate.test.sh`／`gate.yml` 加 `make`、`c++` 前置檢查＋README（`:25`、`:83`、刪 `:85`）。
+  - 任何一刀若測試證明產品程式碼有 bug（例：stop 殺不到孫程序），implementer 停下回報，不自己改產品程式碼。
+  - D1a＋D1b 交件（batch1 = `git diff --cached`，含本節規格）：`RtlumeVerilatorRunProfileStateTest.kt` 新增 12 條，全綠。沒有產品發現：stop 殺得到孫程序；相對 `filelistPath` 對工作目錄解析（`FilelistParser.resolveAgainst`）。
+  - 第 1 輪冷讀（batch1）：沒有 🔴。複本實跑 26 條 mutation，20 條紅。反組譯確認 `ProcessHandler.notifyTerminated` 先同步呼叫所有 `processTerminated` listener 才放行 `waitFor`，所以 (c) 不靠時序。連跑 6 次、負載下 3 次都綠。
+    - 🟡-1 `startProcess` 把 `extraVerilatorArgs`／`topModule`／`warningsFatal`／`traceEnabled` 接進 argv 沒人釘（P14–P17 存活）。
+    - 🟡-2 刪錯目錄（`buildDir.parent`）不會被抓到（P12 存活）。
+    - ⚪-3 sleep／`waitUntil` 多餘，註解過時。⚪-4 (d)(e)(g) 的「fake 沒被呼叫」斷言不可能失敗（沒 `startNotify`）。⚪-5 (i) 沒有 kill 前「孫程序活著」的前置斷言。⚪-6 tearDown 某步丟例外時 `verilatorPath` 不還原。⚪-7 (g) 不驗訊息。⚪-8 系統目錄含不安全字元時會退到 tmpdir，測試失敗訊息會很迷惑。⚪-9 `realPathOrSelf` 接線沒人釘（P19 存活）。⚪-10 `resolve`→`Path.of` 是等價 mutant。⚪-11 沒用到的 import、import 順序、KDoc「Nothing is started」過時、行內全名。
+  - 修（修復輪 1，batch2 = `git diff -- plugin`）：🟡-1、🟡-2、⚪-3、⚪-4、⚪-5、⚪-6、⚪-7、⚪-8、⚪-9、⚪-11。
+  - 不修：⚪-10（等價）；console 不 dispose（同 `RealIverilogRunConfigurationTest`，連跑 9 次沒有 editor leak）；既有 console 測試的暫存目錄沒清（同 B 的 ⚪-8）；`LOG.warn`（刪目錄失敗）分支沒測（只有 log）。
+  - reviewer 的 runner 與結果：本 session scratchpad `mut/run_mut.py`（在 `copy/` 複本跑）、`mut/out*.txt`。
+  - 修復輪 1 交件（batch2，已 stage）：十項都做；新增 `testBuildFlagsFollowConfigurationOptions`、`testBuildFlagsDefaults`、`testFingerprintRecordsRealPathOfSymlinkedVerilator`，共 17 條。
+  - 第 2 輪冷讀（batch2）：沒有 🔴／🟡。複本實跑 P10–P19、ASYNCDEL、SLEEP0／SLEEP0KEEP、KILL、GMSG、SETUPEARLY、SETUPFAIL，全部符合預期；連跑 5 次（含 2 次全核心壓力）綠。
+    - ⚪-A tearDown 每步 `runCatching`，違反 `RtlumeHeavyLspTestCase.kt:50` 的慣例（失敗要讓測試紅），還原 `verilatorPath` 失敗會靜默漏到後續類別。
+    - ⚪-B 殺殘留 pid 的 `contains("sleep")` 過濾在 busybox／command 為空時 fail-open。⚪-C setUp 前置斷言會連帶讓 5 條與建置目錄無關的測試紅（訊息清楚）。⚪-D 資訊性（`staleBuildDirCase` 實際 3 個呼叫端；`testBuildFlagsDefaults` 是明確設成預設值；`topModule` 純空白由 `RtlumeVerilatorBuildTest.kt:55` 釘）。
+    - 程序衛生：第 1 輪 reviewer 的 `run_stab.py` 用 `timeout 150 sh -c 'while :; do :; done'` 當 CPU hog，`Popen.kill()` 只殺到 `timeout`，留下 15 個 PPID=1 的 busy loop（第 2 輪自己又漏 20 個）。第 2 輪已全部殺掉，主對話 `ps` 確認沒有殘留。之後寫 hog 要 `start_new_session=True`＋`killpg`。
+  - 修（主對話，batch3 = `git diff -- plugin`，40 行）：⚪-A 改成每步 `step {}` 收集第一個 Throwable（其餘 `addSuppressed`），`super.tearDown()` 之後再丟；`savedVerilatorPath`／`work` 用 `isInitialized` 守住（第 3 輪冷讀更正：守衛只是少兩條 `Suppressed: UninitializedPropertyAccessException`；`UsefulTestCase.defaultRunBare` 本來就把 tearDown 的例外 suppress 在主例外下，沒有守衛也不會蓋掉）。主對話 mutation：tearDown 塞 `step { error("boom-step") }` → 17 條紅、訊息 `boom-step`；setUp 在 `super.setUp()` 後 `error("boom-early")` → 17 條紅、訊息 `boom-early`，沒有 `UninitializedPropertyAccessException`。
+  - 不修：⚪-B（CI 是 coreutils，macOS 實測可殺）；⚪-C（訊息清楚，可接受）；⚪-D（資訊性）。
+  - 第 3 輪冷讀（batch3，已 stage）：沒有 🔴／🟡，**D1 冷讀迴圈結束。** 實測：本體失敗＋tearDown 失敗時主例外是本體、tearDown 的在 Suppressed；兩個 step 都失敗時第一個為主、後面照跑；`super.tearDown()` 丟例外時前面步驟已完成。
+    - 不修：⚪-1 `work.toFile().deleteRecursively()` 失敗回傳 false 不丟，刪不掉不會紅（同舊寫法）；⚪-2 程式碼註解對 `isInitialized` 的理由說太滿（同上更正，正確性不受影響）；⚪-3 殺 pid 整段同一個 step，多個 pid 時第一個丟例外會跳過其餘（目前只有一條測試加 pid）；與其他測試 `try/finally` 寫法不一致（行為更嚴格，風格差異）。
+  - `./dev/gate.sh` 綠（2m36s，`:plugin:test` 有執行），log `logs/m16-d/gate.log`。**M16-D1 commit。** 冷讀 runner 與結果已從 scratchpad 複製到 `logs/m16-d/runners/`（gitignore）。
+  - **接手點（2026-10-17，D1 commit 後，context 過 150K 停在這裡）**：下一步依序：
+    1. 提醒使用者 push → 看 CI（Linux 上 `RtlumeVerilatorRunProfileStateTest` 17 條，尤其 (i) 孫程序被殺、(h) console 連結；失敗訊息從 artifact 的 test-results XML 讀）。
+    2. 派 D2 implementer（規格見本節「切法」D2）。派工時帶進：每條 real 測試用不同設定名、tearDown 刪 `verilatorBuildDir(...)`；洩漏檢查照本節開頭的程序名單＋「stop 前記 pid、stop 後逐一 `isAlive`」；setUp 照 `RtlumeRealVerilatorLintTest:47-84`；gradlew 在 repo 根目錄用 `:plugin:test`；`plugin/build/` 被權限擋，test-results XML 讀不到；`$fgetc(stdin)` 在 verilator 沒驗過，不行就刪那條並說明；**禁止 CPU 壓力測試**（hog 被 `Popen.kill()` 漏殺）。D2 估計會超過 60 次呼叫的話先拆成 D2a（real 測試類別＋`CLASSES`）與 D2b（`gate.sh`／`gate.test.sh`／`gate.yml` 的 `make`、`c++` 前置檢查＋README）。
+- （歷史，C2 已 commit）**接手點（2026-10-17，context 過 150K 停在這裡）**：
   - index = C2 batch1–4（冷讀到第 4 輪已收斂）。
   - 工作樹 `git diff -- plugin` = **batch5，還沒冷讀也還沒跑過測試**：主對話改的兩處——producer KDoc 改寫 command completion 那句（⚪-2）、`RtlumeRunMenuPresentationTest.kt:92` 改成 `!it.text.endsWith(...)`（⚪-4，靠 `?.startsWith == true` 的 smart cast；編不過就改回 `?.` 並接受警告）。另有本段 PLAN 改動（unstaged）。
   - 實驗檔已從 scratchpad 複製到 gitignore 的 `logs/m16-c2/r4/`：`ExperimentR3Test.kt.keep`（Alt+Enter 取法）、`ExperimentR4Test.kt.keep`、`exp2-out.txt`、`exp3-fix-out.txt`、`mut4.py`、`mut4.out`。`mut4.py` 開頭 `B=` 寫死舊 scratchpad 路徑，用前要改。
