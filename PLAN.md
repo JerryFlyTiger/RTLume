@@ -5357,7 +5357,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - `--binary` = `--main --exe --build --timing`（5.002 起），不必另加 `--timing`。`--Mdir D -o NAME` 固定執行檔路徑。`-j 0` 冷建置 2.4 s，不改檔重跑 0.1 s，改一檔約 3 s。
   - 不給 `--top-module` 時執行檔名取第一個檔名；多 top 預設 MULTITOP 致命。
   - 預設警告致命（例 WIDTHTRUNC → exit 1、不產生執行檔），`-Wno-fatal` 才放行。
-  - 建置診斷全在 stderr，格式同 lint（`%Error[-CODE]: path:line:col:`，路徑照傳入原樣）。exit：診斷 1、make／C++ 失敗 2、缺 make／perl 127。`--quiet` 消掉 stdout 的 make 回顯（5.020 有）。`--quiet-build`（5.044）、`+verilator+quiet`（5.024）不可用。
+  - 建置診斷全在 stderr，格式同 lint（`%Error[-CODE]: path:line:col:`，路徑照傳入原樣）。exit：診斷 1、make／C++ 失敗 2、缺 make／perl 127。不用 `--quiet`：5.024 才有，5.020 不認（`%Error: Invalid option: --quiet`，CI run 39088233774），make 回顯照樣進 stdout。`--quiet-build`（5.044）、`+verilator+quiet`（5.024）不可用。
   - 執行期：verilator 自己的訊息（`$stop`、`$fatal`、`$error`、`$finish` 報告）全在 **stdout**。`$finish` 0；`$fatal`／`$error`／`$stop`／無 else 的 assert 失敗 1；`$warning`／`$info` 0 繼續；沒 `$finish` 但時脈不停 → 永不結束。
   - 位置格式：`[t] %Fatal|%Error|%Warning: <只有檔名>:line:`（無目錄、無欄）；`%Error: <傳入路徑>:line: Verilog $stop`、`- <傳入路徑>:line: Verilog $finish`。
   - **stdout 是 pipe 時 libc 全緩衝**，結束才吐；被 TERM／INT／KILL 砍時緩衝內容**全部遺失**。PTY 已被 M14 排除（pty4j 假 EOF，`RtlumeIverilogRunProfileState.kt:73-81`）。
@@ -5380,7 +5380,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 **決定（2026-10-15，主對話）**
 - D1 新 type：package `dev.rtlume.run.verilator`，`RtlumeVerilatorConfigurationType`，id `"RtlumeVerilatorConfigurationType"`，顯示名 `Verilator`。不動 iverilog 的 id。
 - D2 Options：`filelistPath`、`sourceFiles`、`topModule`、`workingDirectory`（同 iverilog 語意）、`warningsFatal`（預設 false → 傳 `-Wno-fatal`）、`traceEnabled`（預設 true → `--trace`，讓 `$dumpvars` 行為同 iverilog）、`extraVerilatorArgs`、`extraSimulationArgs`。`checkConfiguration` 規則同 iverilog。
-- D3 建置 argv：`--binary --quiet -j 0 --Mdir <buildDir> -o sim [--top-module X] [-Wno-fatal] [--trace] <filelist 對應> -I<每個原始檔的父目錄，去重> <extraVerilatorArgs> <buildDir>/rtlume_linebuf.cpp`。
+- D3 建置 argv：`--binary -j 0 --Mdir <buildDir> -o sim [--top-module X] [-Wno-fatal] [--trace] <filelist 對應> -I<每個原始檔的父目錄，去重> <extraVerilatorArgs> <buildDir>/rtlume_linebuf.cpp`。
   - filelist 對應從 `verilatorLintArgs` 拆出 `verilatorFilelistArgs(filelist, personalDefines)`，lint 行為不變。run config 不帶個人 define（同 iverilog）。
   - 單檔模式：原始檔先對工作目錄解析成絕對路徑，包成 `Filelist` 走同一個對應。
   - 父目錄 `-I` 放在 filelist incdirs 之後（明確給的優先），兩種模式都加。
@@ -5617,7 +5617,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - mutation 結果（2026-10-18，全部符合預期，每條之後 `ps` 都沒有殘留）：BASE 11 條全綠（build 那條 20.1 s）；M1 grandchild 紅（`leaked … /bin/sleep 90`）、build 紅（`an orphaned build finished and linked …`）、RunningSim 綠（設計如此）；M2 三條 stop 紅；M3 RunningSim＋SimLine 紅（180 s 逾時）、Display 綠；M5 build 紅（`no build tool process`）；M6 buildError 紅（`sim stage must not have started`）；M7a／M7b filelist 紅。
   - M8（產品 build dir 候選改成 tmpdir 優先）：build 那條紅，訊息 `build dir … does not exist while the build runs`。tmpdir 下 M8 留的 `rtlume/` 已刪。runner 與結果複製到 `logs/m16-d2/`。
   - `./dev/gate.sh` 綠（4m37s，`:plugin:test` 有執行），log `logs/m16-d2/gate.log`。**M16-D2 commit。**
-  - **接手點（2026-10-18，D2 commit 後）**：使用者 push → 看 CI：新的「Check make and c++ run」步驟；Linux 5.020 上 `RealVerilatorRunConfigurationTest` 11 條（`$fgetc`、`$system`、`$stop`、`--quiet -j 0`、建置階段 stop 的程序名 g++／cc1plus；失敗訊息從 artifact 的 test-results XML 讀）。CI 綠後 M16 結案（README 已改）。
+  - **接手點（2026-10-18，D2 commit 後）**：使用者 push → 看 CI：新的「Check make and c++ run」步驟；Linux 5.020 上 `RealVerilatorRunConfigurationTest` 11 條（`$fgetc`、`$system`、`$stop`、`-j 0`（`--quiet` 已拿掉：5.024 才有，CI run 39088233774 紅在它）、建置階段 stop 的程序名 g++／cc1plus；失敗訊息從 artifact 的 test-results XML 讀）。CI 綠後 M16 結案（README 已改）。
 - （歷史，C2 已 commit）**接手點（2026-10-17，context 過 150K 停在這裡）**：
   - index = C2 batch1–4（冷讀到第 4 輪已收斂）。
   - 工作樹 `git diff -- plugin` = **batch5，還沒冷讀也還沒跑過測試**：主對話改的兩處——producer KDoc 改寫 command completion 那句（⚪-2）、`RtlumeRunMenuPresentationTest.kt:92` 改成 `!it.text.endsWith(...)`（⚪-4，靠 `?.startsWith == true` 的 smart cast；編不過就改回 `?.` 並接受警告）。另有本段 PLAN 改動（unstaged）。

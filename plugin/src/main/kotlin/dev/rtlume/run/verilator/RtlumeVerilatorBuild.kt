@@ -175,7 +175,7 @@ internal fun writeLinebufShim(buildDir: Path): Path {
 
 /**
  * The verilator build argv (without the executable), PLAN.md M16 D3:
- * `--binary --quiet -j 0 --Mdir <buildDir> -o sim [--top-module X] [-Wno-fatal]
+ * `--binary -j 0 --Mdir <buildDir> -o sim [--top-module X] [-Wno-fatal]
  * [--trace] <filelist args> -I<parent dir of each source, distinct>
  * <extraArgs> <shim>`. Personal defines are not passed (same as iverilog).
  */
@@ -188,7 +188,7 @@ internal fun verilatorBuildArgs(
     extraArgs: List<String>,
     shim: Path,
 ): List<String> {
-    val args = mutableListOf("--binary", "--quiet", "-j", "0", "--Mdir", buildDir.toString(), "-o", SIM_EXECUTABLE_NAME)
+    val args = mutableListOf("--binary", "-j", "0", "--Mdir", buildDir.toString(), "-o", SIM_EXECUTABLE_NAME)
     if (topModule.isNotBlank()) args += listOf("--top-module", topModule)
     if (!warningsFatal) args += "-Wno-fatal"
     if (traceEnabled) args += "--trace"

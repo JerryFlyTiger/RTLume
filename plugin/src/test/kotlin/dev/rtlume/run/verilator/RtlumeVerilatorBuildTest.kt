@@ -32,7 +32,7 @@ class RtlumeVerilatorBuildTest {
         extra: List<String> = emptyList(),
     ) = verilatorBuildArgs(buildDir, fl, top, warningsFatal, trace, extra, shim)
 
-    private val fixedHead = listOf("--binary", "--quiet", "-j", "0", "--Mdir", "/sys/rtlume/verilator/h/abc", "-o", "sim")
+    private val fixedHead = listOf("--binary", "-j", "0", "--Mdir", "/sys/rtlume/verilator/h/abc", "-o", "sim")
 
     @Test
     fun filelistModeDefaults() {
