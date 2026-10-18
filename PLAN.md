@@ -5618,6 +5618,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - M8（產品 build dir 候選改成 tmpdir 優先）：build 那條紅，訊息 `build dir … does not exist while the build runs`。tmpdir 下 M8 留的 `rtlume/` 已刪。runner 與結果複製到 `logs/m16-d2/`。
   - `./dev/gate.sh` 綠（4m37s，`:plugin:test` 有執行），log `logs/m16-d2/gate.log`。**M16-D2 commit。**
   - **接手點（2026-10-18，D2 commit 後）**：使用者 push → 看 CI：新的「Check make and c++ run」步驟；Linux 5.020 上 `RealVerilatorRunConfigurationTest` 11 條（`$fgetc`、`$system`、`$stop`、`-j 0`（`--quiet` 已拿掉：5.024 才有，CI run 39088233774 紅在它）、建置階段 stop 的程序名 g++／cc1plus；失敗訊息從 artifact 的 test-results XML 讀）。CI 綠後 M16 結案（README 已改）。
+  - **M16 結案（2026-10-18）**：`8f58880` 拿掉 `--quiet` 後，CI run 39095482589（Linux verilator 5.020）全綠，含 `RealVerilatorRunConfigurationTest` 11 條。
 - （歷史，C2 已 commit）**接手點（2026-10-17，context 過 150K 停在這裡）**：
   - index = C2 batch1–4（冷讀到第 4 輪已收斂）。
   - 工作樹 `git diff -- plugin` = **batch5，還沒冷讀也還沒跑過測試**：主對話改的兩處——producer KDoc 改寫 command completion 那句（⚪-2）、`RtlumeRunMenuPresentationTest.kt:92` 改成 `!it.text.endsWith(...)`（⚪-4，靠 `?.startsWith == true` 的 smart cast；編不過就改回 `?.` 並接受警告）。另有本段 PLAN 改動（unstaged）。
