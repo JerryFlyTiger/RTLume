@@ -1,7 +1,8 @@
 #!/bin/bash
-# Self-test for the failure path of dev/gate.sh (PLAN.md M9): exit code pass-through and the
-# syspolicyd log saving. Runs a copy of gate.sh in a temp repo with a stub gradlew, stub tools on
-# PATH and a stub `log`; never runs real gradle, log show or the full gate.
+# Self-test for the failure path of dev/gate.sh (PLAN.md M9): exit code pass-through, the
+# syspolicyd log saving and the make/c++ prerequisite checks (M16 D10). Runs a copy of gate.sh
+# in a temp repo with a stub gradlew, stub tools on PATH and a stub `log`; never runs real gradle,
+# log show or the full gate.
 # RTLUME_GATE_SELFTEST=1 makes the copy skip its own self-tests (no recursion, no slow re-run).
 # Darwin: log saving cases need a JDK 21 (gate.sh resolves it with java_home). Linux: JAVA_HOME
 # is faked, and the cases check that no log file is written (gate.sh only saves on Darwin).
@@ -25,7 +26,7 @@ DARWIN=0
 
 STUBS="$WORK/stubs"
 mkdir -p "$STUBS"
-for t in slang-server verible-verilog-format verible-verilog-lint iverilog vvp verilator; do
+for t in slang-server verible-verilog-format verible-verilog-lint iverilog vvp verilator make c++; do
     printf '#!/bin/sh\nexit 0\n' > "$STUBS/$t"
     chmod +x "$STUBS/$t"
 done
@@ -179,6 +180,16 @@ check "7a no Gatekeeper lines -> gate exit 7" "$([ "$GATE_EXIT" = 7 ]; echo $?)"
 check "7b no empty file left" "$([ "$(count_logs)" = 0 ]; echo $?)" "found files in $GF"
 [ "$DARWIN" = 1 ] && check "7c 'nothing saved' message printed" "$(grep -q 'nothing saved' "$GATE_OUT"; echo $?)" "$(tail -3 "$GATE_OUT")"
 [ "$DARWIN" = 1 ] && check "7d no .err file left" "$(! ls "$GF"/*.err >/dev/null 2>&1; echo $?)" "$(ls "$GF")"
+
+# 8: make / c++ missing from PATH -> gate fails with the matching message (PLAN.md M16 D10)
+for t in make c++; do
+    new_repo "c8-$t" 0
+    mkdir -p "$WORK/stubs-no-$t"
+    for f in "$STUBS"/*; do [ "$(basename "$f")" = "$t" ] || ln -s "$f" "$WORK/stubs-no-$t/$(basename "$f")"; done
+    run_gate "$WORK/stubs-no-$t:$SYSBIN"
+    check "8 no $t -> gate exit 1" "$([ "$GATE_EXIT" = 1 ]; echo $?)" "got $GATE_EXIT: $(tail -3 "$GATE_OUT")"
+    check "8 no $t -> message names $t" "$(grep -q "^error: $t not found on PATH" "$GATE_OUT"; echo $?)" "$(tail -3 "$GATE_OUT")"
+done
 
 echo "gate.test: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -5589,6 +5589,35 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - **接手點（2026-10-17，D1 commit 後，context 過 150K 停在這裡）**：下一步依序：
     1. 提醒使用者 push → 看 CI（Linux 上 `RtlumeVerilatorRunProfileStateTest` 17 條，尤其 (i) 孫程序被殺、(h) console 連結；失敗訊息從 artifact 的 test-results XML 讀）。
     2. 派 D2 implementer（規格見本節「切法」D2）。派工時帶進：每條 real 測試用不同設定名、tearDown 刪 `verilatorBuildDir(...)`；洩漏檢查照本節開頭的程序名單＋「stop 前記 pid、stop 後逐一 `isAlive`」；setUp 照 `RtlumeRealVerilatorLintTest:47-84`；gradlew 在 repo 根目錄用 `:plugin:test`；`plugin/build/` 被權限擋，test-results XML 讀不到；`$fgetc(stdin)` 在 verilator 沒驗過，不行就刪那條並說明；**禁止 CPU 壓力測試**（hog 被 `Popen.kill()` 漏殺）。D2 估計會超過 60 次呼叫的話先拆成 D2a（real 測試類別＋`CLASSES`）與 D2b（`gate.sh`／`gate.test.sh`／`gate.yml` 的 `make`、`c++` 前置檢查＋README）。
+  - 2026-10-18：D1 已 push，CI run `39072841265` 綠（13m18s，`:plugin:test` 與 `check-real-server-tests.sh` 都有跑）。上面接手點第 1 步完成。
+  - **D2 拆成 D2a、D2b 平行派（2026-10-18）**，檔案不重疊，兩個都不准 `git add`：
+    - D2a：`RealVerilatorRunConfigurationTest`＋`check-real-server-tests.sh` 的 `CLASSES`（＋其 `.test.sh` 若有釘清單）。
+    - D2b：`gate.sh`／`gate.test.sh`／`gate.yml` 加 `make`、`c++` 前置檢查＋README（`:25`、`:83`、刪 `:85`）。
+    - 交件後依檔案分開送冷讀。
+  - D2b 交件（batch1，已 stage：gate.sh／gate.test.sh／gate.yml／README）：`gate.test.sh` 37/37。
+  - D2b 第 1 輪冷讀：沒有 🔴／🟡。reviewer 在複本實跑 m1–m8 全部符合預期（刪 make／c++ 檢查、複製貼上錯、訊息錯、反向、exit 0、拿掉假工具、拿掉排除條件）。查 runner-images：ubuntu-24.04 個別裝 `g++`、`gcc`、`make`（沒有 build-essential 套件）。
+    - 修（主對話，batch2 = `git diff` 那四個檔，只有註解與 README）：⚪-1 gate.sh 註解（缺 make 才 127，缺 c++ 是建置失敗）；⚪-2 gate.yml 註解改「ships g++ and make」；⚪-3／⚪-4 README 開發需求改 `` `c++` ``、拆掉兩個 and；⚪-5 Verilator 那行只留「lint and simulation」；⚪-6 gate.test.sh 檔頭註解。`gate.test.sh` 37/37。**batch2 還沒冷讀**，併進 D2a 下一輪尾段送。
+    - 不修：macOS 沒裝 CLT 時 `/usr/bin/c++` shim 讓 `command -v` 通過（既有檢查同性質，改成執行會跳安裝視窗）；gate.yml `| head -1` 無 pipefail 沒問題；apt verilator 的 `CXX` 查不到，g++ 套件會登記 `c++`。
+  - D2a 交件（batch1，已 stage：`RealVerilatorRunConfigurationTest.kt`＋`CLASSES` 一行）：9 條，主對話用 init script 把 XML 導到 scratchpad 確認 9/9 跑、0 skip、全綠。
+  - D2a 第 1 輪冷讀：沒有 🔴。reviewer 在複本實跑 M1–M4、MF、PTY。
+    - 🟡-1 stop 測試等 sim 印第一行才快照，這時建置已結束、sim 是 JVM 直接子程序，實質只驗「sim 死了」。`RtlumeIverilogProcessHandler.kt:145` 改 `child.process.destroyForcibly()` 仍綠。補兩條：(a) sim 階段 `$system("sleep 90")` 孫程序；(b) 建置階段停止（看到 make／c++ 等就 stop，斷言 pid 全死且 `buildDir/sim` 不存在——只查 isAlive 不夠，孤兒鏈 10 s 內自己跑完）。reviewer 範本：本 session scratchpad `variant.kt`、`variantE.kt`。
+    - 🟡-2 stop 測試的前置 `assertTrue` 在 `destroyProcess` 之前、沒有 try/finally；shim 壞掉時留下 CPU 98% 的孤兒 sim（已重現）。
+    - 🟡-3 filelist 測試的巢狀 `-F` 空轉：helper.sv 與 top.sv 同目錄，父目錄 `-I` 讓 verilator 自己找到模組。`FilelistParser` 的 `-F` 分支不處理仍綠。改成 `sub/helper.sv`＋`-F sub/extra.f`（CLI 驗過會 MODMISSING）。
+    - ⚪-4 buildError 的「sim 不存在」空轉（剖析錯誤不建 Mdir）；判別力在「Cannot run program／No such file」斷言，加產品字串 `Couldn't start`；`"rv-builderr"` 重複字面值改 `configuration.name`。0.113 s 是真跑到 verilator（手動 0.081 s）。
+    - ⚪-5 macOS 的 make 程序名是 `gnumake`，名單要補（Linux 可能有 `ccache`）。⚪-6 `$stop` 註解（5.052 是 exit 1）。⚪-7 foreverLoop 名稱與 KDoc 說 promptly，上限其實 180 s。
+    - ⚪-8 Linux 5.020 未驗：`--quiet -j 0`、`$fgetc(32'h8000_0000)`、`$system`、`$stop` exit code（不行會明確紅）。⚪-9 與 D1 setUp 差異（沒有不安全字元檢查）。⚪-10 沒測 VCD 落點、熱建置（單元測試已涵蓋 argv／cwd）。
+  - D2a 修復輪 1（新 implementer，不准 `git add`）：🟡-1、🟡-2、🟡-3、⚪-4、⚪-5、⚪-6、⚪-7。不修：⚪-8（等 CI）、⚪-9、⚪-10。
+  - D2a 修復輪 1 交件（batch2）：七項都做，11 條，連跑 3 次綠（XML 11/11）。建置階段 stop 那條約 20 s（固定等 `ORPHAN_GRACE_MS`）。
+  - 第 2 輪冷讀（D2a batch2＋D2b batch2，已 stage）：沒有 🔴／🟡。reviewer 讀平台 `OSProcessUtil.killProcessTree`（descendants 快照、子先殺）、量建置時間軸（perl 0.03 s、verilator_bin 0.1 s、make 0.12 s、冷建置約 2 s），Java 模擬 (b)：真演算法 40 次 0 紅；只殺 root 14/14 紅，紅靠 `sim` 存在（孤兒鏈 1.7–2.8 s 連出 sim）。filelist `-F`、cwd 切換、`-I inc`、`-D` 都有判別力。
+    - 修（主對話，batch3）：⚪-F1 (b) 在 stop 前斷言 systemDir 底下的 build dir 存在（tmpdir fallback 時 sim 斷言會空轉）；⚪-F2 記 `ProcessHandle` 不記 pid（pid 重用）；⚪-F9 gate.test.sh 檔頭重排。`gate.test.sh` 37/37。
+    - 不修：⚪-F3 20 s 固定等待（對只殺 root 不承重，留作部分殺的保險）；⚪-F4 RunningSim 沒有收屍等待（sim 是直接子程序，waitFor 時已 reap）；⚪-F5 `sleep` 名稱比對在 multicall coreutils 會明確紅；⚪-F6 無 init 容器 zombie（CI 是 VM）；⚪-F7 `testSimLine…` finally 裡的 assert 會蓋主失敗（既有寫法，同 iverilog 版）；⚪-F8 平台 kill 非原子，估計 <1% flake，升級 IDE 時留意；⚪-F10 名單缺 `gmake`（無功能影響）。
+  - 第 3 輪冷讀（batch3，已 stage）：沒有 🔴／🟡，**D2 冷讀迴圈結束。** reviewer 讀 JDK 21 `ProcessHandleImpl`：`descendants()` 的 handle 帶 start time，`isAlive`／`destroyForcibly` 都比對 start time；舊的 `ProcessHandle.of(pid)` 反而沒有這個保護。build dir 在啟動子程序前由 `writeLinebufShim` 建好，F1 斷言不會誤紅。
+    - 不修：⚪-1 systemDir 不安全時 F1 斷言紅而不是改看 tmpdir（刻意的 tripwire，不複製產品選擇邏輯）；⚪-2 (b) KDoc「after the pids are dead」措辭（現在是 handle）；⚪-3 zombie 的 `isAlive` 為 true（行為與舊寫法相同，目前程序樹沒有這種結構）。
+  - 主對話 mutation（scratchpad `mut/run.py`，在 checkout-index 複本＋batch3 檔跑）：BASE、M1（`killProcess`→`process.destroyForcibly`）、M2（刪 kill）、M3（刪 shim）、M5（BUILD_TOOLS 不存在）、M6（刪 `exitCode == 0 &&`）、M7a（`-F` 不處理）、M7b（不切 cwd）。結果見下。
+  - mutation 結果（2026-10-18，全部符合預期，每條之後 `ps` 都沒有殘留）：BASE 11 條全綠（build 那條 20.1 s）；M1 grandchild 紅（`leaked … /bin/sleep 90`）、build 紅（`an orphaned build finished and linked …`）、RunningSim 綠（設計如此）；M2 三條 stop 紅；M3 RunningSim＋SimLine 紅（180 s 逾時）、Display 綠；M5 build 紅（`no build tool process`）；M6 buildError 紅（`sim stage must not have started`）；M7a／M7b filelist 紅。
+  - M8（產品 build dir 候選改成 tmpdir 優先）：build 那條紅，訊息 `build dir … does not exist while the build runs`。tmpdir 下 M8 留的 `rtlume/` 已刪。runner 與結果複製到 `logs/m16-d2/`。
+  - `./dev/gate.sh` 綠（4m37s，`:plugin:test` 有執行），log `logs/m16-d2/gate.log`。**M16-D2 commit。**
+  - **接手點（2026-10-18，D2 commit 後）**：使用者 push → 看 CI：新的「Check make and c++ run」步驟；Linux 5.020 上 `RealVerilatorRunConfigurationTest` 11 條（`$fgetc`、`$system`、`$stop`、`--quiet -j 0`、建置階段 stop 的程序名 g++／cc1plus；失敗訊息從 artifact 的 test-results XML 讀）。CI 綠後 M16 結案（README 已改）。
 - （歷史，C2 已 commit）**接手點（2026-10-17，context 過 150K 停在這裡）**：
   - index = C2 batch1–4（冷讀到第 4 輪已收斂）。
   - 工作樹 `git diff -- plugin` = **batch5，還沒冷讀也還沒跑過測試**：主對話改的兩處——producer KDoc 改寫 command completion 那句（⚪-2）、`RtlumeRunMenuPresentationTest.kt:92` 改成 `!it.text.endsWith(...)`（⚪-4，靠 `?.startsWith == true` 的 smart cast；編不過就改回 `?.` 並接受警告）。另有本段 PLAN 改動（unstaged）。

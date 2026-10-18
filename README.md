@@ -22,7 +22,7 @@ the IntelliJ Platform's built-in LSP client; formatting and lint come from
 - Formatting (`verible-verilog-format`) and optional lint (`verible-verilog-lint`, off by default)
 - Optional Verilator lint over the whole build file (`verilator --lint-only`, off by default; needs a `.f` build file)
 - Design hierarchy tool window (slang-server custom commands)
-- Icarus Verilog run configurations
+- Icarus Verilog and Verilator run configurations
 - Waveforms: opens Surfer through slang-server (WCP), otherwise an external
   viewer — not yet verified end to end with a real Surfer
 
@@ -51,7 +51,8 @@ them up in its settings, then on `PATH`.
 
 Requires JDK 21 and these tools on `PATH`: `slang-server`,
 `verible-verilog-format`, `verible-verilog-lint`, `iverilog`, `vvp` and `verilator` (the
-real-tool integration tests use them), plus `python3` (the stdio fake server
+real-tool integration tests use them), plus `make` and `c++`
+(`verilator --binary` runs them), and `python3` (the stdio fake server
 tests run a Python script). `dev/fetch-slang-server.sh` and
 `dev/fetch-verible.sh` download the pinned slang-server and Verible releases.
 The first run also downloads the IDE distributions `verifyPlugin` checks
@@ -80,9 +81,7 @@ Not bundled. RTLume uses them when they are installed:
 
 - [Icarus Verilog](https://github.com/steveicarus/iverilog) — simulation
 - [Surfer](https://surfer-project.org/) — waveform viewer (launched by slang-server)
-- [Verilator](https://www.veripool.org/verilator/) — lint
-
-Planned: Verilator run configurations.
+- [Verilator](https://www.veripool.org/verilator/) — lint and simulation
 
 ## License
 

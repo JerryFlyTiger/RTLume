@@ -100,6 +100,15 @@ jobs:
           command -v verilator
           verilator --version
 
+      # verilator --binary runs make and c++ (PLAN.md M16 D10); the real run configuration
+      # tests need them. The ubuntu-24.04 image ships g++ and make.
+      - name: Check make and c++ run
+        run: |
+          command -v make
+          make --version | head -1
+          command -v c++
+          c++ --version | head -1
+
       - name: Gate
         run: dev/gate.sh
 

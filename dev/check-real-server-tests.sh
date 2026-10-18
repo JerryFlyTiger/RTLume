@@ -30,6 +30,7 @@ CLASSES=(
     dev.rtlume.run.filelist.RealIverilogFilelistTest
     dev.rtlume.run.iverilog.RealIverilogRunConfigurationTest
     dev.rtlume.run.iverilog.RealIverilogRunLineMarkerTest
+    dev.rtlume.run.verilator.RealVerilatorRunConfigurationTest
     dev.rtlume.lang.RealIverilogLiveTemplateTest
     dev.rtlume.lang.RealIverilogFileTemplateTest
 )

@@ -71,6 +71,17 @@ if ! command -v verilator >/dev/null 2>&1; then
     exit 1
 fi
 
+# The real verilator run configuration tests need make and a C++ compiler: verilator --binary
+# runs make and c++ (PLAN.md M16 D10); without make it exits 127, without c++ the build fails.
+if ! command -v make >/dev/null 2>&1; then
+    echo "error: make not found on PATH (macOS: xcode-select --install / Linux: apt-get install build-essential)." >&2
+    exit 1
+fi
+if ! command -v c++ >/dev/null 2>&1; then
+    echo "error: c++ not found on PATH (macOS: xcode-select --install / Linux: apt-get install build-essential)." >&2
+    exit 1
+fi
+
 # The stdio fake-LSP-server tests need python3 (PLAN.md M12-3).
 if ! command -v python3 >/dev/null 2>&1; then
     echo "error: python3 not found on PATH (the stdio fake LSP server tests need it)." >&2
