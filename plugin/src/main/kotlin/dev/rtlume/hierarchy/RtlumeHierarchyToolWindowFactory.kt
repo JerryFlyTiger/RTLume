@@ -21,4 +21,9 @@ class RtlumeHierarchyToolWindowFactory : ToolWindowFactory {
         content.setDisposer(panel)
         toolWindow.contentManager.addContent(content)
     }
+
+    companion object {
+        /** Must match `<toolWindow id=...>` in plugin.xml. */
+        const val TOOL_WINDOW_ID = "RTLume Hierarchy"
+    }
 }

@@ -142,7 +142,11 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
      * (possibly the EDT). A command with no entry (default) completes
      * immediately, as before.
      */
+    @Volatile
     var executeCommandDelaysMillis: Map<String, Long> = emptyMap()
+
+    /** Bumped once each [executeCommand] has finished its (optional) delay: a test waits for it to reach `executeCommandRequests.size` to know no slowed request is still in flight. */
+    val executeCommandCompleted = AtomicInteger(0)
 
     /** uri -> diagnostics to push right after didOpen for that uri. */
     var diagnosticsByUri: Map<String, List<org.eclipse.lsp4j.Diagnostic>> = emptyMap()
@@ -245,7 +249,11 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
     override fun executeCommand(params: ExecuteCommandParams): CompletableFuture<Any> {
         executeCommandRequests.add(params)
         eventLog.add("executeCommand:${params.command}")
-        executeCommandDelaysMillis[params.command]?.takeIf { it > 0 }?.let { Thread.sleep(it) }
+        try {
+            executeCommandDelaysMillis[params.command]?.takeIf { it > 0 }?.let { Thread.sleep(it) }
+        } finally {
+            executeCommandCompleted.incrementAndGet()
+        }
         return CompletableFuture.completedFuture(executeCommandResponses[params.command])
     }
 }

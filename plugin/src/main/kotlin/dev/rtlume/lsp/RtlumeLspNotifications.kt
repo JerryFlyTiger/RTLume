@@ -354,6 +354,19 @@ object RtlumeLspNotifications {
             .notify(project)
     }
 
+    /** PLAN.md M17 D1: `slang.showInHierarchy` named an instance the built hierarchy tree does not contain. */
+    fun notifyHierarchyInstanceNotFound(project: Project, hierPath: String) {
+        if (project.isDisposed) return
+
+        NotificationGroupManager.getInstance()
+            .getNotificationGroup(GROUP_ID)
+            .createNotification(
+                "Could not find instance ${StringUtil.escapeXmlEntities(hierPath)} in the hierarchy",
+                NotificationType.WARNING,
+            )
+            .notify(project)
+    }
+
     private fun notify(project: Project, content: String) {
         NotificationGroupManager.getInstance()
             .getNotificationGroup(GROUP_ID)

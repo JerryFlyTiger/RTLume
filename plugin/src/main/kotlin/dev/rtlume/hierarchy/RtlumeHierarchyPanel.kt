@@ -27,6 +27,7 @@ import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.EditSourceOnDoubleClickHandler
 import com.intellij.util.Function
 import com.intellij.util.concurrency.Invoker
+import com.intellij.util.concurrency.ThreadingAssertions
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.components.BorderLayoutPanel
 import com.intellij.util.ui.tree.TreeUtil
@@ -79,6 +80,13 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
     private var pendingSelected: String? = null
     private var restorePromise: Promise<*>? = null
 
+    /**
+     * The not-yet-settled [selectHierPath] request. [buildTree] replays it on the
+     * replacement tree, so a refresh that lands while it is still walking does not lose it.
+     * Only touched on the EDT. Deliberately NOT cleared by [disposeTree] (which a rebuild calls).
+     */
+    private var pendingReveal: Pair<String, AsyncPromise<Boolean?>>? = null
+
     /** Set by [dispose]: a refresh queued before that must not build a tree under a disposed parent. */
     @Volatile
     private var disposed = false
@@ -130,6 +138,71 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
 
     override fun dispose() {
         disposed = true
+        settlePendingReveal(null)
+    }
+
+    /**
+     * External entry point (PLAN.md M17 D1): expands the ancestors of [hierPath] in the current
+     * tree, then selects it unconditionally (replacing whatever the user had selected, unlike
+     * [restoreState]) and scrolls it into view. Must be called on the EDT.
+     *
+     * Result of the returned promise:
+     * - `true`: the node was found and is now selected.
+     * - `false`: the tree is built but has no such path (selection unchanged).
+     * - `null`: nothing was selected because the panel is not showing a tree (NONE / no-client card,
+     *   or disposed), or this request was superseded by a newer [selectHierPath] call, or the tree
+     *   holds only a [RtlumeHierarchyErrorNode] (root load failed; the panel already says so), or
+     *   the tree refused the selection (the node is not visible, so it is not selected).
+     *
+     * If a [refresh] replaces the tree while the request is in flight, it is replayed on the new tree.
+     * If the refresh switches to a non-tree card, the request settles with `null`.
+     */
+    fun selectHierPath(hierPath: String): Promise<Boolean?> {
+        ThreadingAssertions.assertEventDispatchThread()
+        val t = tree
+        if (disposed || t == null || currentCard != CARD_TREE) {
+            return AsyncPromise<Boolean?>().also { it.setResult(null) }
+        }
+        val result = AsyncPromise<Boolean?>()
+        val superseded = pendingReveal?.second
+        pendingReveal = hierPath to result
+        // The field is already the new request: a listener of the old promise may call selectHierPath re-entrantly.
+        superseded?.setResult(null)
+        if (pendingReveal?.second === result) runReveal(t, hierPath, result)
+        return result
+    }
+
+    /** Clears the field BEFORE settling, so a listener that re-enters [selectHierPath] keeps its own request. */
+    private fun settlePendingReveal(value: Boolean?) {
+        val pending = pendingReveal?.second
+        pendingReveal = null
+        pending?.setResult(value)
+    }
+
+    /** True when the (root-less) tree's only top-level row is the [RtlumeHierarchyErrorNode]. */
+    private fun showsLoadError(t: Tree): Boolean =
+        t.rowCount > 0 && TreeUtil.getAbstractTreeNode(t.getPathForRow(0)) is RtlumeHierarchyErrorNode
+
+    private fun runReveal(t: Tree, hierPath: String, result: AsyncPromise<Boolean?>) {
+        TreeUtil.promiseMakeVisible(t, hierPathVisitor(hierPath)).also { promise ->
+            promise.onSuccess { path ->
+                ApplicationManager.getApplication().invokeLater({
+                    // A replaced tree's walk says nothing; buildTree replayed the request on the new one.
+                    if (tree !== t || pendingReveal?.second !== result) return@invokeLater
+                    TreeUtil.selectPath(t, path)
+                    // A selection listener may have re-entered selectHierPath: the field is then someone else's, which is not ours to settle.
+                    if (tree !== t || pendingReveal?.second !== result) return@invokeLater
+                    // selectPath is a no-op for a path the tree has no bounds for; claiming true then would be a lie.
+                    settlePendingReveal(if (t.isPathSelected(path)) true else null)
+                }, { project.isDisposed || disposed })
+            }
+            promise.onError {
+                ApplicationManager.getApplication().invokeLater({
+                    if (tree !== t || pendingReveal?.second !== result) return@invokeLater
+                    settlePendingReveal(if (showsLoadError(t)) null else false)
+                }, { project.isDisposed || disposed })
+            }
+        }
     }
 
     fun refresh() {
@@ -137,12 +210,14 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
 
         if (RtlumeProjectSettings.getInstance(project).compilationSource == RtlumeCompilationSource.NONE) {
             disposeTree()
+            settlePendingReveal(null)
             showCard(CARD_NONE)
             return
         }
         val client = runningClient(project)
         if (client == null) {
             disposeTree()
+            settlePendingReveal(null)
             showCard(CARD_NO_CLIENT)
             return
         }
@@ -205,6 +280,7 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
         pendingSelected = selectedPath
         val restore = restoreState(newTree, expandedPaths, selectedPath)
         restorePromise = restore
+        if (tree === newTree) pendingReveal?.let { (path, result) -> runReveal(newTree, path, result) }
         restore.onProcessed {
             // The error path of the tree walk can run off the EDT, where [tree] and the pending state must not be touched.
             ApplicationManager.getApplication().invokeLater({

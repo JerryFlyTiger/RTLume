@@ -140,7 +140,7 @@
             language="Verilog"
             implementationClass="dev.rtlume.run.iverilog.RtlumeIverilogRunLineMarkerContributor"/>
 
-        <!-- PLAN.md §4 M6 spec 1: design hierarchy tool window. -->
+        <!-- PLAN.md §4 M6 spec 1: design hierarchy tool window. The id is mirrored by RtlumeHierarchyToolWindowFactory.TOOL_WINDOW_ID. -->
         <toolWindow
             id="RTLume Hierarchy"
             anchor="right"

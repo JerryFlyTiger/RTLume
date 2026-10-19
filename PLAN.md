@@ -5645,6 +5645,95 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   5. 派 C2（verilator producer＋plugin.xml 註冊在 iverilog **之後**＋同 context 兩種設定測試），帶進 C1 冷讀的 ⚪-2（測試要 `as RtlumeVerilatorRunConfiguration`）、⚪-3（icon 或名稱後綴，避免右鍵兩條一樣的 "Run 'tb'"）、⚪-4（斷言 `workingDirectory` 與 `.f` 分支 `name`）。
 - （歷史）**接手點（M16-A commit 之後）**：使用者 push → 看 CI（Linux 上 `RtlumeVerilatorBuildTest`、`RtlumeVerilatorRunConfigurationTest`；失敗訊息從 artifact 的 test-results XML 讀）→ 綠了派 B（console filter）、C（producer 共用基底）平行，規格見上方「切法」。D 刀要多做：ProfileState 的 fake verilator 接線測試（exit 2＋`No rule to make target` 刪目錄、exit 1 保留、IOException 包裝、`chooseBuildDir` 兩個 String 參數對調、`onTextAvailable` 接線、`Path.of(filelistPath)`）。
 
+### M17 — codeLens 接上階層面板與實例選單（2026-10-18 開工）
+
+使用者 2026-10-18 說「繼續」，M16 結案後沒有排定的下一步。主對話選 M13-7，理由：
+- 候選裡最小、前提都在：lens 已在（M13-6 只放行 `slang.activateInstance`），階層面板已有「依 hierPath 展開並選取」（`RtlumeHierarchyPanel.kt:233-269`，private）。
+- 補回 M13-6 冷讀 F7 的代價：設了 design 的使用者看不到 `top.u_counter (1)` 這類有資訊的 lens。
+- 其他候選（內嵌 Surfer、schematic、FSM、cocotb、測試結果樹、Yosys）都比較大，或缺前提。
+
+範圍（測繪後再定案）：
+- `slang.showInHierarchy`：點了在 RTLume 階層面板定位該路徑（開面板、展開、選取）。
+- `slang.quickPick`：自做選單列出實例，選了送 `slang.activateInstance`。
+- 處理 M13-6 F9：`workspace/codeLens/refresh` 不讓平台 `LspCodeLensCache` 失效，點完 lens 標題會是舊的。
+
+做法：
+- 先派兩個 surveyor 平行測繪：(1) slang-server 端兩種 lens 的 `command.arguments` 實際內容、`activateInstance` 的參數與回應、refresh 時機（真 server 實測）；(2) 外掛端 codeLens customizer、`codeLensClicked` 攔截點、階層面板的對外入口、F9 快取的平台程式碼、既有 codeLens 測試寫法。
+- 依測繪結果定切法，寫在這一節。
+
+**測繪結論（2026-10-18，兩個 surveyor；slang-server 0.3.0+34c5373，平台 idea/2026.2.3）**
+- server 端（真 server 實測，探針與 fixture 複製到 gitignore 的 `logs/m17/server-probe/`；原始碼 tarball 在舊 session scratchpad，不保留）：
+  - lens 產生 `SlangServer.cpp:1056-1154`。每個有 instance 的 module 名稱上最多兩條（range 同為 module 名稱 token）：1 個 instance → `slang.showInHierarchy`，2 個以上 → `slang.quickPick`；非 top 再加 `Go to Instantiation`。generate-for 的 `for` token 上一條 `slang.quickPick`。
+  - showInHierarchy：`{"title":"top.u_single (1)","command":"slang.showInHierarchy","arguments":[{"hierPath":"top.u_single","interactionSource":1}]}`。top 本身也有，`hierPath` 是 `"top"`。不必呼叫 server（VS Code 也只在 client 端定位）。
+  - quickPick：`arguments[0] = {placeholder, items:[{label, description?:"(current)", value:{hierPath, interactionSource:1}}], onSelectCommand:"slang.activateInstance", interactionSource:"codeLensSelect"}`。generate-for 的 title 沒有 `(N)`，items 是 `top.u_gen.g[0]` 等。
+  - **選了就原樣送 `executeCommand(onSelectCommand, [item.value])`，不要自己組參數**：server 的 `interactionSource` 只收整數（1 = codeLensSelect、2 = codeLensGotoInstantiation、3 = hierarchy 實測；其餘按 enum 序推論）。送字串或缺欄位都是 `-32603`。未實測：lsp4j/Gson 往返會不會把 `1` 變 `1.0`、server 收不收——要用真 server 測試釘住。
+  - `slang.activateInstance`：成功回 `true`；路徑不存在回 `false` 並先送 `window/showMessage`。送出順序：`workspace/codeLens/refresh` → `workspace/inlayHint/refresh` → `slang/activeInstanceChanged`（params `{hierPath, interactionSource:"codeLensSelect"}`，字串）→（source 2 才有 `window/showDocument`）→ 回應。選完重新要 lens，標題會由 `top.u_leaf0 (2)` 變 `top.u_leaf1 (2)`（實測）。
+  - Go to Definition 落在 instance 路徑上時 server 也會以 source 0 呼叫 activateInstance（`SlangServer.cpp:838-845`，讀碼）。
+  - 相關指令：`slang.getActiveInstance(["leaf"])` → `{instPath, instLoc}`，可當測試斷言；`slang.getScopes(path)` 逐層展開（generate 路徑的結構未查）。
+- 外掛／平台端（讀碼）：
+  - customizer 在 `RtlumeLspClientDescriptor.kt:313-321`（匿名 `LspCodeLensSupport`，常數 `:47`）。可覆寫 `codeLensClicked(lspClient, contextFile, command, mouseEvent)`（`LspCodeLensCustomizer.kt:84`）；預設走 `LspCommandsSupport.executeCommand` = fire-and-forget `sendNotification`。拿不到 editor，`mouseEvent` 從鍵盤或測試 `onClick` 觸發時是 null。
+  - 階層面板：`restoreState`（`RtlumeHierarchyPanel.kt:233-261`）只在 `isSelectionEmpty` 時選，外部入口要另寫無條件選取；`hierPathVisitor` `:263-269`；路徑組法 `rtlumeHierPath`（`RtlumeHierItem.kt:134-140`）。tool window id `"RTLume Hierarchy"`，面板只在 factory 建立，沒有 service、外掛沒有任何 `ToolWindowManager` 用法。`compilationSource == NONE` 時面板顯示 NONE 卡片、不建樹（`:137-142`），但 server 靠 `.slang/server.json` 有 design 時 lens 照樣出現。
+  - 送指令的現成寫法：`RtlumeHierarchyLspCommands`（`sendRequestSync(10_000)`，背景執行緒）。沒有 `activateInstance` 封裝（`setActiveInstance` 是不同指令）。
+  - F9 讀碼成立：`refreshCodeLenses` 只 poke `CodeVisionHost`（`LspFeaturesRefreshing.kt:16-22`），`LspHighlightingCache` 只在 `PsiModificationTracker.modificationCount` 變時重打，`invalidate` 是 internal。唯一攔截點是覆寫 `createLsp4jClient(handler)`（`LspClientDescriptor.kt:271`）包一層 handler；外掛目前沒覆寫。`PsiModificationTrackerImpl.incCounter` 已 deprecated／ScheduledForRemoval；`PsiManager.dropPsiCaches` 是否讓 modificationCount 前進未確認。
+  - popup 先例：平台 `LspNavigationUtils.kt` 的 `showLspNavigationPopup`（`createPopupChooserBuilder`；有 mouseEvent 用 `RelativePoint`，否則 `showInBestPositionFor(selectedTextEditor)`）。本專案沒有先例。
+  - 測試：light `RtlumeLspClientDescriptorTest.kt:177-193`（`:188-189` 的 assertFalse 會變）；真 server `RtlumeRealServerCodeLensTest.kt`（`computeCodeVision` 取顯示的 lens、`onClick(editor)` 點擊、已登記 `check-real-server-tests.sh:21`）；面板 `RtlumeHierarchyFakeServerTest.kt`（`hierPathAt`、`waitWithEventsDispatching`）。fake server 沒有 codeLens 能力。
+
+**決定（主對話，2026-10-18）**
+- D1 showInHierarchy：開 `RTLume Hierarchy` tool window，在面板無條件選取 `hierPath`（覆蓋原選取、展開祖先、捲到可見），不呼叫 server。面板在 NONE／無 client 卡片時照樣開（卡片本身會說明原因），不另跳通知。樹已建但找不到路徑時跳 balloon `Could not find instance <path> in the hierarchy`（同 VS Code）。
+- D2 quickPick：popup 列 `items[].label`，`description` 放灰字；選了原樣送 `onSelectCommand` 加 `item.value`（`JsonElement` 不轉型）。取消什麼都不做。`onSelectCommand` 缺或 items 空就不跳選單。
+- D3 F9：覆寫 `createLsp4jClient` 包一層 handler，server 送 codeLens refresh 時先讓快取失效再交給平台。失效手段由 C 刀實驗決定（優先 `PsiManager.dropPsiCaches`；不行再看其他公開 API；都不行就停下回報，不用反射碰 internal）。
+- D4 `slang/activeInstanceChanged`：面板**已建立**時跟著選取該路徑，不開也不聚焦 tool window（VS Code 也跟著）。面板沒建立就忽略。同 C 刀（同一個 Lsp4jClient 子類別）。
+- 切法：同一個 `plugin/build`，依序三刀，不平行。
+  - A：customizer 放行 showInHierarchy＋`codeLensClicked` 分派；面板對外選取入口與開 tool window 的函式；測試（面板 fake server 選取：覆蓋既有選取、巢狀、`[` 路徑、找不到；light customizer；真 server 點 showInHierarchy lens → 面板選中）。
+  - B：quickPick popup＋送指令；測試接縫讓測試選第 N 項；真 server 點 quickPick → `slang.getActiveInstance` 變成選的那個（含 generate-for）。
+  - C：Lsp4jClient 子類別：refresh 包裝（D3）＋`activeInstanceChanged`（D4）；真 server：選完後 `computeCodeVision` 顯示的標題變新的 instance。
+  - A 再切兩次派工（memory：平台任務常超預算）：A1 面板對外選取入口＋開 tool window 的函式＋面板 fake server 測試；A2 customizer＋light＋真 server 測試。
+- 進度：
+  - 2026-10-18 A1 implementer 已派（背景，不准 `git add`）。交件後 `git diff -- plugin`（含未追蹤新檔，先 `git add -N`）= A1 batch1，送冷讀。
+  - A1 交件（batch1，已 stage）：`selectHierPath(hierPath): Promise<Boolean?>`（true 選到／false 樹建好但沒有／null 非樹卡片、disposed、被取代）；重建中的請求存在 `pendingReveal`，`buildTree` 重放；`RtlumeHierarchyReveal.reveal`（`invokeLater` → `show {}` → 取 panel → `selectAndReport`）；`TOOL_WINDOW_ID` 常數；`notifyHierarchyInstanceNotFound`。8 個新測試，`dev.rtlume.hierarchy.*` 52 條綠。
+  - A1 第 1 輪冷讀：沒有 🔴。reviewer 讀平台確認 `show(runnable)` 的 callback 一定晚於 content 建立（`getContentManager()` 先 `createContentIfNeeded()`，`ToolWindowImpl.kt:625-628`；callback 走 `invokeLater`，`ToolWindowManagerImpl.kt:1471-1477`）。headless 的 `MockToolWindow.show` 不跑 callback，reveal 路徑不可自動測。
+    - 修（修復輪 1）：🟡 F1 `selectAndReport`／通知沒測（用 `Notifications.TOPIC` 捕捉，`RtlumeLspNotificationTest.kt:57`）；🟡 F2 重疊兩次呼叫、dispose 後、NO_CLIENT 分支、`disposed ||` 沒測；🟡 F3 `TOOL_WINDOW_ID` 和 `plugin.xml` 對齊沒測（斷言 `ToolWindowEP.EP_NAME`）；⚪ F4 `settlePendingReveal` 重入會蓋掉新請求（先清欄位再 `setResult`）；⚪ F5 `selectPath` 被拒仍回 true（改查 `isPathSelected`，沒選到回 null，不跳誤導的通知）；⚪ F6 部分：根節點載入失敗（樹只有 error node）時回 null 不通知；⚪ F7 `selectHierPath` 加 EDT 斷言。
+    - 不修：F6 其餘（walk 中使用者收合祖先 → false＋通知，極少見；通知群組是 sticky balloon，和其他 RTLume 通知一致）；F8（重複條件、多一拍 `invokeLater`、捲動不可觀測、不聚焦、多餘括號）。
+    - A2 之後要 runIde 冒煙：tool window 沒開過／已開著／NONE 卡片下點 lens、找不到路徑的氣泡、選取後有捲到可見。
+  - A1 修復輪 1 交件（batch2，unstaged，副本在 session scratchpad `a1-batch2.diff`）：F1–F4、F6 部分、F7 做了；F5、F7 沒有測試（接縫做不出確定性情境）。10 條新測試（getScope 1500 ms 延遲造 pending，結尾 `drainSlowRequests()` 等 2.5 s 防 thread leak）。主對話把 XML 導到 scratchpad 跑：`RtlumeHierarchyFakeServerTest` 42/0 skip/0 fail，hierarchy 共 62 條綠。batch2 第 2 輪冷讀已派。
+  - A1 第 2 輪冷讀（batch2，已 stage）：沒有 🔴；F4 新順序逐項列交錯，沒有永不結案的路徑。
+    - 修（修復輪 2）：🟡-1 `pendingReveal?.second !== result` 守衛沒測（T5、T8 的選取斷言在晚到的 walk 之前就做完；補「兩個請求都慢」的測試，斷言移到 drain 之後）；🟡-2 F5 可用否決選取的 `DefaultTreeSelectionModel` 測、F7 可用池執行緒呼叫取例外；🟡-3 T10 的 `waitWithEventsDispatching(…, { true }, 1)` 是 no-op（改成等 promise 結案再斷言沒有通知）；⚪-1 drain 改事件式（fake server 在延遲 sleep 之後記完成標記）並放進 `finally`；⚪-4 `onSuccess` 只在欄位仍是自己時結案；⚪-6 重入 `refresh()` 時外層別對舊樹 `runReveal`（加 `tree === t`）；⚪-7 import 順序、`captureNotifications` 只收 RTLume 群組。
+    - 不修：⚪-2 巢狀 item 的 getScope 失敗時 walk 回 false＋「找不到」通知（error node 在子層，少見；要分辨得走整棵樹）；根載入失敗後重建，該次點擊已結案 null 不重放（設計取捨，列入冒煙）；⚪-3 F5 回 null 時使用者看不到任何東西（觸發條件極少見）；⚪-5 被取代的 walk 不取消（只多展開節點）。
+    - mutation 清單（主對話收斂後跑）：reviewer 第 2 輪 M1–M17（M4 黑箱、M17 非確定，不跑），加上第 1 輪清單 1–9。
+  - **接手點（2026-10-18，context 過 150K 停在這裡）**：
+    - index = A1 batch1＋batch2，兩輪都冷讀過。工作樹只有 PLAN 改動（unstaged）。M17 還沒有任何 commit。
+    - 兩批 diff 與 XML 導出用的 init script 複製在 gitignore 的 `logs/m17/`（`a1-batch1.diff`、`a1-batch2.diff`、`init-a1r1.gradle.kts`；init script 裡的輸出路徑寫死舊 scratchpad，用前要改）。`build/` 被讀取權限擋住，subagent 讀不到 test-results XML，要數字就用 init script 把 XML 導到 scratchpad。
+    - 下一步依序：
+      1. 派**新的** A1 修復輪 2 implementer（不准 `git add`）：上面「修（修復輪 2）」那幾項。可動 `RtlumeHierarchyPanel.kt`、`RtlumeHierarchyFakeServerTest.kt`、`RtlumeFakeLspServer.kt`（只加完成標記）。
+      2. 交件 → `git diff -- plugin` 存檔 → 第 3 輪冷讀（只給 batch3，說明前兩輪看過什麼；沒東西改就直說）→ 收斂後 `git add -A plugin`。
+      3. 主對話跑 mutation：第 1 輪 1–9、第 2 輪 M1–M3、M5–M16（M5、M8、M12 要等修復輪 2 補測試後才會紅）。在 checkout-index 複本跑，runner 可參考 `logs/m16-d2/run.py`。
+      4. `./dev/gate.sh` → commit A1（含 PLAN）→ 派 A2（customizer 放行 showInHierarchy＋`codeLensClicked` 分派＋light＋真 server 測試）。
+  - 2026-10-19：修復輪 2 implementer 已派（背景，不准 `git add`）。交件後 `git diff -- plugin` = A1 batch3（未冷讀）。XML 導出用的 init script 在當時 session scratchpad `init-a1r2.gradle.kts`。⚪-4 請它先查現有守衛是否已滿足。例外允許改 `RtlumeHierarchyReveal.selectAndReport` 回傳 promise（🟡-3 要用）。
+  - A1 修復輪 2 交件（batch3，unstaged，副本 `logs/m17/a1-batch3.diff`）：8 項都做；hierarchy 65 條綠。⚪-4 有改（`selectPath` 後再查一次欄位，防 selection listener 重入結到別人的 promise），⚪-6 加 `tree === newTree`，兩者沒有測試。`selectAndReport` 改回傳 promise。🟡-1 新測試拿掉守衛會紅（implementer 自驗）。第 3 輪冷讀已派。
+  - A1 第 3 輪冷讀（batch3，已 stage）：沒有 🔴。reviewer 以 javap 驗證：`onSuccess` 回傳衍生 promise（T10 前提成立）、`selectPath` 落到 `setSelectionPaths`（Recording／Vetoing model 攔得到）、pooled thread 例外經 `TestLogger.error` 以 `ExecutionException` 冒出、drain 讀序不會誤判。
+    - 修（修復輪 3）：🟡-A onError 守衛（`Panel.kt:201`）沒測（`selectHierPath("nothere")` 後同回合 `selectHierPath("top")`，second 要 true、沒通知）；⚪-B `:194` 補 `tree !== t ||`；⚪-4 重入測試（selection listener 第一次選取時呼叫 `selectHierPath("top")`，外層 invokeLater 跑完當下重入的 promise 不得已結案）；⚪-C 超越測試 KDoc 寫「both walks are slow」不實（drain 先清延遲）→ 拿掉延遲與中段 drain 或改 KDoc；⚪-D `OffEdtThrows` 檢查 cause 鏈含 EDT 斷言訊息；⚪-E `executeCommandDelaysMillis` 加 `@Volatile`、drain KDoc 的「1500 ms」過時。
+    - 不修：⚪-F `buildTree` 的 `tree === newTree` 目前是死分支（留著當防禦）；`finally` 的 drain 逾時會蓋掉原始失敗訊息（只在已失敗時，影響低）；`executeCommandCompleted` 在回應送出前累加的毫秒空窗（tearDown 還會等）；Vetoing 測試分不出 REJECTED 與 veto（其他測試證明 bounds 存在）。
+    - mutation 清單：第 3 輪 M1–M13（M3b、M9b、M10、M11、M12、M13 不可觀測，不跑；M5b 是證明弱點用，⚪-D 修後應轉紅）。
+  - A1 修復輪 3 交件（batch4，unstaged，副本 `logs/m17/a1-batch4.diff`）：6 項都做；hierarchy 67 條綠。implementer 自驗三條 mutation 各只紅 1 條（onError 守衛、onSuccess 守衛、`selectPath` 後守衛）。產品碼只有 `:194` 補 `tree !== t`。第 4 輪冷讀已派。
+  - A1 第 4 輪冷讀（batch4，已 stage）：沒有 🔴，`:194` 邏輯正確，新測試在正確碼上不會誤紅。
+    - 修（修復輪 4，只動測試）：🟡-1 `:194`（推論 `:191` 也是）的 `tree !== t` 沒測（listener 在 `selectPath` 裡呼叫 `panel.refresh()`；外層 promise 結案當下 `currentTree()` 選取必須已是目標）；🟡-2 `SupersededFailingWalk` 測試的「不通知」斷言是死的（Panel 不發通知）→ `second` 改走 `selectAndReport`；🟡-3 同測試能否抓到 mutation 取決於兩個 walk 自然完成順序 → `second` 目標改 `top.top`（多一次 getScope，結構上必晚於 walk 1）；⚪-4 重入測試加註解：重入目標必須與外層不同路徑，最後的選取斷言才是判別點。
+    - 不修：⚪-5 守衛「到達時 `pendingReveal == null`」分支沒有確定性斷言（batch4 之前就有，記錄）；⚪-6 `executeCommandResponses` 沒 `@Volatile`（所有賦值都在 client 啟動前，socket I/O 已建立 happens-before）。
+    - mutation 清單：第 4 輪 M1–M8（M7、M8 不可觀測，不跑；M4、M5 在補 🟡-1 測試後應轉紅）。
+  - A1 修復輪 4 交件（batch5，只動測試，副本 `logs/m17/a1-batch5.diff`；中途 API 斷線一次，以 SendMessage 接續）：hierarchy 68 條綠。implementer 自驗：`:194` 只剩 pendingReveal 子句 → 新測試 `...RefreshFromSelectionListenerSettlesOnlyAfterNewTreeSelection` 紅；`:201` 拿掉守衛 → `SupersededFailingWalk` 5/5 紅；`:191` 拿掉 `tree !== t` → 沒有測試紅（`:194` 仍擋住舊樹，記為不可觀測）。第 5 輪冷讀已派。
+  - A1 第 5 輪冷讀（batch5，已 stage）：沒有 🔴；reviewer 確認 `onSuccess` 回呼與 `setResult` 同步執行，refresh 測試的判別是確定性的；`blockingGet` 都在 `awaitSettled` 之後，不會死結。
+    - 修（主對話自己改，batch6，副本 `logs/m17/a1-batch6.diff`）：🟡 重入註解誤貼在 `ReentrantCallFromSupersededListenerSettles`（且縮排壞）→ 搬到 `ReentrantFromSelectionListenerKeepsItsOwnRequest`；⚪ `SupersededFailingWalk` 通知斷言移到最前，KDoc 拿掉「independent of timing」。第 6 輪冷讀已派。
+    - 不修：⚪-4 `assertTrue(refreshed)` 不證明 refresh 發生在 selectPath 中（mutation A 的紅就是旁證）；⚪-5 `:191`／`:201` 的 `tree !== t` 沒有測試守（近似等價，記為不可觀測）；⚪-6 refresh 測試最後的狀態斷言有輕微時序暴露（用重跑次數驗證）。
+    - mutation 清單：第 5 輪 1–6；1、3 各跑 10 次；正確碼上 refresh 測試與 `SupersededFailingWalk` 各跑 20 次。
+  - A1 第 6 輪冷讀（batch6，已 stage）：**沒有東西要改，冷讀收斂**。兩則資訊性備註不修：通知斷言在該測試裡不能獨立於 `second == true` 失敗（只影響失敗訊息順序）；walk 1 先於 walk 2 是經驗性假設（反轉只會空過不會 flaky，5/5 紅是旁證）。batch6 上 hierarchy 68 條綠。
+  - **接手點（2026-10-19，context 過 150K 停在這裡）**：
+    - index = A1 batch1–6，六輪都冷讀過，收斂。工作樹只有 PLAN 改動（unstaged）。M17 還沒有任何 commit。
+    - 第 1、2 輪的 mutation 清單已遺失（只存在舊 session 對話）。主對話依目前產品碼整併了一份：`logs/m17/a1-mutations.md`（A1–A20、B1–B3、C1、D1，含次數與不跑的理由）。
+    - 下一步依序：
+      1. 照 `logs/m17/a1-mutations.md` 跑 mutation：在 `git checkout-index -a --prefix=<新 scratchpad>/copy/` 的複本跑，runner 改寫 `logs/m16-d2/run.py`（`CLS` 換成 `dev.rtlume.hierarchy.RtlumeHierarchyFakeServerTest`）。結果寫回該檔。存活的 mutation：判斷是測試缺口還是清單寫錯；要補測試就派 implementer（不准 `git add`），補的部分再冷讀。
+      2. `./dev/gate.sh` → commit A1（含 PLAN、不含 `logs/`）→ 使用者 push → 看 CI。
+      3. 派 A2（customizer 放行 showInHierarchy＋`codeLensClicked` 分派＋light＋真 server 測試），規格依上方「決定」D1 與「切法」A2。
+  - 2026-10-19 mutation（結果寫在 `logs/m17/a1-mutations.md` 末段）：BASE 48 條綠；25 條中 23 條如預期紅（A14、A17 各 10/10）；正確碼兩條各 20 次 0 紅。存活 2 條，都判定為等價、不補測試：A4（`currentCard != CARD_TREE` 與 `t == null` 恆等）、A7（無條件 `runReveal` 只多展開節點，同 ⚪-5）。上面第 1 步完成。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
