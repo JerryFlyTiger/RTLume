@@ -1,8 +1,15 @@
 package dev.rtlume.lsp
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
+import com.google.gson.JsonNull
+import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
+import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.customization.LspCallHierarchyDisabled
 import com.intellij.platform.lsp.api.customization.LspCodeLensSupport
 import com.intellij.platform.lsp.api.customization.LspDocumentHighlightsSupport
@@ -14,6 +21,8 @@ import org.eclipse.lsp4j.CodeLens
 import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.Range
+import java.awt.event.MouseEvent
+import java.lang.reflect.Proxy
 
 /**
  * Compile-level / construction-level evidence for M0 checklist items that
@@ -171,10 +180,10 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
     }
 
     /**
-     * PLAN.md M13-6: only the "Go to Instantiation" lens (`slang.activateInstance`) is
-     * displayed; `slang.showInHierarchy` and `slang.quickPick` are VS Code-side commands.
+     * PLAN.md M13-6 / M17-A2: the "Go to Instantiation" (`slang.activateInstance`) and "show in hierarchy"
+     * (`slang.showInHierarchy`) lenses are displayed; `slang.quickPick` is still a VS Code-side command.
      */
-    fun testCodeLensOnlyDisplaysGoToInstantiation() {
+    fun testCodeLensDisplaysGoToInstantiationAndShowInHierarchy() {
         val svFile = myFixture.configureByText("top.sv", "module top; endmodule").virtualFile
         val vFile = myFixture.configureByText("top.v", "module top; endmodule").virtualFile
 
@@ -185,10 +194,79 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
         for (file in listOf(svFile, vFile)) {
             assertTrue(customizer.shouldAskServerForCodeLenses(file))
             assertTrue(customizer.shouldDisplayCodeLens(file, lens("slang.activateInstance")))
-            assertFalse(customizer.shouldDisplayCodeLens(file, lens("slang.showInHierarchy")))
+            assertTrue(customizer.shouldDisplayCodeLens(file, lens("slang.showInHierarchy")))
             assertFalse(customizer.shouldDisplayCodeLens(file, lens("slang.quickPick")))
             assertFalse(customizer.shouldDisplayCodeLens(file, lens(null)))
         }
+    }
+
+    private fun clickShowInHierarchy(arguments: List<Any?>?, mouseEvent: MouseEvent? = null): List<Pair<Project, String>> {
+        val file = myFixture.configureByText("top.sv", "module top; endmodule").virtualFile
+        val descriptor = RtlumeLspClientDescriptor(project, "slang-server")
+        val customizer = descriptor.lspCustomization.codeLensCustomizer as LspCodeLensSupport
+        val calls = mutableListOf<Pair<Project, String>>()
+        RtlumeShowInHierarchyDispatch.handler = { p, path -> calls.add(p to path) }
+        try {
+            val command = Command("top (1)", "slang.showInHierarchy")
+            command.arguments = arguments
+            // The click is handled in the IDE and must never reach the server: any call on this client fails the test.
+            val client = Proxy.newProxyInstance(
+                javaClass.classLoader,
+                arrayOf(LspClient::class.java),
+            ) { _, method, _ -> throw AssertionError("lsp client must not be used: ${method.name}") } as LspClient
+            customizer.codeLensClicked(client, file, command, mouseEvent)
+        } finally {
+            RtlumeShowInHierarchyDispatch.resetForTest()
+        }
+        return calls
+    }
+
+    private fun hierArgs(vararg fields: Pair<String, JsonElement>): List<Any?> =
+        listOf(JsonObject().also { o -> fields.forEach { (k, v) -> o.add(k, v) } })
+
+    fun testShowInHierarchyClickDispatchesHierPath() {
+        for (path in listOf("top", "top.u_single", "top.g[0].u")) {
+            val calls = clickShowInHierarchy(
+                hierArgs("hierPath" to JsonPrimitive(path), "interactionSource" to JsonPrimitive(1)),
+            )
+            assertEquals(listOf(project to path), calls)
+        }
+    }
+
+    fun testShowInHierarchyClickWorksWithoutMouseEvent() {
+        val calls = clickShowInHierarchy(hierArgs("hierPath" to JsonPrimitive("top")), mouseEvent = null)
+        assertEquals(listOf(project to "top"), calls)
+    }
+
+    fun testShowInHierarchyClickWithMalformedArgumentsDoesNothing() {
+        val prim = { v: String -> JsonPrimitive(v) }
+        val cases: Map<String, List<Any?>?> = mapOf(
+            "null arguments" to null,
+            "empty arguments" to emptyList(),
+            "first is a string" to listOf("top"),
+            "first is null" to listOf<Any?>(null),
+            "first is a JsonPrimitive" to listOf(prim("top")),
+            "first is an array" to listOf(JsonArray()),
+            "no hierPath" to hierArgs("interactionSource" to JsonPrimitive(1)),
+            "hierPath is a number" to hierArgs("hierPath" to JsonPrimitive(3)),
+            "hierPath is JSON null" to hierArgs("hierPath" to JsonNull.INSTANCE),
+            "hierPath is an object" to hierArgs("hierPath" to JsonObject()),
+            "hierPath is empty" to hierArgs("hierPath" to prim("")),
+            // lsp4j hands the IDE a Gson JsonObject here (pinned by the real-server test), so a Map is deliberately rejected.
+            "first is a java.util.Map" to listOf(mapOf("hierPath" to "top")),
+            "first is JsonNull" to listOf(JsonNull.INSTANCE),
+            // Only arguments[0] counts, a valid object further along must not be picked up.
+            "garbage then a valid object" to listOf("garbage") + hierArgs("hierPath" to prim("top")),
+        )
+        for ((name, args) in cases) {
+            assertEquals("$name: dispatch must not happen", emptyList<Pair<Project, String>>(), clickShowInHierarchy(args))
+        }
+    }
+
+    fun testShowInHierarchyClickUsesOnlyFirstArgument() {
+        val valid = hierArgs("hierPath" to JsonPrimitive("top")).single()
+        val calls = clickShowInHierarchy(listOf(valid, "garbage"))
+        assertEquals(listOf(project to "top"), calls)
     }
 
     /** PLAN.md M13-6: slang-server's callHierarchy is signal driver tracing, so it is turned off. */

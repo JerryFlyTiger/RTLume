@@ -5733,6 +5733,24 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
       2. `./dev/gate.sh` → commit A1（含 PLAN、不含 `logs/`）→ 使用者 push → 看 CI。
       3. 派 A2（customizer 放行 showInHierarchy＋`codeLensClicked` 分派＋light＋真 server 測試），規格依上方「決定」D1 與「切法」A2。
   - 2026-10-19 mutation（結果寫在 `logs/m17/a1-mutations.md` 末段）：BASE 48 條綠；25 條中 23 條如預期紅（A14、A17 各 10/10）；正確碼兩條各 20 次 0 紅。存活 2 條，都判定為等價、不補測試：A4（`currentCard != CARD_TREE` 與 `t == null` 恆等）、A7（無條件 `runReveal` 只多展開節點，同 ⚪-5）。上面第 1 步完成。
+  - 2026-10-19：`./dev/gate.sh` 綠（8m09s），A1 已 commit（`07d546d`）。
+  - **接手點（A1 commit 之後）**：使用者 push → 看 CI（`gh run list --limit 3`；重點 Linux 上 `RtlumeHierarchyFakeServerTest` 68 條，尤其 1500 ms 慢請求與 drain 那幾條；失敗訊息從 artifact 的 test-results XML 讀）→ 綠了派 A2：customizer 放行 showInHierarchy＋`codeLensClicked` 分派到 `RtlumeHierarchyReveal.reveal`＋light 測試（`RtlumeLspClientDescriptorTest.kt:188-189` 的 assertFalse 會變）＋真 server 點 showInHierarchy lens → 面板選中。規格依上方「決定」D1、「切法」A2、「測繪結論」外掛端。工作樹只有本段 PLAN 改動（unstaged），隨 A2 一起 commit。
+  - 2026-10-20：A1 尚未 push（origin/main 停在 `c558b14`）。A2 implementer 已先派（背景，不准 `git add`），和 A1 的 CI 平行：A2 動的是 descriptor／codeLens 測試，A1 CI 若紅多半在 hierarchy 檔案，不重疊。測試接縫：`@TestOnly` 攔 `(project, hierPath)`（headless `MockToolWindow.show` 不跑 callback）。XML 導出 init script 在當時 session scratchpad `init-a2.gradle.kts`。交件後 `git diff -- plugin`（先 `git add -N` 新檔）= A2 batch1（未冷讀）。
+  - A2 交件（batch1，已 stage，副本 `logs/m17/a2-batch1.diff`）：常數＋`internal object RtlumeShowInHierarchyDispatch`（`@Volatile handler`，預設 `reveal`，`resetForTest()` 在 `finally`）；`codeLensClicked` 非 showInHierarchy 走 super、畸形參數 warn 後 return。light 19 條、真 server codeLens 1 條、hierarchy 68 條綠。沒跑 `check`。第 1 輪冷讀已派。
+  - A2 第 1 輪冷讀（batch1，已 stage）：沒有 🔴。reviewer 以 javap 確認 override 對上平台 `codeLensClicked(LspClient, VirtualFile, Command, MouseEvent?)`，`LspCodeVisionProvider` 點擊端確實呼叫它；`super` 會 checkcast `LspServer`，所以 light 測試的 Proxy 誤走 super 會 ClassCastException。mutation 清單 M1–M21 在 `logs/m17/a2-mutations.md`。
+    - 修（修復輪 1，只動測試）：⚪ F2 加雙元素 arguments case（`firstOrNull`→`lastOrNull` 要紅）；⚪ F3 畸形清單加 `Map`、`JsonNull`；⚪ F4 sub.sv 等待改 `size >= 2`；⚪ F6 全名改頂部 import。
+    - 不修：🟡 F1 預設 handler 接線（`reveal`）沒有自動測試能判別——headless 不跑 tool window callback，只靠 runIde 冒煙（點 lens → 面板選中）驗證；⚪ F5 `warn` 不可觀測，`thisLogger()` 在匿名 object 掛平台類別名，和同檔 `:270`/`:280` 一致；⚪ F6 `handler` 沒標 `@TestOnly`，和既有 `internal var timeoutMs` 風格一致。
+    - 修復輪 1 implementer 已派（背景，不准 `git add`）。交件後 `git diff -- plugin` = A2 batch2（未冷讀）。
+  - A2 修復輪 1 交件（batch2，已 stage，副本 `logs/m17/a2-batch2.diff`，只動測試）：F2、F3、F4、F6 都做；light 20 條、真 server codeLens 1 條綠。implementer 自驗 `lastOrNull` → 2 條紅，改回後綠、產品碼 diff 為空。第 2 輪冷讀已派。
+  - A2 第 2 輪冷讀（batch2，已 stage）：沒有 🔴/🟡。mutation B1–B8 追加在 `logs/m17/a2-mutations.md`。
+    - 修（主對話自己改，batch3，副本 `logs/m17/a2-batch3.diff`）：⚪-1 sub.sv 逾時訊息改成 `expected 2 lenses (...)`。第 3 輪冷讀已派。
+    - 不修：⚪-2 `RtlumeLspClientDescriptorTest.kt:134/141/158` 的全名在 HEAD 就有，不是本刀引入；⚪-3 Map case 把「不接受 Map」釘成測試，註解已說明。
+  - 2026-10-20：A1 已 push，CI run `39432760576` 綠（15m37s）。
+  - A2 第 3 輪冷讀（batch3，已 stage）：**沒有東西要改，冷讀收斂**（⚪ top.sv 訊息可對齊，純風格不修）。index = A2 batch1–3。
+  - A2 mutation：在 index 複本跑（runner 是當時 session scratchpad `mut/run.py`），BASE 21 條綠；M1–M15、B1–B5、B7 共 21 條全部如預期紅，存活 0（結果在 `logs/m17/a2-mutations.md` 末段，runner 複製到 `logs/m17/a2-run.py`）。`./dev/gate.sh` 綠（6m12s，log `logs/m17/a2-gate.log`），A2 已 commit。
+  - **接手點（A2 commit 之後）**：使用者 push → 看 CI（重點 Linux 上 `RtlumeRealServerCodeLensTest` 的 showInHierarchy 點擊；失敗訊息從 artifact 的 test-results XML 讀）→ 綠了做兩件：
+    1. runIde 冒煙（A1 第 1 輪就排定，也是唯一能驗 A2 預設 handler 接線的地方）：tool window 沒開過／已開著／NONE 卡片下點 showInHierarchy lens；找不到路徑的氣泡；選取後有捲到可見。做法見 memory「IDE smoke test recipe」。
+    2. B 刀（D2 quickPick popup＋原樣送 `onSelectCommand`＋`item.value`）：開工前派 surveyor 測繪 popup 先例（平台 `LspNavigationUtils.kt` `showLspNavigationPopup`）與測試接縫（讓測試選第 N 項），A2 的 `codeLensClicked` 分派點（`RtlumeLspClientDescriptor.kt` 約 :353）要擴成多個 command。
 
 ### M8 — 淺層 PSI（有證據才做）
 

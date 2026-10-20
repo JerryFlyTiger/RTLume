@@ -7,6 +7,7 @@ import com.intellij.codeInsight.codeVision.ui.model.ClickableTextCodeVisionEntry
 import com.intellij.codeInsight.codeVision.ui.model.TextCodeVisionEntry
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.fileEditor.FileEditorManager
+import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClientManager
@@ -14,6 +15,7 @@ import com.intellij.testFramework.PlatformTestUtil
 import org.eclipse.lsp4j.CodeLens
 import org.eclipse.lsp4j.CodeLensParams
 import org.eclipse.lsp4j.TextDocumentIdentifier
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * PLAN.md M13-6b: codeLens against real slang-server with a design loaded (`.slang/server.json` build file), read
@@ -23,7 +25,7 @@ import org.eclipse.lsp4j.TextDocumentIdentifier
  *
  * Lens kinds the server sends here: `top` has one instance (`slang.showInHierarchy`), `leaf` has two
  * (`slang.quickPick`), and every non-top module also gets Go to Instantiation (`slang.activateInstance`).
- * Only the last one may be displayed.
+ * Go to Instantiation and showInHierarchy (PLAN.md M17-A2) may be displayed; quickPick may not.
  */
 class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
 
@@ -74,15 +76,16 @@ class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
         }.orEmpty()
     }
 
-    fun testGoToInstantiationLensSitsOnModuleNameAndOtherLensesAreFiltered() {
+    fun testGoToInstantiationAndShowInHierarchyLensesSitOnTheirNamesAndQuickPickIsFiltered() {
         val (top, sub) = setUpDesign()
         myFixture.configureFromExistingVirtualFile(top)
         openFileAndWaitForLspClient(top)
 
         val leafDeclStart = topText.indexOf("leaf(input")
+        val topDeclStart = topText.indexOf("top;")
 
-        // Control: the server really sends the lenses that must be filtered out (showInHierarchy for top, quickPick for
-        // leaf), so an empty display below is not just an empty response.
+        // Control: the server really sends the lens that must be filtered out (quickPick for leaf), so its absence
+        // below is not just an empty response.
         var raw: List<CodeLens> = emptyList()
         PlatformTestUtil.waitWithEventsDispatching(
             { "server never returned a slang.showInHierarchy lens for top; raw=$raw" },
@@ -94,20 +97,20 @@ class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
             assertTrue("expected a $expected lens for leaf in raw response, got $rawCommands", expected in rawCommands)
         }
 
-        // What the editor shows for top.sv: leaf's lens only, on the leaf name; nothing on top.
+        // What the editor shows for top.sv: showInHierarchy on `top` and Go to Instantiation on `leaf`; no quickPick.
         var shown: List<Pair<TextRange, CodeVisionEntry>>? = null
         PlatformTestUtil.waitWithEventsDispatching(
-            { "no Go to Instantiation lens displayed for top.sv; shown=${shown?.map { it.first to it.second.lensText() }}" },
-            { shown = displayedLenses(selectedEditor()); shown.orEmpty().isNotEmpty() },
+            { "lenses not displayed for top.sv; shown=${shown?.map { it.first to it.second.lensText() }}" },
+            { shown = displayedLenses(selectedEditor()); shown.orEmpty().size >= 2 },
             30,
         )
-        val topShown = shown!!
+        val topShown = shown!!.sortedBy { it.first.startOffset }
         assertEquals(
-            "only the Go to Instantiation lens may be displayed, got ${topShown.map { it.first to it.second.lensText() }}",
-            listOf(TextRange(leafDeclStart, leafDeclStart + "leaf".length)),
+            "only showInHierarchy (top) and Go to Instantiation (leaf) may be displayed, got ${topShown.map { it.first to it.second.lensText() }}",
+            listOf(TextRange(topDeclStart, topDeclStart + "top".length), TextRange(leafDeclStart, leafDeclStart + "leaf".length)),
             topShown.map { it.first },
         )
-        assertEquals(listOf("Go to Instantiation"), topShown.map { it.second.lensText() })
+        assertEquals(listOf("top (1)", "Go to Instantiation"), topShown.map { it.second.lensText() })
 
         // sub.sv: its Go to Instantiation lens is on `sub`; running it opens top.sv at the instantiation.
         myFixture.configureFromExistingVirtualFile(sub)
@@ -115,13 +118,32 @@ class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
         val subNameStart = subText.indexOf("sub")
         var subShown: List<Pair<TextRange, CodeVisionEntry>>? = null
         PlatformTestUtil.waitWithEventsDispatching(
-            { "no lens displayed for sub.sv; shown=${subShown?.map { it.first to it.second.lensText() }}" },
-            { subShown = displayedLenses(selectedEditor()); subShown.orEmpty().isNotEmpty() },
+            { "expected 2 lenses (Go to Instantiation + showInHierarchy) for sub.sv; shown=${subShown?.map { it.first to it.second.lensText() }}" },
+            { subShown = displayedLenses(selectedEditor()); subShown.orEmpty().size >= 2 },
             30,
         )
-        val subLens = subShown!!.single()
+        val sortedSub = subShown!!.sortedBy { it.first.startOffset }
+        assertEquals(2, sortedSub.size)
+        val hierLens = sortedSub.single { it.second.lensText() != "Go to Instantiation" }
+        val subLens = sortedSub.single { it.second.lensText() == "Go to Instantiation" }
         assertEquals(TextRange(subNameStart, subNameStart + "sub".length), subLens.first)
-        assertEquals("Go to Instantiation", subLens.second.lensText())
+        assertEquals(TextRange(subNameStart, subNameStart + "sub".length), hierLens.first)
+        assertEquals("top.u_sub (1)", hierLens.second.lensText())
+
+        // showInHierarchy click: the argument the real server sent, as lsp4j decoded it, reaches the dispatch point.
+        val dispatched = CopyOnWriteArrayList<Pair<Project, String>>()
+        RtlumeShowInHierarchyDispatch.handler = { p, path -> dispatched.add(p to path) }
+        try {
+            (hierLens.second as ClickableTextCodeVisionEntry).onClick(selectedEditor())
+            PlatformTestUtil.waitWithEventsDispatching(
+                { "showInHierarchy click never reached the dispatch point; dispatched=$dispatched" },
+                { dispatched.isNotEmpty() },
+                20,
+            )
+            assertEquals(listOf(project to "top.u_sub"), dispatched.toList())
+        } finally {
+            RtlumeShowInHierarchyDispatch.resetForTest()
+        }
 
         // Click it. The server sends window/showDocument for the instantiation line in top.sv. top.sv is closed first,
         // so the transcoder has no didOpen text for it and must convert the selection from the file on disk.

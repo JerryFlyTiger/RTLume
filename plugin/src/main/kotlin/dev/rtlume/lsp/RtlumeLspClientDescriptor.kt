@@ -1,5 +1,7 @@
 package dev.rtlume.lsp
 
+import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 import com.intellij.codeInsight.intention.IntentionAction
 import com.intellij.execution.ExecutionException
 import com.intellij.execution.configurations.GeneralCommandLine
@@ -34,19 +36,42 @@ import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.util.indexing.FileBasedIndex
 import com.intellij.util.io.BaseDataReader
 import com.intellij.util.io.BaseOutputReader
+import dev.rtlume.hierarchy.RtlumeHierarchyReveal
 import dev.rtlume.lang.RtlumeTokenTypes
 import dev.rtlume.lang.isRtlumeFile
 import dev.rtlume.lang.isRtlumeFileType
 import dev.rtlume.lsp.encoding.LspTranscodingProcess
 import dev.rtlume.project.RtlumeCompilationSourceSync
+import java.awt.event.MouseEvent
 import java.util.concurrent.atomic.AtomicBoolean
 import org.eclipse.lsp4j.CodeLens
+import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.InitializeResult
 import org.jetbrains.annotations.TestOnly
 
 /** The command of slang-server's "Go to Instantiation" code lens (PLAN.md M13-6). */
 private const val COMMAND_GO_TO_INSTANTIATION = "slang.activateInstance"
+
+/** The command of slang-server's "show in hierarchy" code lens (PLAN.md M17-A2); handled here, never sent to the server. */
+private const val COMMAND_SHOW_IN_HIERARCHY = "slang.showInHierarchy"
+
+/**
+ * Where a clicked showInHierarchy lens goes. Production always calls [RtlumeHierarchyReveal.reveal]; headless tests
+ * cannot run that path to its end (MockToolWindow.show never runs its callback), so they swap [handler] to capture
+ * `(project, hierPath)` and must restore it in `finally`.
+ */
+internal object RtlumeShowInHierarchyDispatch {
+    private val default: (Project, String) -> Unit = { project, hierPath -> RtlumeHierarchyReveal.reveal(project, hierPath) }
+
+    @Volatile
+    internal var handler: (Project, String) -> Unit = default
+
+    @TestOnly
+    internal fun resetForTest() {
+        handler = default
+    }
+}
 
 /**
  * The two false-positive diagnostic shapes from PLAN.md §4 M2 未解決事項 4
@@ -311,13 +336,40 @@ class RtlumeLspClientDescriptor(
         }
 
         /**
-         * Only the "Go to Instantiation" lens works (PLAN.md M13-6). `slang.showInHierarchy` and
-         * `slang.quickPick` are VS Code-side commands the server doesn't know, so clicking them
-         * does nothing. `shouldAskServerForCodeLenses` keeps the platform default.
+         * Two of slang-server's three lenses are displayed (PLAN.md M13-6, M17-A2). "Go to Instantiation"
+         * (`slang.activateInstance`) is executed by the server via the platform default. "Show in hierarchy"
+         * (`slang.showInHierarchy`) is a VS Code-side command the server doesn't know, so a click is handled
+         * here: it opens the RTLume hierarchy panel on `hierPath` and never goes to the server.
+         * `slang.quickPick` stays hidden (still a VS Code-side command). `shouldAskServerForCodeLenses`
+         * keeps the platform default.
          */
         override val codeLensCustomizer = object : LspCodeLensSupport() {
             override fun shouldDisplayCodeLens(file: VirtualFile, codeLens: CodeLens): Boolean =
-                codeLens.command?.command == COMMAND_GO_TO_INSTANTIATION
+                when (codeLens.command?.command) {
+                    COMMAND_GO_TO_INSTANTIATION, COMMAND_SHOW_IN_HIERARCHY -> true
+                    else -> false
+                }
+
+            override fun codeLensClicked(lspClient: LspClient, contextFile: VirtualFile, command: Command, mouseEvent: MouseEvent?) {
+                if (command.command != COMMAND_SHOW_IN_HIERARCHY) {
+                    super.codeLensClicked(lspClient, contextFile, command, mouseEvent)
+                    return
+                }
+                val hierPath = hierPathOf(command)
+                if (hierPath == null) {
+                    thisLogger().warn("ignoring malformed $COMMAND_SHOW_IN_HIERARCHY arguments: ${command.arguments}")
+                    return
+                }
+                RtlumeShowInHierarchyDispatch.handler(project, hierPath)
+            }
+
+            /** `arguments[0]` is `{"hierPath": "...", ...}` (a Gson JsonObject from lsp4j); null for any other shape. */
+            private fun hierPathOf(command: Command): String? {
+                val first = command.arguments?.firstOrNull() as? JsonObject ?: return null
+                val value = first.get("hierPath") as? JsonPrimitive ?: return null
+                if (!value.isString) return null
+                return value.asString.takeIf { it.isNotEmpty() }
+            }
         }
 
         /**
