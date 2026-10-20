@@ -5748,6 +5748,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 2026-10-20：A1 已 push，CI run `39432760576` 綠（15m37s）。
   - A2 第 3 輪冷讀（batch3，已 stage）：**沒有東西要改，冷讀收斂**（⚪ top.sv 訊息可對齊，純風格不修）。index = A2 batch1–3。
   - A2 mutation：在 index 複本跑（runner 是當時 session scratchpad `mut/run.py`），BASE 21 條綠；M1–M15、B1–B5、B7 共 21 條全部如預期紅，存活 0（結果在 `logs/m17/a2-mutations.md` 末段，runner 複製到 `logs/m17/a2-run.py`）。`./dev/gate.sh` 綠（6m12s，log `logs/m17/a2-gate.log`），A2 已 commit。
+  - 2026-10-20：A2（`1865851`）已 push，CI run `39437033438` 綠（16m25s）。下面接手點的 push／CI 步驟完成，從 runIde 冒煙開始。
   - **接手點（A2 commit 之後）**：使用者 push → 看 CI（重點 Linux 上 `RtlumeRealServerCodeLensTest` 的 showInHierarchy 點擊；失敗訊息從 artifact 的 test-results XML 讀）→ 綠了做兩件：
     1. runIde 冒煙（A1 第 1 輪就排定，也是唯一能驗 A2 預設 handler 接線的地方）：tool window 沒開過／已開著／NONE 卡片下點 showInHierarchy lens；找不到路徑的氣泡；選取後有捲到可見。做法見 memory「IDE smoke test recipe」。
     2. B 刀（D2 quickPick popup＋原樣送 `onSelectCommand`＋`item.value`）：開工前派 surveyor 測繪 popup 先例（平台 `LspNavigationUtils.kt` `showLspNavigationPopup`）與測試接縫（讓測試選第 N 項），A2 的 `codeLensClicked` 分派點（`RtlumeLspClientDescriptor.kt` 約 :353）要擴成多個 command。
