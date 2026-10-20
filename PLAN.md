@@ -693,6 +693,12 @@ mutation（暫時把 `packState()` 改成永遠回傳 0）驗證這條測試真�
     - 2026-10-01 維護者 AndrewNolte 回覆：願意收修這個 bug 的 PR。他另外在構想重做 port hint：方向改用箭頭，型別改成 `: <type>` 放在兩個 port 之後（沒有時程）。
     - 2026-10-04 決定**先不送 PR**：只影響顯示（少提示，不會顯示錯的東西）；RTLume 預設 `portTypes` 是關的，使用者碰不到；維護者的重新設計可能整段換掉這段程式碼。
     - 重新考慮的時機：(1) 想把 RTLume 的 `portTypes` 改成預設開啟；(2) 維護者在 issue 裡明確請我們送 PR，或宣布不做重新設計。
+    - 2026-10-20 上游已修：第三方貢獻者送的 PR #556（https://github.com/hudson-trading/slang-server/pull/556，merge commit `6a141af`）merge，#555 關閉。
+      - 修法：逐個 instance 判斷「所有具名 port 是否在同一行」，不再 `return` 跳出整個 handler。「全在同一行就不顯示」的刻意設計保留，但只作用在該 instance。
+      - 回歸測試涵蓋兩種情況：混合排版的 instance，以及同一敘述後面的 instance。
+      - **尚未出版**：v0.3.1（2026-10-19）比 merge 早一天，不含此修正。RTLume 仍釘 v0.3.0。
+      - 這個修正是改在現有設計上，維護者構想的 port hint 重做還沒發生。
+      - 下一步：升級到含 #556 的版本（v0.3.2 或之後）時，再評估把 `portTypes` 改成預設開啟，並用 `dev/probes/slang_inlay_hint_probe.py` 重新量測。
   - server 設定只吃 `.slang/server.json`（含 `.slang/local/server.json` 覆蓋層），**不**吃 `initializationOptions` 或 `workspace/configuration`；也沒有在設定重載或 re-index 後主動送 `workspace/inlayHint/refresh`——這點 M6 要顯示「目前 instance」的 active parameter values 時要注意，可能得自己觸發重新請求。
   - 已知風險（未修，留待有真的出狀況再處理）：slang 內部用的欄位是 byte（UTF-8）offset，LSP 協定用 UTF-16 code unit。探針沒有在 slang-server 原始碼裡找到欄位轉換邏輯；如果一行裡在某個 hint 位置之前出現非 ASCII 字元，byte 數與 UTF-16 code unit 數不同，hint（以及診斷）位置可能因此偏移。目前 corpus 樣本都是 ASCII，還沒有實際觀察到；只記錄風險。
 - 第 4 項（沒被引用的一般 `.sv` 出現假錯誤）：見下方 §4 M3「專案設定」小節與 `RtlumeUnitScopeIndex`/`RtlumeLspClientDescriptor` 的 diagnostics customizer。已測量的兩種假錯誤：
@@ -5752,6 +5758,31 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - **接手點（A2 commit 之後）**：使用者 push → 看 CI（重點 Linux 上 `RtlumeRealServerCodeLensTest` 的 showInHierarchy 點擊；失敗訊息從 artifact 的 test-results XML 讀）→ 綠了做兩件：
     1. runIde 冒煙（A1 第 1 輪就排定，也是唯一能驗 A2 預設 handler 接線的地方）：tool window 沒開過／已開著／NONE 卡片下點 showInHierarchy lens；找不到路徑的氣泡；選取後有捲到可見。做法見 memory「IDE smoke test recipe」。
     2. B 刀（D2 quickPick popup＋原樣送 `onSelectCommand`＋`item.value`）：開工前派 surveyor 測繪 popup 先例（平台 `LspNavigationUtils.kt` `showLspNavigationPopup`）與測試接縫（讓測試選第 N 項），A2 的 `codeLensClicked` 分派點（`RtlumeLspClientDescriptor.kt` 約 :353）要擴成多個 command。
+  - 2026-10-20 runIde 冒煙（A1＋A2，sandbox，`logs/m17/server-probe/ws` 當專案、`workspace.xml` 預設 BUILD_FILE）：
+    - ✅ tool window 沒開過：點 `top.u_mid.u_inner.u_deep (1)` → 面板打開、祖先展開、`u_deep` 選中（不聚焦，灰色選取）。
+    - ✅ 已開著：點 `top.u_mid (1)`、`top.u_single (1)` → 覆蓋原選取。
+    - ✅ 找不到：磁碟加 `extra u_extra` 後 lens 出現 `top.u_extra (1)`，面板是舊樹 → 氣泡 `Could not find instance top.u_extra in the hierarchy`。連點兩下會疊兩個氣泡（sticky，和其他通知一致，不修）。
+    - 順帶觀察到 F9：存檔後 server 送 `workspace/codeLens/refresh`，lens 沒更新；要再改一次文件（PSI 變動）才出現新 lens。C 刀要修的就是這個。
+    - 自動點擊要先 hover（移過去、停一下再點），否則 code vision 不認點擊，caret 會落在下一行。不是外掛問題。
+    - ✅ 捲到可見：另開專案（`top` 先有 40 個 `pad` instance 再接 `u_mid`），點 `top.u_mid.u_inner.u_deep (1)` → 面板捲到底部附近、`u_deep` 選中可見。
+    - ⬜ 沒做：NONE 卡片下點 lens（只有 `.slang/server.json`、沒設 RTLume 編譯來源）。預期：tool window 打開、顯示 NONE 卡片、不跳通知。自動測試已涵蓋回傳 null 不通知，只差畫面確認。冒煙專案的做法：scratchpad 開資料夾放 `top.sv`／`lib.sv`／`d.f`（取自 `logs/m17/server-probe/ws/`）＋`.slang/server.json` `{"build":"d.f"}`，不放 `.idea/workspace.xml`；`./gradlew :plugin:runIde --args=<dir>`；**要先打開一個 .sv 檔 LSP 才會啟動**。
+    - 觀察（不修，記錄）：proj3 首次開 lib.sv 時第 1 行上方的 `top.u_single (1)` lens 沒出現，其他行都有（第一個 session 有出現）。可能是首次 code vision 時序；之後若再看到就查。
+  - **B 刀測繪結論（2026-10-20，surveyor；平台只有 jar，平台部分是 javap 讀位元碼）**：
+    - 分派點：`RtlumeLspClientDescriptor.kt` 常數 :54/:57，`RtlumeShowInHierarchyDispatch` :64-76，`shouldDisplayCodeLens` :347-351，`codeLensClicked` :353-364，`hierPathOf` :367-371，KDoc :338-345（寫「quickPick stays hidden」要改）。加 `COMMAND_QUICK_PICK`，`codeLensClicked` 改 `when (command.command)`，else 走 super。
+    - popup 先例 `LspNavigationUtilsKt.showLspNavigationPopup`：`createPopupChooserBuilder(list).setTitle().setRenderer(ColoredListCellRenderer).setItemChosenCallback().createPopup()`；有 mouseEvent → `show(RelativePoint(e))`，否則 `showInBestPositionFor(selectedTextEditor)`；**`selectedTextEditor == null` 時靜默不跳**。灰字用 `SimpleTextAttributes.GRAYED_ATTRIBUTES`。不要用拼錯的舊名 `setItemChoosenCallback`。
+    - 測試接縫用平台現成的 `com.intellij.ui.UiInterceptors`：`AbstractPopup.show*` 開頭都 `tryIntercept`，命中就 return，headless 可用。`ChooserInterceptor(options, regex)`（test-framework jar，已在 classpath）用 list 元素的 **`toString()`** 比對 → popup 元素 `toString()` 必須是 label。`ChooserInterceptor` 對 `PopupChooserBuilder` 的 popup 會不會觸發 itemChosen：推論會（`closeOk` 跑 okHandler），未實測；保底自寫 `UiInterceptor<JBPopup>` 取 `JBList` 選第 N 項後 `closeOk(null)`。`UiInterceptors.clear()` 要放 `finally`。
+    - 送指令：`codeLensClicked` 拿到的 `lspClient` 有 `sendNotification`／`sendRequestSync`。建議 `lspClient.sendNotification { it.workspaceService.executeCommand(ExecuteCommandParams(onSelectCommand, listOf(item.value))) }`：不阻塞 EDT，和平台預設 Go to Instantiation 一致；回應 true/false 丟掉（false 時 server 自己會送 `window/showMessage`）。不必碰 `RtlumeHierarchyLspCommands`。
+    - `1` 不會變 `1.0`（javap）：`Command.arguments` 元素經 lsp4j `CollectionTypeAdapter` → `JsonElementTypeAdapter`，是 `JsonObject`（`LazilyParsedNumber`）；送回時 `JsonElement` 原樣寫；`LspPositionTranscoder` 只改有 `line`＋`character` 的物件。**誤傳 Map 才可能變 `1.0`**。仍要真 server 釘住。
+    - 會先紅的現有測試（同一次變更要改）：`RtlumeLspClientDescriptorTest.kt:198` 的 `assertFalse(quickPick)`；`RtlumeRealServerCodeLensTest.kt:99-117`（top.sv 會多一條 `leaf` 上的 quickPick，`leaf` 有 2 個 instance）與 :104 等待條件 `size >= 2` 要改 `>= 3`（否則提早通過）；類別 KDoc :23-26。
+    - 真 server 斷言：`slang.getActiveInstance` 只有 `RtlumeRealServerHierarchyContractTest.kt:28-33`／:204 的 private helper（參數 `["child"]`，取 `instPath`），要複製或抽出。C 刀前選完後 lens 標題是舊的，B 刀只能用 `getActiveInstance` 斷言。generate-for 沒有 repo 內 fixture（藍本 `logs/m17/server-probe/ws/`，lens 在 `for` token、title `top.u_gen.g[0]`、placeholder `Select active generate iteration`）；`getActiveInstance` 對 generate 路徑回傳形狀未查，先 probe 再寫死。
+    - light 測試的 Proxy client 目前任何呼叫都 throw；quickPick 選中會呼叫 `sendNotification`，要改成記錄 lambda 並以假 `LanguageServer` 執行、捕捉 `ExecuteCommandParams`（`arguments[0] === item.value`）。取消／items 空／缺 `onSelectCommand` 沿用「不得碰」Proxy。可選：fake server 用真 client 呼叫 `codeLensClicked`，看 `executeCommandRequests` 線上收到的 `interactionSource`。
+    - verifyPlugin 要看 `ColoredListCellRenderer`、`createPopupChooserBuilder` 等新用到的 API 有沒有 deprecated／experimental。
+  - **接手點（2026-10-20，冒煙後、context 過 150K 停在這裡）**：
+    - 工作樹只有 PLAN（已 commit，見 git log）。M17 A1、A2 都已 push 且 CI 綠。
+    - 下一步依序：
+      1. （可選，小）NONE 卡片冒煙，做法見上面「⬜ 沒做」。
+      2. B 刀：主對話依「B 刀測繪結論」寫規格。先做一個小 probe 確認 `ChooserInterceptor` 會觸發 `PopupChooserBuilder` 的 itemChosen（不行就自寫 `UiInterceptor`），以及 `getActiveInstance` 對 generate 路徑的回傳形狀。B 刀依 memory「平台任務常超預算」切兩次派工：B1 customizer＋popup＋light 測試（含改 `:198`）；B2 真 server 測試（含改 `:99-117`、`size >= 3`、generate-for fixture）。implementer 不准 `git add`。
+      3. C 刀（D3 F9 refresh 包裝＋D4 `activeInstanceChanged`）。
 
 ### M8 — 淺層 PSI（有證據才做）
 
@@ -5763,7 +5794,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 🟡 macOS 簽章＋公證：需要使用者本人申請 Apple Developer Program（年費 99 美元）。沒簽章的 `.dmg` 在新版 macOS 上一般使用者裝不起來。
 - 🟡 商標查詢：USPTO、台灣智慧財產局商標檢索（都免費）。沒衝突就先不註冊，確定商業化再說。
 - 🟡 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。
-- ✅ portTypes 上游 issue：已送出 https://github.com/hudson-trading/slang-server/issues/555。2026-10-01 維護者回覆願意收 PR；2026-10-04 決定先不送（理由見 M2 inlay hint 那段）。
+- ✅ portTypes 上游 issue：已送出 https://github.com/hudson-trading/slang-server/issues/555。2026-10-01 維護者回覆願意收 PR；2026-10-04 決定先不送（理由見 M2 inlay hint 那段）。2026-10-20 上游以 PR #556 修好並關閉 #555，尚未出版（v0.3.1 不含）。
 
 ### 之後的候選
 
