@@ -5,24 +5,43 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
+import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
+import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClient
+import com.intellij.platform.lsp.api.LspServer
+import com.intellij.platform.lsp.api.ProjectWideLspServerDescriptor
 import com.intellij.platform.lsp.api.customization.LspCallHierarchyDisabled
 import com.intellij.platform.lsp.api.customization.LspCodeLensSupport
 import com.intellij.platform.lsp.api.customization.LspDocumentHighlightsSupport
 import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
 import com.intellij.platform.lsp.api.customization.LspFormattingDisabled
 import com.intellij.platform.lsp.api.customization.LspRenameSupport
+import com.intellij.ui.ChooserInterceptor
+import com.intellij.ui.SimpleColoredComponent
+import com.intellij.ui.SimpleTextAttributes
+import com.intellij.ui.UiInterceptors
+import com.intellij.ui.awt.RelativePoint
+import com.intellij.ui.components.JBList
 import dev.rtlume.RtlumePlatformTestCase
 import org.eclipse.lsp4j.CodeLens
 import org.eclipse.lsp4j.Command
+import org.eclipse.lsp4j.ExecuteCommandParams
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.Range
+import org.eclipse.lsp4j.services.LanguageServer
+import org.eclipse.lsp4j.services.WorkspaceService
+import java.awt.Component
 import java.awt.event.MouseEvent
 import java.lang.reflect.Proxy
+import java.util.concurrent.CompletableFuture
+import javax.swing.JList
+import javax.swing.ListSelectionModel
 
 /**
  * Compile-level / construction-level evidence for M0 checklist items that
@@ -180,10 +199,10 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
     }
 
     /**
-     * PLAN.md M13-6 / M17-A2: the "Go to Instantiation" (`slang.activateInstance`) and "show in hierarchy"
-     * (`slang.showInHierarchy`) lenses are displayed; `slang.quickPick` is still a VS Code-side command.
+     * PLAN.md M13-6 / M17-A2 / M17-B1: the "Go to Instantiation" (`slang.activateInstance`), "show in hierarchy"
+     * (`slang.showInHierarchy`) and quick pick (`slang.quickPick`) lenses are displayed; a lens without a command is not.
      */
-    fun testCodeLensDisplaysGoToInstantiationAndShowInHierarchy() {
+    fun testCodeLensDisplaysGoToInstantiationShowInHierarchyAndQuickPick() {
         val svFile = myFixture.configureByText("top.sv", "module top; endmodule").virtualFile
         val vFile = myFixture.configureByText("top.v", "module top; endmodule").virtualFile
 
@@ -195,7 +214,7 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
             assertTrue(customizer.shouldAskServerForCodeLenses(file))
             assertTrue(customizer.shouldDisplayCodeLens(file, lens("slang.activateInstance")))
             assertTrue(customizer.shouldDisplayCodeLens(file, lens("slang.showInHierarchy")))
-            assertFalse(customizer.shouldDisplayCodeLens(file, lens("slang.quickPick")))
+            assertTrue(customizer.shouldDisplayCodeLens(file, lens("slang.quickPick")))
             assertFalse(customizer.shouldDisplayCodeLens(file, lens(null)))
         }
     }
@@ -267,6 +286,374 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
         val valid = hierArgs("hierPath" to JsonPrimitive("top")).single()
         val calls = clickShowInHierarchy(listOf(valid, "garbage"))
         assertEquals(listOf(project to "top"), calls)
+    }
+
+    /** An LspClient that runs each notification against a fake server and records the executeCommand calls it receives. */
+    private class FakeLspClient(private val serverDescriptor: ProjectWideLspServerDescriptor) {
+        val commands = mutableListOf<ExecuteCommandParams>()
+        var notifications = 0
+
+        private val workspace = Proxy.newProxyInstance(
+            javaClass.classLoader,
+            arrayOf(WorkspaceService::class.java),
+        ) { _, method, args ->
+            if (method.name != "executeCommand") throw AssertionError("unexpected workspace call: ${method.name}")
+            commands.add(args[0] as ExecuteCommandParams)
+            CompletableFuture.completedFuture<Any?>(null)
+        } as WorkspaceService
+
+        private val server = Proxy.newProxyInstance(
+            javaClass.classLoader,
+            arrayOf(LanguageServer::class.java),
+        ) { _, method, _ ->
+            if (method.name != "getWorkspaceService") throw AssertionError("unexpected server call: ${method.name}")
+            workspace
+        } as LanguageServer
+
+        val client = Proxy.newProxyInstance(
+            javaClass.classLoader,
+            arrayOf(LspClient::class.java),
+        ) { _, method, args ->
+            if (method.name != "sendNotification") throw AssertionError("unexpected lsp client call: ${method.name}")
+            notifications++
+            @Suppress("UNCHECKED_CAST")
+            (args[0] as (LanguageServer) -> Unit)(server)
+            Unit
+        } as LspClient
+
+        /** The same fake, an [LspServer] underneath (the platform's own click handler casts to it) but typed [LspClient] so our override is picked. */
+        val lspServer: LspClient = Proxy.newProxyInstance(
+            javaClass.classLoader,
+            arrayOf(LspServer::class.java),
+        ) { _, method, args ->
+            when (method.name) {
+                "getDescriptor" -> serverDescriptor
+                "sendNotification" -> {
+                    notifications++
+                    @Suppress("UNCHECKED_CAST")
+                    (args[0] as (LanguageServer) -> Unit)(server)
+                    Unit
+                }
+                else -> throw AssertionError("unexpected lsp server call: ${method.name}")
+            }
+        } as LspServer
+    }
+
+    /** Records that a popup was shown, then picks list index [select] and confirms it, or cancels when null. */
+    private class PickInterceptor(val select: Int?) : UiInterceptors.UiInterceptor<JBPopup>(JBPopup::class.java) {
+        var shown = 0
+        var labels: List<String> = emptyList()
+        var list: JBList<*>? = null
+
+        override fun doIntercept(popup: JBPopup) {
+            shown++
+            val found = findList(popup.content)!!
+            list = found
+            labels = (0 until found.model.size).map { found.model.getElementAt(it).toString() }
+            if (select == null) {
+                popup.cancel()
+            } else {
+                found.selectedIndex = select
+                popup.closeOk(null)
+            }
+        }
+
+        private fun findList(c: Component): JBList<*>? {
+            if (c is JBList<*>) return c
+            if (c is java.awt.Container) c.components.forEach { child -> findList(child)?.let { return it } }
+            return null
+        }
+    }
+
+    private fun item(label: String, value: JsonElement?, description: String? = null): JsonObject = JsonObject().also {
+        it.add("label", JsonPrimitive(label))
+        if (description != null) it.add("description", JsonPrimitive(description))
+        if (value != null) it.add("value", value)
+    }
+
+    private fun interaction(path: String): JsonObject = JsonObject().also {
+        it.add("hierPath", JsonPrimitive(path))
+        it.add("interactionSource", JsonPrimitive(1))
+    }
+
+    private fun pickArgs(items: JsonElement?, onSelect: JsonElement? = JsonPrimitive("slang.activateInstance"), placeholder: String? = "Select"): List<Any?> =
+        listOf(
+            JsonObject().also {
+                if (placeholder != null) it.add("placeholder", JsonPrimitive(placeholder))
+                if (items != null) it.add("items", items)
+                if (onSelect != null) it.add("onSelectCommand", onSelect)
+                it.add("interactionSource", JsonPrimitive("codeLensSelect"))
+            },
+        )
+
+    private fun jsonArrayOf(vararg e: JsonElement): JsonArray = JsonArray().also { a -> e.forEach { a.add(it) } }
+
+    /** A server descriptor with the platform defaults, which is what the platform's own code lens click handler asks. */
+    private fun serverDescriptor() = object : ProjectWideLspServerDescriptor(project, "test") {
+        override fun isSupportedFile(file: VirtualFile): Boolean = false
+        override fun createCommandLine(): GeneralCommandLine = GeneralCommandLine("slang-server")
+    }
+
+    /**
+     * Clears the registered interceptors; the exception's message (it lists the unconsumed interceptors) when one was
+     * never consumed, which is how "no popup was shown" is observed, else null.
+     */
+    private fun clearReportingUnconsumed(): String? = try {
+        UiInterceptors.clear()
+        null
+    } catch (e: IllegalStateException) {
+        e.message ?: e.toString()
+    }
+
+    /**
+     * Clicks a quickPick lens with [interceptor] registered; returns the fake client. [case] names the scenario in
+     * failure messages. [closeEditors] leaves the project without a selected editor.
+     */
+    private fun clickQuickPick(
+        case: String,
+        arguments: List<Any?>?,
+        interceptor: UiInterceptors.UiInterceptor<*>,
+        mouseEvent: MouseEvent? = null,
+        expectShown: Boolean = true,
+        closeEditors: Boolean = false,
+    ): FakeLspClient {
+        val file = myFixture.configureByText("top.sv", "module top; endmodule").virtualFile
+        if (closeEditors) {
+            val manager = FileEditorManager.getInstance(project)
+            manager.openFiles.forEach { manager.closeFile(it) }
+            assertNull("$case: precondition", manager.selectedTextEditor)
+        }
+        val customizer = RtlumeLspClientDescriptor(project, "slang-server").lspCustomization.codeLensCustomizer as LspCodeLensSupport
+        val fake = FakeLspClient(serverDescriptor())
+        UiInterceptors.register(interceptor)
+        val unconsumed: String?
+        try {
+            val command = Command("top.u_leaf0 (2)", "slang.quickPick")
+            command.arguments = arguments
+            customizer.codeLensClicked(fake.client, file, command, mouseEvent)
+        } finally {
+            // Also runs when the click threw, so the original exception is not replaced by a failure about the interceptor.
+            unconsumed = clearReportingUnconsumed()
+        }
+        if (expectShown && unconsumed != null) fail("$case: the quick pick popup was not shown ($unconsumed)")
+        if (!expectShown && unconsumed == null) fail("$case: a quick pick popup was shown")
+        return fake
+    }
+
+    private fun twoItems(): Triple<JsonArray, JsonObject, JsonObject> {
+        val v0 = interaction("top.u_leaf0")
+        val v1 = interaction("top.u_leaf1")
+        return Triple(jsonArrayOf(item("top.u_leaf0", v0, "(current)"), item("top.u_leaf1", v1)), v0, v1)
+    }
+
+    fun testQuickPickChoiceSendsSameValueObjectToServer() {
+        val (items, _, v1) = twoItems()
+        val chooser = ChooserInterceptor(listOf("top.u_leaf0", "top.u_leaf1"), "top\\.u_leaf1")
+        val fake = clickQuickPick("chooser", pickArgs(items), chooser)
+        assertEquals(1, fake.notifications)
+        assertEquals(1, fake.commands.size)
+        val sent = fake.commands.single()
+        assertEquals("slang.activateInstance", sent.command)
+        assertEquals(1, sent.arguments.size)
+        assertSame(v1, sent.arguments[0])
+    }
+
+    fun testQuickPickPicksTheSelectedIndexAndUsesTheGivenOnSelectCommand() {
+        val (items, _, v1) = twoItems()
+        val interceptor = PickInterceptor(1)
+        val fake = clickQuickPick("index", pickArgs(items, onSelect = JsonPrimitive("x.custom")), interceptor)
+        assertEquals(listOf("top.u_leaf0", "top.u_leaf1"), interceptor.labels)
+        assertEquals("x.custom", fake.commands.single().command)
+        assertSame(v1, fake.commands.single().arguments.single())
+    }
+
+    fun testQuickPickDropsInvalidItems() {
+        val good = interaction("a")
+        val good2 = interaction("b")
+        val items = jsonArrayOf(
+            item("bad-null-value", JsonNull.INSTANCE),
+            item("bad-no-value", null),
+            item("", interaction("empty-label")),
+            JsonObject().also { it.add("value", interaction("no-label")) },
+            JsonObject().also { it.add("label", JsonPrimitive(3)); it.add("value", interaction("num-label")) },
+            JsonPrimitive("not-an-object"),
+            JsonNull.INSTANCE,
+            item("a", good, description = null),
+            JsonObject().also { it.add("label", JsonPrimitive("b")); it.add("description", JsonPrimitive(5)); it.add("value", good2) },
+        )
+        val parsed = RtlumeQuickPick.parse(Command("t", "slang.quickPick").also { it.arguments = pickArgs(items) })!!
+        assertEquals(listOf("a", "b"), parsed.items.map { it.label })
+        assertNull("a non-string description is dropped", parsed.items[1].description)
+        val interceptor = PickInterceptor(1)
+        val fake = clickQuickPick("invalid items", pickArgs(items), interceptor)
+        assertEquals(listOf("a", "b"), interceptor.labels)
+        assertSame(good2, fake.commands.single().arguments.single())
+    }
+
+    fun testQuickPickCancelDoesNotTouchTheClient() {
+        val interceptor = PickInterceptor(null)
+        val fake = clickQuickPick("cancel", pickArgs(twoItems().first), interceptor)
+        assertEquals(1, interceptor.shown)
+        assertEquals(0, fake.notifications)
+        assertTrue(fake.commands.isEmpty())
+    }
+
+    fun testQuickPickShowsWithoutMouseEventAndWithOne() {
+        val withoutMouse = PickInterceptor(null)
+        clickQuickPick("without mouse", pickArgs(twoItems().first), withoutMouse, mouseEvent = null)
+        assertEquals(1, withoutMouse.shown)
+        val withMouse = PickInterceptor(null)
+        val event = MouseEvent(javax.swing.JPanel(), MouseEvent.MOUSE_CLICKED, 0L, 0, 5, 5, 1, false)
+        clickQuickPick("with mouse", pickArgs(twoItems().first), withMouse, mouseEvent = event)
+        assertEquals(1, withMouse.shown)
+    }
+
+    fun testQuickPickUsesOnlyFirstArgument() {
+        val (items, _, v1) = twoItems()
+        val interceptor = PickInterceptor(1)
+        val fake = clickQuickPick("garbage second argument", pickArgs(items) + "garbage", interceptor)
+        assertEquals(1, interceptor.shown)
+        assertSame(v1, fake.commands.single().arguments.single())
+    }
+
+    fun testQuickPickWithoutMouseEventAndWithoutEditorShowsNothing() {
+        val interceptor = PickInterceptor(0)
+        val fake = clickQuickPick("no editor", pickArgs(twoItems().first), interceptor, mouseEvent = null, expectShown = false, closeEditors = true)
+        assertEquals(0, interceptor.shown)
+        assertEquals(0, fake.notifications)
+    }
+
+    fun testQuickPickWithMouseEventAndWithoutEditorStillShows() {
+        val (items, _, v1) = twoItems()
+        val interceptor = PickInterceptor(1)
+        val event = MouseEvent(javax.swing.JPanel(), MouseEvent.MOUSE_CLICKED, 0L, 0, 5, 5, 1, false)
+        val fake = clickQuickPick("mouse, no editor", pickArgs(items), interceptor, mouseEvent = event, closeEditors = true)
+        assertEquals(1, interceptor.shown)
+        assertSame(v1, fake.commands.single().arguments.single())
+    }
+
+    /** Which show variant is used: at the click point with a mouse event, in the selected editor without one. */
+    private class PointInterceptor : UiInterceptors.PersistentUiInterceptor<JBPopup>(JBPopup::class.java) {
+        val points = mutableListOf<RelativePoint?>()
+
+        override fun shouldIntercept(popup: JBPopup): Boolean = true
+
+        override fun doIntercept(popup: JBPopup, point: RelativePoint?) {
+            points.add(point)
+            popup.cancel()
+        }
+    }
+
+    fun testQuickPickShowsAtTheClickPointOnlyWithAMouseEvent() {
+        val file = myFixture.configureByText("top.sv", "module top; endmodule").virtualFile
+        val customizer = RtlumeLspClientDescriptor(project, "slang-server").lspCustomization.codeLensCustomizer as LspCodeLensSupport
+        val interceptor = PointInterceptor()
+        UiInterceptors.registerPersistent(testRootDisposable, interceptor)
+        val command = Command("top.u_leaf0 (2)", "slang.quickPick")
+        command.arguments = pickArgs(twoItems().first)
+        val event = MouseEvent(javax.swing.JPanel(), MouseEvent.MOUSE_CLICKED, 0L, 0, 5, 5, 1, false)
+
+        customizer.codeLensClicked(FakeLspClient(serverDescriptor()).client, file, command, event)
+        customizer.codeLensClicked(FakeLspClient(serverDescriptor()).client, file, command, null)
+
+        assertEquals(2, interceptor.points.size)
+        assertNotNull("with a mouse event: shown at the click", interceptor.points[0])
+        assertNull("without one: shown without a click point", interceptor.points[1])
+    }
+
+    /** The list in the popup is rendered by [RtlumeQuickPick.renderer], whatever the platform wraps around it. */
+    fun testQuickPickPopupListUsesTheRenderer() {
+        val interceptor = PickInterceptor(null)
+        clickQuickPick("renderer", pickArgs(twoItems().first), interceptor)
+        @Suppress("UNCHECKED_CAST")
+        val list = interceptor.list as JBList<Any?>
+        assertEquals(ListSelectionModel.SINGLE_SELECTION, list.selectionMode)
+        val row = list.cellRenderer.getListCellRendererComponent(list, list.model.getElementAt(0), 0, false, false)
+        val fragments = fragmentsOf(row)
+        assertEquals("top.u_leaf0", fragments[0].first)
+        assertNotSame(SimpleTextAttributes.GRAYED_ATTRIBUTES, fragments[0].second)
+        assertEquals(" (current)", fragments[1].first)
+        assertSame(SimpleTextAttributes.GRAYED_ATTRIBUTES, fragments[1].second)
+    }
+
+    /** The click handler is the platform's for the lens we don't handle: the command goes to the server as it came. */
+    fun testGoToInstantiationClickGoesToTheServerWithItsArguments() {
+        val file = myFixture.configureByText("top.sv", "module top; endmodule").virtualFile
+        val customizer = RtlumeLspClientDescriptor(project, "slang-server").lspCustomization.codeLensCustomizer as LspCodeLensSupport
+        val fake = FakeLspClient(serverDescriptor())
+        val arguments = listOf<Any?>(interaction("top.u_leaf0"))
+        val command = Command("Go to Instantiation", "slang.activateInstance")
+        command.arguments = arguments
+
+        customizer.codeLensClicked(fake.lspServer, file, command, null)
+
+        assertEquals(1, fake.notifications)
+        val sent = fake.commands.single()
+        assertEquals("slang.activateInstance", sent.command)
+        assertSame(arguments[0], sent.arguments.single())
+    }
+
+    fun testQuickPickMalformedArgumentsShowNothing() {
+        val valid = twoItems().first
+        val cases: Map<String, List<Any?>?> = mapOf(
+            "null arguments" to null,
+            "empty arguments" to emptyList(),
+            "first is a Map" to listOf(
+                mapOf(
+                    "placeholder" to "Select",
+                    "onSelectCommand" to "slang.activateInstance",
+                    "items" to listOf(mapOf("label" to "a", "value" to mapOf("hierPath" to "p"))),
+                ),
+            ),
+            "first is JsonNull" to listOf(JsonNull.INSTANCE),
+            "first is a string" to listOf("x"),
+            "first is null" to listOf<Any?>(null),
+            "no onSelectCommand" to pickArgs(valid, onSelect = null),
+            "empty onSelectCommand" to pickArgs(valid, onSelect = JsonPrimitive("")),
+            "numeric onSelectCommand" to pickArgs(valid, onSelect = JsonPrimitive(3)),
+            "JsonNull onSelectCommand" to pickArgs(valid, onSelect = JsonNull.INSTANCE),
+            "no items" to pickArgs(null),
+            "items is an object" to pickArgs(item("a", interaction("p"))),
+            "items is JsonNull" to pickArgs(JsonNull.INSTANCE),
+            "empty items" to pickArgs(JsonArray()),
+            "all items invalid" to pickArgs(jsonArrayOf(item("x", null), JsonPrimitive("y"), item("", interaction("p")))),
+            "valid object only in the second argument" to listOf("garbage") + pickArgs(valid),
+        )
+        for ((name, args) in cases) {
+            val interceptor = PickInterceptor(0)
+            val fake = clickQuickPick(name, args, interceptor, expectShown = false)
+            assertEquals("$name: no popup", 0, interceptor.shown)
+            assertEquals("$name: no client call", 0, fake.notifications)
+        }
+    }
+
+    private fun fragmentsOf(component: Component): List<Pair<String, SimpleTextAttributes>> {
+        val iter = (component as SimpleColoredComponent).iterator()
+        val out = mutableListOf<Pair<String, SimpleTextAttributes>>()
+        while (iter.hasNext()) {
+            val text = iter.next()
+            out.add(text to iter.textAttributes)
+        }
+        return out
+    }
+
+    fun testQuickPickRendererGraysOnlyTheDescription() {
+        val renderer = RtlumeQuickPick.renderer()
+        val items = twoItems().first.map { RtlumeQuickPick.parse(Command("t", "slang.quickPick").also { c -> c.arguments = pickArgs(jsonArrayOf(it)) })!!.items.single() }
+        val list = JList(items.toTypedArray())
+
+        fun fragments(item: RtlumeQuickPick.Item) = fragmentsOf(renderer.getListCellRendererComponent(list, item, 0, false, false))
+
+        val withDescription = fragments(items[0])
+        assertEquals("top.u_leaf0", withDescription[0].first)
+        assertNotSame(SimpleTextAttributes.GRAYED_ATTRIBUTES, withDescription[0].second)
+        assertEquals(" (current)", withDescription[1].first)
+        assertSame(SimpleTextAttributes.GRAYED_ATTRIBUTES, withDescription[1].second)
+        assertEquals(2, withDescription.size)
+
+        val withoutDescription = fragments(items[1])
+        assertEquals(listOf("top.u_leaf1"), withoutDescription.map { it.first })
+        assertTrue(withoutDescription.none { it.second === SimpleTextAttributes.GRAYED_ATTRIBUTES })
     }
 
     /** PLAN.md M13-6: slang-server's callHierarchy is signal driver tracing, so it is turned off. */

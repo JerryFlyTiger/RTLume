@@ -47,6 +47,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import org.eclipse.lsp4j.CodeLens
 import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.Diagnostic
+import org.eclipse.lsp4j.ExecuteCommandParams
 import org.eclipse.lsp4j.InitializeResult
 import org.jetbrains.annotations.TestOnly
 
@@ -55,6 +56,9 @@ private const val COMMAND_GO_TO_INSTANTIATION = "slang.activateInstance"
 
 /** The command of slang-server's "show in hierarchy" code lens (PLAN.md M17-A2); handled here, never sent to the server. */
 private const val COMMAND_SHOW_IN_HIERARCHY = "slang.showInHierarchy"
+
+/** The command of slang-server's quick pick code lens (PLAN.md M17-B1); the server asks the client to show the menu. */
+private const val COMMAND_QUICK_PICK = "slang.quickPick"
 
 /**
  * Where a clicked showInHierarchy lens goes. Production always calls [RtlumeHierarchyReveal.reveal]; headless tests
@@ -336,31 +340,50 @@ class RtlumeLspClientDescriptor(
         }
 
         /**
-         * Two of slang-server's three lenses are displayed (PLAN.md M13-6, M17-A2). "Go to Instantiation"
+         * All three of slang-server's lenses are displayed (PLAN.md M13-6, M17-A2, M17-B1). "Go to Instantiation"
          * (`slang.activateInstance`) is executed by the server via the platform default. "Show in hierarchy"
          * (`slang.showInHierarchy`) is a VS Code-side command the server doesn't know, so a click is handled
          * here: it opens the RTLume hierarchy panel on `hierPath` and never goes to the server.
-         * `slang.quickPick` stays hidden (still a VS Code-side command). `shouldAskServerForCodeLenses`
-         * keeps the platform default.
+         * `slang.quickPick` is VS Code-side too: a click shows a popup of the items ([RtlumeQuickPick]) and the
+         * chosen item's `value` goes back to the server as an `executeCommand(onSelectCommand, [value])`.
+         * `shouldAskServerForCodeLenses` keeps the platform default.
          */
         override val codeLensCustomizer = object : LspCodeLensSupport() {
             override fun shouldDisplayCodeLens(file: VirtualFile, codeLens: CodeLens): Boolean =
                 when (codeLens.command?.command) {
-                    COMMAND_GO_TO_INSTANTIATION, COMMAND_SHOW_IN_HIERARCHY -> true
+                    COMMAND_GO_TO_INSTANTIATION, COMMAND_SHOW_IN_HIERARCHY, COMMAND_QUICK_PICK -> true
                     else -> false
                 }
 
             override fun codeLensClicked(lspClient: LspClient, contextFile: VirtualFile, command: Command, mouseEvent: MouseEvent?) {
-                if (command.command != COMMAND_SHOW_IN_HIERARCHY) {
-                    super.codeLensClicked(lspClient, contextFile, command, mouseEvent)
-                    return
+                when (command.command) {
+                    COMMAND_SHOW_IN_HIERARCHY -> showInHierarchy(command)
+                    COMMAND_QUICK_PICK -> quickPick(lspClient, command, mouseEvent)
+                    else -> super.codeLensClicked(lspClient, contextFile, command, mouseEvent)
                 }
+            }
+
+            private fun showInHierarchy(command: Command) {
                 val hierPath = hierPathOf(command)
                 if (hierPath == null) {
                     thisLogger().warn("ignoring malformed $COMMAND_SHOW_IN_HIERARCHY arguments: ${command.arguments}")
                     return
                 }
                 RtlumeShowInHierarchyDispatch.handler(project, hierPath)
+            }
+
+            private fun quickPick(lspClient: LspClient, command: Command, mouseEvent: MouseEvent?) {
+                val pick = RtlumeQuickPick.parse(command)
+                if (pick == null) {
+                    thisLogger().warn("ignoring malformed $COMMAND_QUICK_PICK arguments: ${command.arguments}")
+                    return
+                }
+                RtlumeQuickPick.show(project, pick, mouseEvent) { item ->
+                    // Fire and forget: keeps the EDT free, and the server reports a failed command via showMessage itself.
+                    lspClient.sendNotification {
+                        it.workspaceService.executeCommand(ExecuteCommandParams(pick.onSelectCommand, listOf(item.value)))
+                    }
+                }
             }
 
             /** `arguments[0]` is `{"hierPath": "...", ...}` (a Gson JsonObject from lsp4j); null for any other shape. */

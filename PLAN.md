@@ -5783,6 +5783,43 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
       1. （可選，小）NONE 卡片冒煙，做法見上面「⬜ 沒做」。
       2. B 刀：主對話依「B 刀測繪結論」寫規格。先做一個小 probe 確認 `ChooserInterceptor` 會觸發 `PopupChooserBuilder` 的 itemChosen（不行就自寫 `UiInterceptor`），以及 `getActiveInstance` 對 generate 路徑的回傳形狀。B 刀依 memory「平台任務常超預算」切兩次派工：B1 customizer＋popup＋light 測試（含改 `:198`）；B2 真 server 測試（含改 `:99-117`、`size >= 3`、generate-for fixture）。implementer 不准 `git add`。
       3. C 刀（D3 F9 refresh 包裝＋D4 `activeInstanceChanged`）。
+  - 2026-10-21 B 刀開工前 probe（真 server，`logs/m17/server-probe/probe3.py`＋`out3b.log*`）：
+    - **`slang.getActiveInstance` 看不到 generate iteration 的選擇**：`activateInstance {hierPath:"top.u_gen.g[1]"}` 回 true、送 `activeInstanceChanged`，但 `getActiveInstance("leaf_g")` 仍是 `top.u_gen.g[0].u_sg`、`("gen_mod")` 仍是 `top.u_gen`。
+    - **直接送 `textDocument/codeLens` 看得到**：`for` token 上的 lens 標題變 `top.u_gen.g[1]`、`(current)` 移到 g[1]；leaf 的 quickPick 標題變 `top.u_leaf1 (2)`。所以 B2 的斷言一律用 `client.sendRequestSync` 直送 `textDocument/codeLens`（繞過平台快取），leaf 那條可再加 `getActiveInstance("leaf")`。
+    - 每次 activate 前後順序：`workspace/codeLens/refresh` → `workspace/inlayHint/refresh` → `slang/activeInstanceChanged {hierPath, interactionSource:"codeLensSelect"}` → 回應 true。
+    - `ChooserInterceptor`（javap，test-framework 262.10968.63）：先 `assertEquals(全部選項的 toString 清單, 建構子給的 options)`，再用 regex 選一項 `setSelectedIndex`；`ListPopup` 走 `handleSelect(true)`，否則 `closeOk(null)`。`PopupChooserBuilder` 的 popup 在 `closeOk` 會不會跑 itemChosen 沒查到（平台 jar 找不到），交 B1 實測，不行就自寫 `UiInterceptor`。
+  - **B1 已派（2026-10-21，背景，不准 `git add`）**：新檔 `RtlumeQuickPick.kt`（解析＋popup）＋descriptor 分派＋light 測試。交件後 `git add -N` 新檔、`git diff -- plugin` = B1 batch1（未冷讀）。
+  - B1 交件（batch1，已 stage，副本 `logs/m17/b1-batch1.diff`）：新檔 `RtlumeQuickPick.kt`（parse／renderer／show）＋descriptor `when` 分派＋light 7 條新測試，`RtlumeLspClientDescriptorTest` 27 條綠。implementer 自驗 m1–m5 都紅。
+    - `ChooserInterceptor` 對 `PopupChooserBuilder` 的 popup **會**觸發 itemChosen。`UiInterceptors` 在 `intellij.platform.util.ui.jar`；`clear()` 遇到沒消耗的 interceptor 會丟 `IllegalStateException`，「不跳 popup」就靠這個觀測。
+    - `RtlumeRealServerCodeLensTest` 如預期紅：多了 `top.u_leaf (2)` quickPick lens，留給 B2。
+    - verifyPlugin 兩個 IDE 都 Compatible，各 4 個 experimental 用法，看過的兩個是舊的（非本刀）。
+  - B1 第 1 輪冷讀（batch1，已 stage）：沒有 🔴。reviewer 以 javap 確認 `codeLensClicked` 在 EDT（inlay 滑鼠事件）；`closeOk` 只觸發一次 itemChosen，取消不觸發；`UiInterceptors` 沒洩漏。mutation M1–M35 在 `logs/m17/b1-mutations.md`。
+    - 修（修復輪 1）：🟡 F1 `.setRenderer` 接線沒測試（從攔到的 popup 的 JBList 渲染）；🟡 F2 `else -> super` 沒綠燈測試（用實作 `LspServer` 的 Proxy）；🟡 F3 editor 為 null 靜默不跳沒測試；⚪ F4 先解 editor 再 `createPopup`；⚪ F5 description 非字串沒斷言；⚪ F6 Map／`items` 是物件兩個 case 區分力不足；⚪ F7 補「後面多餘參數不影響」；⚪ F8 helper 的 `fail` 蓋掉原例外、沒帶 case 名；⚪ F9 冗餘斷言、`arrayOf` 遮蔽 stdlib、import 順序；⚪ F10 `SINGLE_SELECTION`；⚪ F11 `COMMAND_QUICK_PICK` 搬回 descriptor `private`、多餘的 `internal`；M33 位置分派若 interceptor API 拿得到 point 就順手釘。
+    - 不修：M31（lambda 內阻塞，Fake 同步執行不可觀測）、M34（title，`AbstractPopup` caption 是 private）、M11（等價變異體）。
+    - 修復輪 1 implementer 已派（背景，不准 `git add`）。交件後 `git diff -- plugin` = B1 batch2（未冷讀）。
+  - B1 修復輪 1 交件（batch2，已 stage，副本 `logs/m17/b1-batch2.diff`）：F1–F11、位置分派全做。主對話重跑 `RtlumeLspClientDescriptorTest` 32 條綠。implementer 自驗刪 `.setRenderer`、`else -> {}`、`?: return`→`!!`、拿掉 description `takeIf`、`arguments.size == 1` 五條都紅。
+    - F2 坑：把 `LspServer` 型別的值直接傳進 `codeLensClicked` 會選到平台的 `LspServer` 多載、繞過 override，`else -> {}` 會存活；測試改先宣告成 `LspClient`。
+    - F4 的寫法用了 `editor!!`，第 2 輪冷讀看要不要改。
+  - B1 第 2 輪冷讀（batch2，已 stage）：沒有 🔴。reviewer 以 javap 確認 F2 測試真的走我們的 override；`registerPersistent` 與 `clear()` 互不干擾；import 只是順序調整。mutation B1–B17 追加在 `logs/m17/b1-mutations.md`。
+    - 修（修復輪 2）：🟡 補「有 mouseEvent、沒 editor → 仍跳」測試；⚪ 斷言 `selectionMode == SINGLE_SELECTION`；⚪ `show()` 改「先決定顯示方式再建 popup」，去掉 `editor!!`；⚪ F2 的 Proxy 屬性宣告型別直接寫 `LspClient`，結構上避開多載陷阱；⚪ 位置測試訊息改成 "shown without a click point"；⚪ `clearReportingUnconsumed` 失敗訊息帶 ISE 內容、去掉死的初始值。
+    - 不修：F2 測試用平台預設 `commandsCustomizer`，production 的 `RtlumeLspCustomization` 沒 override，等價。
+    - 修復輪 2 implementer 已派（背景，不准 `git add`）。交件後 `git diff -- plugin` = B1 batch3（未冷讀）。
+  - B1 修復輪 2 交件（batch3，已 stage，副本 `logs/m17/b1-batch3.diff`）：六項全做，33 條綠，沒有新 warning。自驗三條都紅：拿掉 mouseEvent 守衛、刪 `setSelectionMode`（預設不是 SINGLE，不是等價）、`showInBestPositionFor` 換成帶 point 的 `show`。javap 確認測試裡 5 處 `codeLensClicked` 都是 `LspClient` 簽名。
+  - B1 第 3 輪冷讀（batch3，已 stage）：沒有 🔴／🟡，六項都做對。reviewer 以 javap 確認 `JBList` 預設是 MULTIPLE_INTERVAL（`setSelectionMode` 斷言不是必綠）、重排後三條分支和原版等價、`UiInterceptors.clear()` 先清 queue 再丟 ISE。mutation C1–C15 追加在 `logs/m17/b1-mutations.md`。
+    - 不修（⚪，冷讀迴圈到此收斂）：`?: return` 後換行 lambda 的寫法（正確且有兩條測試守）；click 點位只斷言 not null（batch2 就有，`RelativePoint(mouseEvent)` 一行且同平台先例，C15 記為倖存者）；`lspServer` 名稱與型別不一致（KDoc 已說明）；MouseEvent 三份複製；`e.message ?: e.toString()` 的死分支。
+    - 主對話在 index 複本上跑：BASE 33 條綠；人工檢查 `error("boom")` → 失敗訊息是 `IllegalStateException: boom` ✅。runner 副本 `logs/m17/b1-run.py`＋`b1-run-extra.py`（C 系列）；複本與 XML 在當時 session scratchpad。
+    - mutation 結果（`logs/m17/b1-results-mb.txt`、`b1-results-c.txt`）：M1–M35（不跑 M11／M30 編譯不過／M31／M33 由 B9 涵蓋／M34）、B2–B17、C3／C6／C11 全紅。C13、C15 綠，符合預期（型別標註是唯一防線；點位不驗，⚪ 不修）。B9 失敗訊息帶出 `(Expected UI was not shown: …)`，即 C7 的人工檢查。
+  - B1 batch4（主對話，已 stage，副本 `logs/m17/b1-batch4.diff`）：照接手點第 3 步的建議，B1 自己修好它弄紅的 `RtlumeRealServerCodeLensTest`：改名 `testAllThreeLensKindsSitOnTheirNames`、KDoc 改「三種都顯示」、top.sv 等待 `>= 3`、排序加文字 tie-break（quickPick 與 Go to Instantiation 共用 `leaf` range）、期望 `["top (1)", "Go to Instantiation", "top.u_leaf (2)"]`。單跑 1/1 綠；和 mutation 電池同時跑那次在 `openFileAndWaitForLspClient` 逾時（CPU 被搶）。
+  - batch4 冷讀：沒有 🔴／🟡。reviewer 對照 slang-server `v0.3.0` 原始碼（`SlangServer.cpp:1056-1154`、`ServerCompilation.cpp:36-68` `choosePreferredInstance`）：top.sv 恰好 3 條；`top.u_leaf` 是確定的預設（同深度取原始碼較前者）；sub.sv 只有 1 個 instance、不受影響。mutation D1–D13 在 `logs/m17/b1-mutations.md`。
+    - 不修（⚪，冷讀迴圈到此收斂）：`>= 3` 只是防禦（server 一次回完整 list）；`:87` 註解說「checked against what the server sent」不精確（實際比寫死的期望）；raw 控制組與 `(2)` 部分重疊（保留，訊息較清楚）；這個真 server 測試抓不到「過濾全放行」（由 descriptor 測試 M24 負責）。
+    - mutation（`logs/m17/b1-results-d.txt`，單跑）：D1、D3–D11 全紅，訊息都對。D3 紅：平台保留 server 順序（quickPick 在 Go to Instantiation 前），文字 tie-break 是必要的。D2／D12／D13 預期綠，不跑。
+  - （歷史）接手點（2026-10-21，context 過 150K）：batch3 冷讀、mutation、併入真 server 測試修正、閘門，都已完成（見上面幾段）。
+  - 2026-10-21：B1 閘門綠（`logs/m17/b1-gate.log`，8m27s），commit。
+  - **接手點（B1 commit 之後）**：
+    1. 使用者 push → 看 CI（`gh run list --limit 3`；重點 Linux 上 `RtlumeLspClientDescriptorTest` 的 quickPick 測試（`UiInterceptors`、headless popup）與 `RtlumeRealServerCodeLensTest`；失敗訊息從 artifact 的 test-results XML 讀）。
+    2. 派 B2（真 server）：leaf quickPick 選 `u_leaf2` → `getActiveInstance("leaf")` 變成 `top.u_leaf2`，並直送 `textDocument/codeLens` 看標題變 `top.u_leaf2 (2)`；generate-for fixture → 直送 `textDocument/codeLens` 看 `for` 上標題變 `top.u_gen.g[1]`。規格依上面「B 刀開工前 probe」與「B 刀測繪結論」的真 server 斷言。`RtlumeRealServerCodeLensTest` 的顯示斷言已在 B1 改好（batch4），B2 只加點擊與 generate。
+    3. C 刀（D3 F9 refresh 包裝＋D4 `activeInstanceChanged`）。
+    - XML 導出 init script：`logs/m17/init-b1.gradle.kts`（輸出路徑寫死舊 scratchpad，用前要改）。mutation runner 範本：`logs/m17/b1-run.py`（light）、`b1-run-d.py`（真 server，多處修改）。
 
 ### M8 — 淺層 PSI（有證據才做）
 

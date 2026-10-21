@@ -25,7 +25,7 @@ import java.util.concurrent.CopyOnWriteArrayList
  *
  * Lens kinds the server sends here: `top` has one instance (`slang.showInHierarchy`), `leaf` has two
  * (`slang.quickPick`), and every non-top module also gets Go to Instantiation (`slang.activateInstance`).
- * Go to Instantiation and showInHierarchy (PLAN.md M17-A2) may be displayed; quickPick may not.
+ * All three are displayed (PLAN.md M17-A2, M17-B1).
  */
 class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
 
@@ -76,7 +76,7 @@ class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
         }.orEmpty()
     }
 
-    fun testGoToInstantiationAndShowInHierarchyLensesSitOnTheirNamesAndQuickPickIsFiltered() {
+    fun testAllThreeLensKindsSitOnTheirNames() {
         val (top, sub) = setUpDesign()
         myFixture.configureFromExistingVirtualFile(top)
         openFileAndWaitForLspClient(top)
@@ -84,8 +84,7 @@ class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
         val leafDeclStart = topText.indexOf("leaf(input")
         val topDeclStart = topText.indexOf("top;")
 
-        // Control: the server really sends the lens that must be filtered out (quickPick for leaf), so its absence
-        // below is not just an empty response.
+        // The raw response has all three kinds, so the displayed list below is checked against what the server sent.
         var raw: List<CodeLens> = emptyList()
         PlatformTestUtil.waitWithEventsDispatching(
             { "server never returned a slang.showInHierarchy lens for top; raw=$raw" },
@@ -97,20 +96,22 @@ class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
             assertTrue("expected a $expected lens for leaf in raw response, got $rawCommands", expected in rawCommands)
         }
 
-        // What the editor shows for top.sv: showInHierarchy on `top` and Go to Instantiation on `leaf`; no quickPick.
+        // What the editor shows for top.sv: showInHierarchy on `top`, Go to Instantiation and quickPick on `leaf`.
         var shown: List<Pair<TextRange, CodeVisionEntry>>? = null
         PlatformTestUtil.waitWithEventsDispatching(
             { "lenses not displayed for top.sv; shown=${shown?.map { it.first to it.second.lensText() }}" },
-            { shown = displayedLenses(selectedEditor()); shown.orEmpty().size >= 2 },
+            { shown = displayedLenses(selectedEditor()); shown.orEmpty().size >= 3 },
             30,
         )
-        val topShown = shown!!.sortedBy { it.first.startOffset }
+        // Two lenses share the `leaf` range, so the text breaks the tie.
+        val topShown = shown!!.sortedWith(compareBy({ it.first.startOffset }, { it.second.lensText() }))
+        val leafRange = TextRange(leafDeclStart, leafDeclStart + "leaf".length)
         assertEquals(
-            "only showInHierarchy (top) and Go to Instantiation (leaf) may be displayed, got ${topShown.map { it.first to it.second.lensText() }}",
-            listOf(TextRange(topDeclStart, topDeclStart + "top".length), TextRange(leafDeclStart, leafDeclStart + "leaf".length)),
+            "expected showInHierarchy (top), Go to Instantiation and quickPick (leaf), got ${topShown.map { it.first to it.second.lensText() }}",
+            listOf(TextRange(topDeclStart, topDeclStart + "top".length), leafRange, leafRange),
             topShown.map { it.first },
         )
-        assertEquals(listOf("top (1)", "Go to Instantiation"), topShown.map { it.second.lensText() })
+        assertEquals(listOf("top (1)", "Go to Instantiation", "top.u_leaf (2)"), topShown.map { it.second.lensText() })
 
         // sub.sv: its Go to Instantiation lens is on `sub`; running it opens top.sv at the instantiation.
         myFixture.configureFromExistingVirtualFile(sub)
