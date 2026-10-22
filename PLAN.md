@@ -5832,6 +5832,9 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 2026-10-22 主對話跑 mutation＋穩定性（背景，index 複本在當時 session scratchpad `mut/copy`）：runner `logs/m17/b2-run.py`，結果寫到 `logs/m17/b2-results.txt`（跑完最後一行是 `EXIT=`）。內容：BASE、M1–M11、M13、T1、T2、T4、T6、T7、N1–N5，以及 REP1–REP10（正確碼整個類別重跑 10 次）。
   - 2026-10-22 mutation 完成：23 條全部如預期紅，存活 0；REP 10/10 綠。**M6 紅：真 server 不收 `1.0`**，原樣送 `JsonElement` 由真 server 測試釘住。摘要在 `logs/m17/b2-mutations.md` 末段。下面接手點第 1、2 步完成。閘門已在背景跑（`logs/m17/b2-gate.log`，最後一行 `EXIT=`）。
   - 2026-10-22：B2 閘門綠（`logs/m17/b2-gate.log`，5m51s），commit。
+  - 2026-10-23：B1＋B2 已 push，CI run `39848787555` 紅。唯一失敗是與 M17 無關的 `RtlumeFakeServerFeatureTest.testRepeatedCrashNotifiesEachTime`（Linux，10.5 s）：`TestLoggerAssertionError: … (ShutdownUnexpectedly;0): Server is not in the Running state. Ignoring open(file:///tmp/…/repeat.sv)`。也就是 client 已經 crash 之後，平台還對它送 `open`，平台記成 `Logger.error`，測試框架把這個 error 轉成測試失敗。這條測試從 M2（`db053f5`）之後沒改過，以前沒有紅過的紀錄。quickPick 的 light 測試和真 server 測試在 Linux 都綠。已用 `gh run rerun --failed` 重跑：attempt 2 綠。記為新的 flaky 候選（第 1 次觀察，2026-10-23 Linux CI），不擋 C 刀。
+    - 若重跑綠：記為新的 flaky 候選，不擋 C 刀。下次再看到就依 memory「Flaky symptoms need statistical power」查根因（推測是第一次 crash 後、restart 前，有事件讓平台對舊 client 送 didOpen）。
+    - 若重跑還紅：先查這條測試，再開 C 刀。
   - **接手點（B2 commit 之後）**：
     1. 使用者 push（B1＋B2 都還沒 push）→ 看 CI（`gh run list --limit 3`；重點 Linux 上 `RtlumeLspClientDescriptorTest` 的 quickPick／`UiInterceptors` 測試與 `RtlumeRealServerCodeLensTest` 的兩條點擊測試；失敗訊息從 artifact 的 test-results XML 讀）。
     2. C 刀（D3 F9 refresh 包裝＋D4 `activeInstanceChanged`）：依上方「決定」D3／D4 與「測繪結論」外掛端（`createLsp4jClient` 覆寫點、`LspFeaturesRefreshing`、`PsiManager.dropPsiCaches` 待實驗）寫規格。先做小實驗確認失效手段，再派 implementer。真 server 驗收：選完 quickPick 後 `displayedLenses`（不是 raw）的標題變新 instance。
