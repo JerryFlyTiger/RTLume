@@ -1,5 +1,7 @@
 package dev.rtlume.lsp
 
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonObject
 import com.intellij.codeInsight.codeVision.CodeVisionEntry
 import com.intellij.codeInsight.codeVision.CodeVisionProvider
 import com.intellij.codeInsight.codeVision.CodeVisionState
@@ -12,8 +14,11 @@ import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.ui.ChooserInterceptor
+import com.intellij.ui.UiInterceptors
 import org.eclipse.lsp4j.CodeLens
 import org.eclipse.lsp4j.CodeLensParams
+import org.eclipse.lsp4j.ExecuteCommandParams
 import org.eclipse.lsp4j.TextDocumentIdentifier
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -26,6 +31,11 @@ import java.util.concurrent.CopyOnWriteArrayList
  * Lens kinds the server sends here: `top` has one instance (`slang.showInHierarchy`), `leaf` has two
  * (`slang.quickPick`), and every non-top module also gets Go to Instantiation (`slang.activateInstance`).
  * All three are displayed (PLAN.md M17-A2, M17-B1).
+ *
+ * Two tests click a quickPick lens (M17-B2): one on `leaf` with two instances, one on the `for` token of a generate-for.
+ * The popup choice is made with the platform's ChooserInterceptor. After the click the assertions read the server's
+ * answer straight through [rawLenses], not [displayedLenses], because the platform's lens cache is not invalidated by
+ * the server's workspace/codeLens/refresh (F9, PLAN.md M17 C).
  */
 class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
 
@@ -163,6 +173,155 @@ class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
                 e != null && e.virtualFile == top && e.selectionModel.selectionStart == instStart
             },
             20,
+        )
+    }
+
+    private val genText = "/* 中文 */ module top;\n" +
+        "  /* 中文 */ gen_mod u_gen();\n" +
+        "endmodule\n" +
+        "module gen_mod;\n" +
+        "  /* 中文 */ for (genvar i = 0; i < 3; i++) begin : g\n" +
+        "    /* 中文 */ leaf_g u_sg ();\n" +
+        "  end\n" +
+        "endmodule\n" +
+        "module leaf_g;\n" +
+        "endmodule\n"
+
+    private val gson = GsonBuilder().create()
+
+    private fun executeCommand(command: String, vararg args: Any?): Any? {
+        val client = LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java).first()
+        return client.sendRequestSync(15_000) { languageServer ->
+            languageServer.workspaceService.executeCommand(ExecuteCommandParams(command, args.toList()))
+        }
+    }
+
+    private fun rawQuickPicks(file: VirtualFile): List<CodeLens> = rawLenses(file).filter { it.command?.command == "slang.quickPick" }
+
+    /** Every raw quickPick lens as `line:character 'title'`, for failure messages. */
+    private fun describeQuickPicks(file: VirtualFile): String =
+        rawQuickPicks(file).joinToString { "${it.range.start.line}:${it.range.start.character} '${it.command?.title}'" }
+
+    /** The title of the one raw quickPick lens starting at line:startChar; null when none; fails when several share the position. */
+    private fun rawQuickPickTitle(file: VirtualFile, line: Int, startChar: Int): String? {
+        val atPosition = rawQuickPicks(file).filter { it.range.start.line == line && it.range.start.character == startChar }
+        if (atPosition.size > 1) fail("expected at most one quickPick lens at $line:$startChar, got ${describeQuickPicks(file)}")
+        return atPosition.singleOrNull()?.command?.title
+    }
+
+    /** The server's active instance path for [moduleName]; a clear failure when the answer has no `instPath`. */
+    private fun activeInstPath(moduleName: String): String {
+        val raw = executeCommand("slang.getActiveInstance", moduleName)
+        val path = (gson.toJsonTree(raw) as? JsonObject)?.get("instPath")?.takeIf { it.isJsonPrimitive }?.asString
+        return path ?: throw AssertionError("slang.getActiveInstance($moduleName) returned no instPath; raw response=$raw")
+    }
+
+    /** Clears the registered interceptors; the exception's message when one was never consumed (no popup shown), else null. */
+    private fun clearReportingUnconsumed(): String? = try {
+        UiInterceptors.clear()
+        null
+    } catch (e: IllegalStateException) {
+        e.message ?: e.toString()
+    }
+
+    /**
+     * Clicks [entry] with [interceptor] registered. onClick reaches codeLensClicked synchronously, so an interceptor
+     * still unconsumed when it returns means the popup was not shown: fail at once instead of waiting. The cleanup
+     * also runs when the click threw and must not replace that exception.
+     */
+    private fun clickQuickPick(entry: CodeVisionEntry, interceptor: UiInterceptors.UiInterceptor<*>) {
+        UiInterceptors.register(interceptor)
+        val unconsumed: String?
+        try {
+            (entry as ClickableTextCodeVisionEntry).onClick(selectedEditor())
+        } finally {
+            unconsumed = clearReportingUnconsumed()
+        }
+        if (unconsumed != null) fail("the quickPick popup was not shown after the click ($unconsumed)")
+    }
+
+    fun testQuickPickChoiceActivatesTheChosenInstance() {
+        val (top, _) = setUpDesign()
+        myFixture.configureFromExistingVirtualFile(top)
+        openFileAndWaitForLspClient(top)
+
+        val leafDeclStart = topText.indexOf("leaf(input")
+        val leafRange = TextRange(leafDeclStart, leafDeclStart + "leaf".length)
+        val leafLine = topText.substring(0, leafDeclStart).count { it == '\n' }
+        val leafChar = leafDeclStart - (topText.lastIndexOf('\n', leafDeclStart) + 1)
+
+        var shown: List<Pair<TextRange, CodeVisionEntry>>? = null
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "quickPick lens 'top.u_leaf (2)' never displayed; shown=${shown?.map { it.first to it.second.lensText() }}" },
+            {
+                shown = displayedLenses(selectedEditor())
+                shown.orEmpty().any { it.second.lensText() == "top.u_leaf (2)" }
+            },
+            30,
+        )
+        val entry = shown!!.single { it.second.lensText() == "top.u_leaf (2)" }
+        assertEquals(leafRange, entry.first)
+
+        // Control: before the click the server's default instance is top.u_leaf.
+        assertEquals(
+            "raw quickPick lenses: ${describeQuickPicks(top)}",
+            "top.u_leaf (2)",
+            rawQuickPickTitle(top, leafLine, leafChar),
+        )
+        assertEquals("top.u_leaf", activeInstPath("leaf"))
+
+        clickQuickPick(entry.second, ChooserInterceptor(listOf("top.u_leaf", "top.u_leaf2"), "top\\.u_leaf2"))
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "raw quickPick title at $leafLine:$leafChar never became 'top.u_leaf2 (2)'; raw quickPick lenses: ${describeQuickPicks(top)}" },
+            { rawQuickPickTitle(top, leafLine, leafChar) == "top.u_leaf2 (2)" },
+            30,
+        )
+        assertEquals("top.u_leaf2", activeInstPath("leaf"))
+    }
+
+    fun testGenerateForQuickPickActivatesTheChosenIteration() {
+        myFixture.addFileToProject(".slang/server.json", "{\"build\":\"d.f\"}\n")
+        myFixture.addFileToProject("d.f", "gen.sv\n")
+        val gen = myFixture.addFileToProject("gen.sv", genText).virtualFile
+        myFixture.configureFromExistingVirtualFile(gen)
+        openFileAndWaitForLspClient(gen)
+
+        val forStart = genText.indexOf("for (genvar")
+        val forRange = TextRange(forStart, forStart + "for".length)
+        val forLine = genText.substring(0, forStart).count { it == '\n' }
+        val forChar = forStart - (genText.lastIndexOf('\n', forStart) + 1)
+
+        var shown: List<Pair<TextRange, CodeVisionEntry>>? = null
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "quickPick lens on the for token never displayed; shown=${shown?.map { it.first to it.second.lensText() }}" },
+            {
+                shown = displayedLenses(selectedEditor())
+                shown.orEmpty().any { it.first == forRange }
+            },
+            30,
+        )
+        val entry = shown!!.single { it.first == forRange }
+        assertEquals("top.u_gen.g[0]", entry.second.lensText())
+        // Two quickPick lenses in gen.sv: the `for` token and the leaf_g name; the position filter must tell them apart.
+        assertEquals("raw quickPick lenses: ${describeQuickPicks(gen)}", 2, rawQuickPicks(gen).size)
+        assertEquals(
+            "raw quickPick lenses: ${describeQuickPicks(gen)}",
+            "top.u_gen.g[0]",
+            rawQuickPickTitle(gen, forLine, forChar),
+        )
+        assertTrue(
+            "expected a 'top.u_gen.g[0].u_sg (3)' lens on leaf_g, got ${describeQuickPicks(gen)}",
+            rawQuickPicks(gen).any { it.command?.title == "top.u_gen.g[0].u_sg (3)" },
+        )
+
+        clickQuickPick(
+            entry.second,
+            ChooserInterceptor(listOf("top.u_gen.g[0]", "top.u_gen.g[1]", "top.u_gen.g[2]"), "top\\.u_gen\\.g\\[1\\]"),
+        )
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "raw for-token quickPick title at $forLine:$forChar never became 'top.u_gen.g[1]'; raw quickPick lenses: ${describeQuickPicks(gen)}" },
+            { rawQuickPickTitle(gen, forLine, forChar) == "top.u_gen.g[1]" },
+            30,
         )
     }
 }

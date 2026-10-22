@@ -5820,6 +5820,26 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     2. 派 B2（真 server）：leaf quickPick 選 `u_leaf2` → `getActiveInstance("leaf")` 變成 `top.u_leaf2`，並直送 `textDocument/codeLens` 看標題變 `top.u_leaf2 (2)`；generate-for fixture → 直送 `textDocument/codeLens` 看 `for` 上標題變 `top.u_gen.g[1]`。規格依上面「B 刀開工前 probe」與「B 刀測繪結論」的真 server 斷言。`RtlumeRealServerCodeLensTest` 的顯示斷言已在 B1 改好（batch4），B2 只加點擊與 generate。
     3. C 刀（D3 F9 refresh 包裝＋D4 `activeInstanceChanged`）。
     - XML 導出 init script：`logs/m17/init-b1.gradle.kts`（輸出路徑寫死舊 scratchpad，用前要改）。mutation runner 範本：`logs/m17/b1-run.py`（light）、`b1-run-d.py`（真 server，多處修改）。
+  - 2026-10-22：B1 尚未 push（本地領先 origin 3 個 commit）。B2 implementer 已先派（背景，不准 `git add`），和 B1 的 CI 平行。B2 只在 `RtlumeRealServerCodeLensTest.kt` 加兩個測試方法（leaf 選 `u_leaf2`；generate-for 選 `g[1]`），點擊走真的 lens `onClick` ＋ `ChooserInterceptor`。交件後 `git diff -- plugin` = B2 batch1（未冷讀）。
+  - B2 交件（batch1，已 stage，副本 `logs/m17/b2-batch1.diff`）：兩個新方法 `testQuickPickChoiceActivatesTheChosenInstance`、`testGenerateForQuickPickActivatesTheChosenIteration`（fixture `gen.sv`，`for` 前有 CJK），helper `rawQuickPickTitle`、`executeCommand`。類別 3 條綠（只跑一次）。implementer 自驗：送第 0 項的 value → 兩條新測試紅；quickPick 分支直接 return → 兩條紅（訊息是 `UiInterceptors.clear()` 的 ISE，等待逾時訊息被蓋掉）。沒另寫探針，期望值由測試第一次跑就過來驗證。第 1 輪冷讀已派。
+  - B2 第 1 輪冷讀（batch1，已 stage）：沒有 🔴。點擊走真 `onClick`、控制組有判別力、等待不會提早通過（javap 確認 `onClick` 同步直呼 `codeLensClicked`、逾時訊息惰性建構）。mutation M1–M13、T1–T7 在 `logs/m17/b2-mutations.md`。
+    - 修（修復輪 1，只動測試）：🟡 F1 `finally { UiInterceptors.clear() }` 蓋掉原例外（B1 `clearReportingUnconsumed` 已修過的寫法），且 popup 沒出現要白等 30 s → 點擊後立即檢查 interceptor 已消耗、finally 不取代原例外；⚪ F2 `rawQuickPickTitle` 位置過濾不可觀測 → 改 `singleOrNull`／generate 斷言 quickPick 共 2 條；⚪ F3 逾時與控制組訊息印出 raw 所有 quickPick 的 range＋title；⚪ F4 `getActiveInstance` 解析失敗時帶命令名與回應。
+    - 不修：⚪ F5 `items[1]` 寫死存活（callback 直接拿 item，不實際）；⚪ F6 冗餘斷言（保留，失敗訊息較好）；⚪ F7 client→server 方向沒位置（本來就沒有 position）；⚪ F9 helper／Gson 重複（風格）。F8 穩定性由主對話重跑（兩條新測試各 10 次，單獨跑）。
+  - B2 修復輪 1 交件（batch2，unstaged，副本 `logs/m17/b2-batch2.diff`）：四項都做（`clickQuickPick`／`rawQuickPicks`／`describeQuickPicks`／`activeInstPath`）；`GSON` 常數是各檔 private，沒換。類別 3 條綠。自驗：`parse()` 加 `error("boom")` → 兩條紅、訊息見 `boom`；quickPick 分支 return → 兩條紅、訊息 "popup was not shown"，都不等 30 s。產品碼 diff 為空。第 2 輪冷讀已派。
+  - B2 第 2 輪冷讀（batch2，已 stage）：**沒有東西要改，冷讀收斂**（沒有 🔴／🟡）。reviewer 以 javap 列出 `clickQuickPick` 各情況最後丟出的例外（產品碼例外原樣、popup 沒出現立即 fail、選項不符原 ComparisonFailure），都正確。index = B2 batch1＋batch2。
+    - 不修（⚪，記錄）：通過時訊息字串也會求值、多打幾次 codeLens 請求；`atPosition.size > 1` 的 fail 單獨拿掉不可觀測（`singleOrNull` 等價），line／char 條件單獨拿掉也不可觀測（只有整段拿掉 T4 可觀測，且只有 generate 那條）；`activeInstPath` 分不出逾時與 server 回 null；沒有 quickPick 時訊息尾端是空白；generate 測試綁死 server 輸出 2 條 quickPick 與 `g[0].u_sg (3)`（對照 probe 一致，改變時是大聲失敗）。
+    - mutation 清單更新與 N1–N5 追加在 `logs/m17/b2-mutations.md`。
+  - 2026-10-22 主對話跑 mutation＋穩定性（背景，index 複本在當時 session scratchpad `mut/copy`）：runner `logs/m17/b2-run.py`，結果寫到 `logs/m17/b2-results.txt`（跑完最後一行是 `EXIT=`）。內容：BASE、M1–M11、M13、T1、T2、T4、T6、T7、N1–N5，以及 REP1–REP10（正確碼整個類別重跑 10 次）。
+  - 2026-10-22 mutation 完成：23 條全部如預期紅，存活 0；REP 10/10 綠。**M6 紅：真 server 不收 `1.0`**，原樣送 `JsonElement` 由真 server 測試釘住。摘要在 `logs/m17/b2-mutations.md` 末段。下面接手點第 1、2 步完成。閘門已在背景跑（`logs/m17/b2-gate.log`，最後一行 `EXIT=`）。
+  - 2026-10-22：B2 閘門綠（`logs/m17/b2-gate.log`，5m51s），commit。
+  - **接手點（B2 commit 之後）**：
+    1. 使用者 push（B1＋B2 都還沒 push）→ 看 CI（`gh run list --limit 3`；重點 Linux 上 `RtlumeLspClientDescriptorTest` 的 quickPick／`UiInterceptors` 測試與 `RtlumeRealServerCodeLensTest` 的兩條點擊測試；失敗訊息從 artifact 的 test-results XML 讀）。
+    2. C 刀（D3 F9 refresh 包裝＋D4 `activeInstanceChanged`）：依上方「決定」D3／D4 與「測繪結論」外掛端（`createLsp4jClient` 覆寫點、`LspFeaturesRefreshing`、`PsiManager.dropPsiCaches` 待實驗）寫規格。先做小實驗確認失效手段，再派 implementer。真 server 驗收：選完 quickPick 後 `displayedLenses`（不是 raw）的標題變新 instance。
+  - （歷史）接手點（2026-10-22，context 過 150K）：
+    1. 讀 `logs/m17/b2-results.txt`，逐條對照 `logs/m17/b2-mutations.md` 的預期（第 2 輪更新段優先）。預期綠：M2b 的 leaf、T4 的 leaf；M6 紅綠都有資訊（記下 server 收不收 `1.0`）。REP 要 10/10 全綠。結果摘要寫回 `b2-mutations.md` 末段。若沒有 `EXIT=` 行，表示背景任務被中斷：看最後一條跑到哪，之後的用 `python3 -I <runner> <名稱…>` 重跑（runner 用自己所在目錄的 `copy/`：先 `git checkout-index -a --prefix=<新 scratchpad>/mut/copy/`，再把 `logs/m17/b2-run.py` 複製到 `<新 scratchpad>/mut/run.py`）。
+    2. 存活的 mutation：判斷是測試缺口還是清單寫錯；要補就派 implementer（不准 `git add`），補的再冷讀。
+    3. `./dev/gate.sh`（輸出寫到 `logs/m17/b2-gate.log`）→ commit B2（含 PLAN，不含 `logs/`）。B1 和 B2 一起等使用者 push → 看 CI。
+    4. C 刀（D3 F9 refresh 包裝＋D4 `activeInstanceChanged`）：開工前依「決定」D3／D4 寫規格。
 
 ### M8 — 淺層 PSI（有證據才做）
 
