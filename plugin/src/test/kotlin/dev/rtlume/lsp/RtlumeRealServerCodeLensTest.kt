@@ -33,9 +33,9 @@ import java.util.concurrent.CopyOnWriteArrayList
  * All three are displayed (PLAN.md M17-A2, M17-B1).
  *
  * Two tests click a quickPick lens (M17-B2): one on `leaf` with two instances, one on the `for` token of a generate-for.
- * The popup choice is made with the platform's ChooserInterceptor. After the click the assertions read the server's
- * answer straight through [rawLenses], not [displayedLenses], because the platform's lens cache is not invalidated by
- * the server's workspace/codeLens/refresh (F9, PLAN.md M17 C).
+ * The popup choice is made with the platform's ChooserInterceptor. After the click those two read the server's answer
+ * straight through [rawLenses], so they test the server switch apart from the display. A third click test checks that
+ * [displayedLenses] follows the switch, which needs [RtlumeLsp4jClient]'s refresh fix (F9, PLAN.md M17 C1).
  */
 class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
 
@@ -277,6 +277,51 @@ class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
             30,
         )
         assertEquals("top.u_leaf2", activeInstPath("leaf"))
+    }
+
+    /**
+     * F9 (PLAN.md M17 D3): after the server's workspace/codeLens/refresh the editor must show the new title, not the
+     * platform cache's old one. The raw check first tells "the server did not switch" apart from "the display is stale".
+     */
+    fun testDisplayedQuickPickTitleFollowsTheChosenInstance() {
+        val (top, _) = setUpDesign()
+        myFixture.configureFromExistingVirtualFile(top)
+        openFileAndWaitForLspClient(top)
+
+        val leafDeclStart = topText.indexOf("leaf(input")
+        val leafRange = TextRange(leafDeclStart, leafDeclStart + "leaf".length)
+        val leafLine = topText.substring(0, leafDeclStart).count { it == '\n' }
+        val leafChar = leafDeclStart - (topText.lastIndexOf('\n', leafDeclStart) + 1)
+
+        fun describeShown(): String =
+            displayedLenses(selectedEditor())?.joinToString { "${it.first}='${it.second.lensText()}'" } ?: "<not ready>"
+
+        var shown: List<Pair<TextRange, CodeVisionEntry>>? = null
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "quickPick lens 'top.u_leaf (2)' never displayed; shown=${shown?.map { it.first to it.second.lensText() }}" },
+            {
+                shown = displayedLenses(selectedEditor())
+                shown.orEmpty().any { it.second.lensText() == "top.u_leaf (2)" }
+            },
+            30,
+        )
+        val entry = shown!!.single { it.second.lensText() == "top.u_leaf (2)" }
+
+        clickQuickPick(entry.second, ChooserInterceptor(listOf("top.u_leaf", "top.u_leaf2"), "top\\.u_leaf2"))
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "server did not switch: raw title at $leafLine:$leafChar never became 'top.u_leaf2 (2)'; raw=${describeQuickPicks(top)}" },
+            { rawQuickPickTitle(top, leafLine, leafChar) == "top.u_leaf2 (2)" },
+            30,
+        )
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "server switched but the display is stale (F9); displayed=${describeShown()}" },
+            {
+                val now = displayedLenses(selectedEditor()).orEmpty()
+                now.any { it.first == leafRange && it.second.lensText() == "top.u_leaf2 (2)" } &&
+                    now.none { it.second.lensText() == "top.u_leaf (2)" }
+            },
+            30,
+        )
     }
 
     fun testGenerateForQuickPickActivatesTheChosenIteration() {

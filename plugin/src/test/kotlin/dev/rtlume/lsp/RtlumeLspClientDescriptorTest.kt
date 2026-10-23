@@ -8,6 +8,7 @@ import com.google.gson.JsonPrimitive
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopup
@@ -15,6 +16,7 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspServer
+import com.intellij.platform.lsp.api.LspServerNotificationsHandler
 import com.intellij.platform.lsp.api.ProjectWideLspServerDescriptor
 import com.intellij.platform.lsp.api.customization.LspCallHierarchyDisabled
 import com.intellij.platform.lsp.api.customization.LspCodeLensSupport
@@ -22,6 +24,9 @@ import com.intellij.platform.lsp.api.customization.LspDocumentHighlightsSupport
 import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
 import com.intellij.platform.lsp.api.customization.LspFormattingDisabled
 import com.intellij.platform.lsp.api.customization.LspRenameSupport
+import com.intellij.psi.util.PsiModificationTracker
+import com.intellij.testFramework.LoggedErrorProcessor
+import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.ui.ChooserInterceptor
 import com.intellij.ui.SimpleColoredComponent
 import com.intellij.ui.SimpleTextAttributes
@@ -32,6 +37,7 @@ import dev.rtlume.RtlumePlatformTestCase
 import org.eclipse.lsp4j.CodeLens
 import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.ExecuteCommandParams
+import org.eclipse.lsp4j.MessageParams
 import org.eclipse.lsp4j.Position
 import org.eclipse.lsp4j.Range
 import org.eclipse.lsp4j.services.LanguageServer
@@ -40,6 +46,7 @@ import java.awt.Component
 import java.awt.event.MouseEvent
 import java.lang.reflect.Proxy
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import javax.swing.JList
 import javax.swing.ListSelectionModel
 
@@ -728,4 +735,179 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
 
         assertTrue(notifications.isEmpty())
     }
+
+    /**
+     * F9 (PLAN.md M17 D3): the wrapped client's refreshCodeLenses advances the PSI modification count first, then
+     * calls the platform handler; other handler methods pass straight through. Called from a pooled thread like the
+     * real LSP message thread, so the work must be queued to the EDT rather than done inline.
+     */
+    fun testCodeLensRefreshAdvancesModificationCountBeforeThePlatformHandler() {
+        val tracker = PsiModificationTracker.getInstance(project)
+        val countAtCall = mutableListOf<Long>()
+        val logged = mutableListOf<MessageParams>()
+        val fake = object : LspServerNotificationsHandler by unusedHandler() {
+            override fun refreshCodeLenses(): CompletableFuture<Void> {
+                countAtCall += tracker.modificationCount
+                return CompletableFuture.completedFuture(null)
+            }
+
+            override fun logMessage(params: MessageParams) {
+                logged += params
+            }
+        }
+        val client = RtlumeLspClientDescriptor(project, "slang-server").createLsp4jClient(fake)
+
+        val before = tracker.modificationCount
+        val future = refreshFromPooledThread(client)
+        assertTrue("the future must complete without waiting for the EDT work", future.isDone)
+        assertTrue("the platform handler must not run before the EDT is dispatched: $countAtCall", countAtCall.isEmpty())
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+
+        assertEquals("platform handler must be called exactly once", 1, countAtCall.size)
+        assertTrue("count must already have advanced when the platform handler ran (before=$before, atCall=$countAtCall)", countAtCall.single() > before)
+        assertTrue(tracker.modificationCount > before)
+
+        val message = MessageParams()
+        client.logMessage(message)
+        assertEquals(listOf(message), logged)
+    }
+
+    fun testCodeLensRefreshesQueuedTogetherAreCoalesced() {
+        var platformCalls = 0
+        val fake = object : LspServerNotificationsHandler by unusedHandler() {
+            override fun refreshCodeLenses(): CompletableFuture<Void> {
+                platformCalls++
+                return CompletableFuture.completedFuture(null)
+            }
+        }
+        val client = RtlumeLspClientDescriptor(project, "slang-server").createLsp4jClient(fake)
+
+        repeat(3) { assertTrue(refreshFromPooledThread(client).isDone) }
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        assertEquals("three refreshes queued before the EDT ran must collapse into one", 1, platformCalls)
+
+        // The pending flag must have been cleared, otherwise later refreshes would be swallowed.
+        refreshFromPooledThread(client)
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        assertEquals(2, platformCalls)
+    }
+
+    /** The pending flag is cleared at the start of the block, so a refresh arriving from the platform handler queues another one. */
+    fun testCodeLensRefreshArrivingWhileTheBlockRunsIsNotSwallowed() {
+        var platformCalls = 0
+        lateinit var client: com.intellij.platform.lsp.api.Lsp4jClient
+        val fake = object : LspServerNotificationsHandler by unusedHandler() {
+            override fun refreshCodeLenses(): CompletableFuture<Void> {
+                platformCalls++
+                if (platformCalls == 1) refreshFromPooledThread(client)
+                return CompletableFuture.completedFuture(null)
+            }
+        }
+        client = RtlumeLspClientDescriptor(project, "slang-server").createLsp4jClient(fake)
+
+        refreshFromPooledThread(client)
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+
+        assertEquals("a refresh arriving while the block runs must queue a second run", 2, platformCalls)
+    }
+
+    /** Same as above, but the refresh arrives while caches are being dropped, before the platform handler runs. */
+    fun testCodeLensRefreshArrivingWhileDroppingCachesIsNotSwallowed() {
+        var platformCalls = 0
+        var drops = 0
+        lateinit var client: RtlumeLsp4jClient
+        val fake = object : LspServerNotificationsHandler by unusedHandler() {
+            override fun refreshCodeLenses(): CompletableFuture<Void> {
+                platformCalls++
+                return CompletableFuture.completedFuture(null)
+            }
+        }
+        client = RtlumeLsp4jClient(project, fake) { if (++drops == 1) refreshFromPooledThread(client) }
+
+        refreshFromPooledThread(client)
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+
+        assertEquals("a refresh arriving during the drop must queue a second run", 2, platformCalls)
+        assertEquals(2, drops)
+    }
+
+    fun testCodeLensRefreshStillReachesPlatformHandlerWhenDroppingCachesFails() {
+        var platformCalls = 0
+        val fake = object : LspServerNotificationsHandler by unusedHandler() {
+            override fun refreshCodeLenses(): CompletableFuture<Void> {
+                platformCalls++
+                return CompletableFuture.completedFuture(null)
+            }
+        }
+        val client = RtlumeLsp4jClient(project, fake) { throw IllegalStateException("drop failed") }
+
+        val errors = mutableListOf<Throwable>()
+        // The exception must still propagate (not be swallowed); it is only captured here so it does not fail the test.
+        LoggedErrorProcessor.executeWith<RuntimeException>(object : LoggedErrorProcessor() {
+            override fun processError(category: String, message: String, details: Array<out String>, t: Throwable?): Set<Action> {
+                // The current platform rethrows in test mode (NonBlockingFlushQueue.kt:358-361, IdeEventQueue.kt:462-465);
+                // this processor is the fallback should the platform switch to LOG.error. Only our own failure is eaten.
+                if (t?.message?.contains("drop failed") != true && t?.cause?.message?.contains("drop failed") != true &&
+                    !message.contains("drop failed")
+                ) {
+                    return Action.ALL
+                }
+                if (t != null) errors += t
+                return emptySet()
+            }
+        }) {
+            fun dispatchCatchingDropFailure() {
+                try {
+                    PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+                } catch (e: IllegalStateException) {
+                    if (e.message?.contains("drop failed") != true) throw e
+                    errors += e
+                }
+            }
+            client.refreshCodeLenses()
+            dispatchCatchingDropFailure()
+            // A failed drop must not leave the pending flag stuck: a later refresh still goes through.
+            client.refreshCodeLenses()
+            dispatchCatchingDropFailure()
+        }
+
+        assertEquals("the platform invalidation must still happen for each refresh", 2, platformCalls)
+        assertTrue("the failure must not be swallowed: $errors", errors.any { it.message?.contains("drop failed") == true || it.cause?.message?.contains("drop failed") == true })
+    }
+
+    fun testCodeLensRefreshOnDisposedProjectDoesNothing() {
+        var platformCalls = 0
+        val fake = object : LspServerNotificationsHandler by unusedHandler() {
+            override fun refreshCodeLenses(): CompletableFuture<Void> {
+                platformCalls++
+                return CompletableFuture.completedFuture(null)
+            }
+        }
+        // Any use of the project other than isDisposed (e.g. PsiManager.getInstance) fails loudly.
+        val disposed = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(Project::class.java)) { proxy, method, args ->
+            when (method.name) {
+                "isDisposed" -> true
+                "hashCode" -> System.identityHashCode(proxy)
+                "equals" -> proxy === args?.get(0)
+                "toString" -> "disposed project"
+                else -> throw AssertionError("disposed project must not be used: ${method.name}")
+            }
+        } as Project
+
+        assertTrue(RtlumeLsp4jClient(disposed, fake).refreshCodeLenses().isDone)
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+
+        assertEquals(0, platformCalls)
+    }
+
+    private fun refreshFromPooledThread(client: com.intellij.platform.lsp.api.Lsp4jClient): CompletableFuture<Void> =
+        ApplicationManager.getApplication().executeOnPooledThread<CompletableFuture<Void>> { client.refreshCodeLenses() }
+            .get(10, TimeUnit.SECONDS)
+
+    private fun unusedHandler(): LspServerNotificationsHandler =
+        Proxy.newProxyInstance(javaClass.classLoader, arrayOf(LspServerNotificationsHandler::class.java)) { _, method, _ ->
+            throw AssertionError("unexpected call to ${method.name}")
+        } as LspServerNotificationsHandler
 }

@@ -17,10 +17,12 @@ import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.platform.lsp.api.Lsp4jClient
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspCommunicationChannel
 import com.intellij.platform.lsp.api.LspServerListener
+import com.intellij.platform.lsp.api.LspServerNotificationsHandler
 import com.intellij.platform.lsp.api.ProjectWideLspClientDescriptor
 import com.intellij.platform.lsp.api.customization.LspCallHierarchyDisabled
 import com.intellij.platform.lsp.api.customization.LspCodeLensSupport
@@ -147,6 +149,9 @@ class RtlumeLspClientDescriptor(
     override fun isSupportedFile(file: VirtualFile): Boolean = isRtlumeFile(file)
 
     override val lspCommunicationChannel: LspCommunicationChannel = communicationChannel
+
+    /** Wraps the platform handler so a server-side codeLens refresh also advances the PSI modification count (F9, [RtlumeLsp4jClient]). */
+    override fun createLsp4jClient(handler: LspServerNotificationsHandler): Lsp4jClient = RtlumeLsp4jClient(project, handler)
 
     /**
      * slang-server resolves relative paths in a `.f` build file (and config
