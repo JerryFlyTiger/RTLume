@@ -5860,6 +5860,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - C1 第 4 輪冷讀（batch4）：batch4 無須修改，審查收斂。不修：⚪ catch 只比 `e.message`（processor 與最終斷言另看 cause；只有平台升級才可能誤紅）；⚪ 新測試擋不住 N12（設計內，N12 由 ordering／coalesced／exception 擋）。
   - C1 mutation 完成（副本，摘要在 `logs/m17/c1-mutations.md` 末段）：全部如預期，存活只有 N4（行為等價）與 F2p（catch 型別放寬）。D1 紅；R1a 紅、R1b 綠（rethrow 篩選有效）。真 server RM1a／RM7／RM9 紅在 F9 stale、RN12 4 紅。REP 10/10、RREP 10/10 綠（XML 確認真 server 4 條每次都跑，F8 完成）。
   - C1 閘門綠（`logs/m17/c1-gate.log`，5m19s）：`verifyPlugin` IU／PY 都 Compatible，experimental API 4 個（與 B2 相同）。
+  - 2026-10-23：C1（`35a1de8`）已 push，CI run `39897581583` 綠（21m）。下面第 1 步完成，從 C2 開始。
   - **接手點（C1 commit 之後）**：
     1. 使用者 push → 看 CI（`gh run list --limit 3`；重點 Linux 上 `RtlumeLspClientDescriptorTest` 的 5 條 codeLens refresh 測試（pooled thread／EDT dispatch 時序）與 `RtlumeRealServerCodeLensTest.testDisplayedQuickPickTitleFollowsTheChosenInstance`；也看 `testRepeatedCrashNotifiesEachTime` 是否再紅（flaky 候選）。失敗訊息從 artifact 的 test-results XML 讀）。
     2. C2（D4）：`RtlumeLsp4jClient` 加 `@JsonNotification("slang/activeInstanceChanged")`，面板已建立時跟著選取。開工前依「決定」D4 與「測繪結論」寫規格，先查 slang-server 送這個通知的 payload 格式。
