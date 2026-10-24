@@ -10,12 +10,18 @@ import com.intellij.codeInsight.codeVision.ui.model.TextCodeVisionEntry
 import com.intellij.openapi.editor.Editor
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.TextRange
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.ui.ChooserInterceptor
 import com.intellij.ui.UiInterceptors
+import com.intellij.util.ui.tree.TreeUtil
+import dev.rtlume.hierarchy.RtlumeHierItemTreeNode
+import dev.rtlume.hierarchy.RtlumeHierarchyPanel
+import dev.rtlume.project.RtlumeCompilationSource
+import dev.rtlume.project.RtlumeProjectSettings
 import org.eclipse.lsp4j.CodeLens
 import org.eclipse.lsp4j.CodeLensParams
 import org.eclipse.lsp4j.ExecuteCommandParams
@@ -322,6 +328,52 @@ class RtlumeRealServerCodeLensTest : RtlumeHeavyLspTestCase() {
             },
             30,
         )
+    }
+
+    /**
+     * M17 C2: choosing an instance in the editor's quickPick makes the server send slang/activeInstanceChanged, and an
+     * existing hierarchy panel selects it. Without the handler on [RtlumeLsp4jClient] the selection never moves.
+     */
+    fun testQuickPickChoiceSelectsTheInstanceInTheHierarchyPanel() {
+        val (top, _) = setUpDesign()
+        val buildFile = myFixture.findFileInTempDir("d.f")
+        RtlumeProjectSettings.getInstance(project).compilationSource = RtlumeCompilationSource.BUILD_FILE
+        RtlumeProjectSettings.getInstance(project).buildFile = buildFile.path
+        myFixture.configureFromExistingVirtualFile(top)
+        openFileAndWaitForLspClient(top)
+
+        val panel = RtlumeHierarchyPanel(project)
+        Disposer.register(testRootDisposable, panel)
+        try {
+            fun selected(): String? = panel.currentTree()?.selectionPath
+                ?.let { (TreeUtil.getAbstractTreeNode(it) as? RtlumeHierItemTreeNode)?.hierPath }
+            PlatformTestUtil.waitWithEventsDispatching(
+                { "hierarchy tree never showed the design; card=${panel.currentCardForTest()}" },
+                { panel.currentTree()?.let { t -> t.rowCount > 0 && TreeUtil.getAbstractTreeNode(t.getPathForRow(0)) is RtlumeHierItemTreeNode } == true },
+                30,
+            )
+            assertNull("nothing selected before the click", selected())
+
+            var shown: List<Pair<TextRange, CodeVisionEntry>>? = null
+            PlatformTestUtil.waitWithEventsDispatching(
+                { "quickPick lens 'top.u_leaf (2)' never displayed; shown=${shown?.map { it.first to it.second.lensText() }}" },
+                {
+                    shown = displayedLenses(selectedEditor())
+                    shown.orEmpty().any { it.second.lensText() == "top.u_leaf (2)" }
+                },
+                30,
+            )
+            val entry = shown!!.single { it.second.lensText() == "top.u_leaf (2)" }
+            clickQuickPick(entry.second, ChooserInterceptor(listOf("top.u_leaf", "top.u_leaf2"), "top\\.u_leaf2"))
+
+            PlatformTestUtil.waitWithEventsDispatching(
+                { "panel never followed activeInstanceChanged; selected=${selected()}" },
+                { selected() == "top.u_leaf2" },
+                30,
+            )
+        } finally {
+            Disposer.dispose(panel)
+        }
     }
 
     fun testGenerateForQuickPickActivatesTheChosenIteration() {

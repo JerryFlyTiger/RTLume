@@ -14,6 +14,7 @@ import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.util.Key
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspServerState
@@ -95,6 +96,10 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
     @TestOnly
     fun restorePromiseForTest(): Promise<*>? = restorePromise
 
+    /** [TestOnly] seam: true while a [selectHierPath] request has not settled yet. */
+    @TestOnly
+    internal fun hasPendingRevealForTest(): Boolean = pendingReveal != null
+
     /** [TestOnly] seam: lets a test keep the disposable of a tree that is about to be replaced and check it was disposed. */
     @TestOnly
     fun currentTreeDisposableForTest(): Disposable? = treeDisposable
@@ -134,10 +139,13 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
         )
 
         refresh()
+        project.putUserData(ACTIVE_PANEL_KEY, this)
     }
 
     override fun dispose() {
         disposed = true
+        // Only if still registered as ourselves: a newer panel may have replaced us.
+        if (project.getUserData(ACTIVE_PANEL_KEY) === this) project.putUserData(ACTIVE_PANEL_KEY, null)
         settlePendingReveal(null)
     }
 
@@ -486,6 +494,20 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
             .firstOrNull { it.state == LspServerState.Running }
 
     companion object {
+        private val ACTIVE_PANEL_KEY = Key.create<RtlumeHierarchyPanel>("dev.rtlume.hierarchy.activePanel")
+
+        /**
+         * The panel registered for [project], or null. The registry only remembers the newest constructed panel and
+         * is emptied when that panel is disposed, even if an older panel is still alive (production has a single
+         * panel). A registered panel that is already marked disposed is not returned. Reading it never creates a
+         * panel, content or tool window (PLAN.md M17 D4). Thread-safe; only calling [selectHierPath] needs the EDT.
+         */
+        fun existingPanel(project: Project): RtlumeHierarchyPanel? = project.getUserData(ACTIVE_PANEL_KEY)?.takeUnless { it.disposed }
+
+        /** [TestOnly] seam: the raw registration, including a panel that is disposed but not cleared (which must not happen). */
+        @TestOnly
+        internal fun registeredPanelForTest(project: Project): RtlumeHierarchyPanel? = project.getUserData(ACTIVE_PANEL_KEY)
+
         /** What the restore walk does at a node whose hierPath is [nodeHierPath] when looking for [target]. */
         internal fun hierPathAction(nodeHierPath: String, target: String): TreeVisitor.Action = when {
             nodeHierPath == target -> TreeVisitor.Action.INTERRUPT

@@ -1,5 +1,6 @@
 package dev.rtlume.lsp
 
+import org.eclipse.lsp4j.ConfigurationParams
 import org.eclipse.lsp4j.DefinitionParams
 import org.eclipse.lsp4j.DidChangeConfigurationParams
 import org.eclipse.lsp4j.DidChangeTextDocumentParams
@@ -34,6 +35,7 @@ import java.net.Socket
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -205,6 +207,26 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
     override fun getTextDocumentService(): TextDocumentService = this
 
     override fun getWorkspaceService(): WorkspaceService = this
+
+    /**
+     * Pushes a server-to-client notification, e.g. `slang/activeInstanceChanged`. A [com.google.gson.JsonElement] or a
+     * Map goes out as is (except a bare JsonNull, which omits `params`) and null as `"params":null`; lsp4j wraps a plain
+     * String or boxed primitive (Int, Long, Boolean, ...) in a one-element array, so pass a [com.google.gson.JsonPrimitive]
+     * instead. A raw endpoint call because lsp4j's LanguageClient has no such method.
+     */
+    fun notifyClient(method: String, params: Any?) {
+        launcher.remoteEndpoint.notify(method, params)
+    }
+
+    /**
+     * Server-to-client round trip: sends a `workspace/configuration` request with no items (nothing to look up, no side
+     * effect, unlike `workspace/codeLens/refresh` which drops the PSI caches) and waits for the answer. lsp4j handles a
+     * client's incoming messages in order, so once the answer is back every notification pushed before this call has
+     * been handled by the client (and its `invokeLater` is queued on the EDT).
+     */
+    fun awaitClientProcessed() {
+        launcher.remoteProxy.configuration(ConfigurationParams(emptyList())).get(5, TimeUnit.SECONDS)
+    }
 
     // --- TextDocumentService ---
 

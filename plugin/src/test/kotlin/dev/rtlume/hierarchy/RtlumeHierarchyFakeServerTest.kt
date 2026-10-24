@@ -1,7 +1,11 @@
 package dev.rtlume.hierarchy
 
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonArray
+import com.google.gson.JsonNull
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
 import com.intellij.openapi.Disposable
@@ -21,11 +25,17 @@ import dev.rtlume.project.RtlumeCompilationSource
 import dev.rtlume.project.RtlumeCompilationSourceSync
 import dev.rtlume.project.RtlumeProjectSettings
 import org.eclipse.lsp4j.ExecuteCommandParams
+import org.eclipse.lsp4j.jsonrpc.RemoteEndpoint
 import org.jetbrains.concurrency.Promise
 import java.util.concurrent.Callable
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.logging.Handler
+import java.util.logging.Level
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 import javax.swing.tree.DefaultTreeSelectionModel
 import javax.swing.tree.TreePath
 
@@ -1230,5 +1240,181 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
             val messages = generateSequence<Throwable>(expected) { it.cause }.mapNotNull { it.message }.toList()
             assertTrue("cause chain must carry the EDT assertion: $messages", messages.any { it.contains("EDT") })
         }
+    }
+
+    // --- slang/activeInstanceChanged follows (PLAN.md M17 C2, D4) ---
+
+    private fun pushActiveInstance(hierPath: Any?, source: String = "codeLensSelect") {
+        val params = JsonObject()
+        if (hierPath is String) params.addProperty("hierPath", hierPath)
+        if (hierPath is Number) params.addProperty("hierPath", hierPath)
+        params.addProperty("interactionSource", source)
+        fakeServer.notifyClient("slang/activeInstanceChanged", params)
+    }
+
+    /** Everything the client has been sent so far is handled and its EDT work queued; then drain the EDT. */
+    private fun awaitPushHandled() {
+        fakeServer.awaitClientProcessed()
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+    }
+
+    private fun awaitNoPendingReveal(panel: RtlumeHierarchyPanel) =
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "the reveal never settled" },
+            { !panel.hasPendingRevealForTest() },
+            15,
+        )
+
+    private fun selectedHierPath(panel: RtlumeHierarchyPanel): String? =
+        panel.currentTree()?.let { hierPathAt(it, it.selectionPath) }
+
+    private fun awaitSelected(panel: RtlumeHierarchyPanel, hierPath: String) =
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "selection never became $hierPath; is ${selectedHierPath(panel)}" },
+            { selectedHierPath(panel) == hierPath },
+            15,
+        )
+
+    /** Records every selection the panel's current tree ends up with, so "unchanged" also covers a select-then-revert. */
+    private fun recordSelections(panel: RtlumeHierarchyPanel): MutableList<String?> {
+        val seen = mutableListOf<String?>()
+        val tree = panel.currentTree()!!
+        tree.addTreeSelectionListener { seen.add(hierPathAt(tree, tree.selectionPath)) }
+        return seen
+    }
+
+    /** a: the notification replaces the existing selection, for a nested path (ancestors get expanded). */
+    fun testActiveInstanceChangedSelectsNestedPathOverExistingSelection() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        assertEquals(true, awaitReveal(panel, "top"))
+
+        pushActiveInstance("top.top.top", source = "hierarchy")
+        // Checks the barrier the other tests rely on: once it returns, the request exists (walking) or is already done.
+        awaitPushHandled()
+        assertTrue(
+            "awaitPushHandled returned before the notification reached the panel",
+            panel.hasPendingRevealForTest() || selectedHierPath(panel) == "top.top.top",
+        )
+        awaitSelected(panel, "top.top.top")
+    }
+
+    /** b: a path the tree lacks changes nothing and raises no notification; a sentinel pushed after it proves the first was handled. */
+    fun testActiveInstanceChangedForMissingPathKeepsSelectionAndIsSilent() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        assertEquals(true, awaitReveal(panel, "top"))
+        val notifications = captureNotifications()
+        val seen = recordSelections(panel)
+
+        pushActiveInstance("top.nope")
+        // The request must really run to its "not found" end before anything else is pushed: it is superseded otherwise.
+        awaitPushHandled()
+        awaitNoPendingReveal(panel)
+        awaitPushHandled()
+        assertEquals("the missing path must not touch the selection", emptyList<String?>(), seen)
+        assertEquals(emptyList<Notification>(), notifications)
+
+        pushActiveInstance("top.top") // the client still follows afterwards
+        awaitSelected(panel, "top.top")
+    }
+
+    /**
+     * c: params that are null, not an object, or lack a string hierPath are dropped without an exception. lsp4j swallows a
+     * notification method's exception into a JUL warning, so that log is what proves the guard is there.
+     */
+    fun testActiveInstanceChangedWithMalformedParamsIsIgnored() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        assertEquals(true, awaitReveal(panel, "top"))
+        val seen = recordSelections(panel)
+        val warnings = CopyOnWriteArrayList<String>()
+        val julHandler = object : Handler() {
+            override fun publish(record: LogRecord) {
+                if (record.level.intValue() >= Level.WARNING.intValue()) warnings.add("${record.level}: ${record.message} ${record.thrown}")
+            }
+
+            override fun flush() = Unit
+
+            override fun close() = Unit
+        }
+        val remoteEndpointLog = Logger.getLogger(RemoteEndpoint::class.java.name)
+        remoteEndpointLog.addHandler(julHandler)
+        try {
+            pushActiveInstance(null)
+            pushActiveInstance(42)
+            // Gson drops null members, so on the wire this is the same `{}` as a missing hierPath.
+            fakeServer.notifyClient("slang/activeInstanceChanged", JsonObject().also { it.add("hierPath", JsonNull.INSTANCE) })
+            fakeServer.notifyClient("slang/activeInstanceChanged", JsonObject().also { it.add("hierPath", JsonArray()) })
+            fakeServer.notifyClient("slang/activeInstanceChanged", null)
+            // Non-object params. Not an empty array: lsp4j unwraps an array whose only element is the single parameter, so
+            // `[]` (like `["a","b"]`) fails to parse and never reaches the method.
+            fakeServer.notifyClient("slang/activeInstanceChanged", JsonPrimitive(42))
+            fakeServer.notifyClient("slang/activeInstanceChanged", JsonPrimitive("top.top"))
+            awaitPushHandled()
+        } finally {
+            remoteEndpointLog.removeHandler(julHandler)
+        }
+        assertEquals("lsp4j must not have caught an exception from the handler", emptyList<String>(), warnings.toList())
+        // A guard that turned junk into some path would leave a request walking; the earlier reveal of top has settled.
+        assertFalse("malformed params must not start a reveal", panel.hasPendingRevealForTest())
+        // ... and one that already settled would have selected its path, unless that is the current selection `top`
+        // (selecting and settling share one EDT runnable).
+        assertEquals("malformed params must not move the selection", emptyList<String?>(), seen.toList())
+
+        pushActiveInstance("top.top")
+        awaitSelected(panel, "top.top")
+        assertEquals(listOf<String?>("top.top"), seen)
+    }
+
+    /** d: after dispose nothing is registered and a push is harmless; a replacement panel is followed and the old one's dispose cannot unregister it. */
+    fun testActiveInstanceChangedAfterPanelDisposeAndReplacement() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val old = newPanel()
+        waitForNodeNamed(old, "top")
+        assertSame(old, RtlumeHierarchyPanel.registeredPanelForTest(project))
+
+        val replacement = newPanel()
+        waitForNodeNamed(replacement, "top")
+        assertSame(replacement, RtlumeHierarchyPanel.registeredPanelForTest(project))
+        Disposer.dispose(old)
+        assertSame("disposing the old panel must not unregister the new one", replacement, RtlumeHierarchyPanel.registeredPanelForTest(project))
+        pushActiveInstance("top.top")
+        awaitSelected(replacement, "top.top")
+
+        Disposer.dispose(replacement)
+        assertNull(RtlumeHierarchyPanel.registeredPanelForTest(project))
+        pushActiveInstance("top")
+        awaitPushHandled()
+        assertNull("a push after dispose must not register or build anything", RtlumeHierarchyPanel.registeredPanelForTest(project))
+
+        val fresh = newPanel()
+        waitForNodeNamed(fresh, "top")
+        pushActiveInstance("top.top", source = "codeLensGotoInstantiation")
+        awaitSelected(fresh, "top.top")
+    }
+
+    /** e: with no panel built, the push does nothing (and the registry stays empty). */
+    fun testActiveInstanceChangedWithoutPanelIsIgnored() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        assertNull(RtlumeHierarchyPanel.registeredPanelForTest(project))
+
+        pushActiveInstance("top.top")
+        awaitPushHandled()
+        assertNull("a push must not build a panel", RtlumeHierarchyPanel.registeredPanelForTest(project))
+
+        // The client still works: a panel built afterwards follows the next push.
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        pushActiveInstance("top.top", source = "codeLensGotoInstantiation")
+        awaitSelected(panel, "top.top")
     }
 }
