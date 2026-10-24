@@ -5887,6 +5887,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - 不修：⚪-3 c 分不出「活推送被 guard 擋掉」和「解析失敗死掉」。IDE 的 `Lsp4jServerConnector` 用雙參數 `StreamMessageProducer`，解析失敗記成 `StreamMessageProducer` 的 SEVERE，不經 `RemoteEndpoint`，所以 c 的 JUL Handler 看不到。primitive 是活的由 mutation B3（M-A）證明，不加結構性防線。
   - C2 mutation 完成（副本，摘要在 `logs/m17/c2-mutations.md` 末段）：確定紅的都紅在預期斷言；存活只有設計內的 M4／M8／M11／ME／MBy／B11；機率性的 B4／B5／MBx 與盲區記錄一致；V1A 紅、V1B 綠（`seen` 斷言是已結案窗口唯一防線）。REP fake 10/10、真 server 10/10 綠（含 CPU 負載輪）。
   - C2 閘門綠（`logs/m17/c2-gate.log`，5m09s）：`verifyPlugin` IU／PY Compatible，experimental API 4 個。
+  - 2026-10-24：C2（`ebbcb7e`）已 push，CI run `40071387623` 綠（16m）。下面第 1 步完成，從 runIde 冒煙開始。
   - **接手點（C2 commit 之後）**：
     1. 使用者 push → 看 CI（`gh run list --limit 3`；重點 Linux 上 `RtlumeHierarchyFakeServerTest.testActiveInstanceChanged*` 5 條（屏障與 EDT 時序）、`RtlumeRealServerCodeLensTest.testQuickPickChoiceSelectsTheInstanceInTheHierarchyPanel`；也看 `testRepeatedCrashNotifiesEachTime` 是否再紅（flaky 候選）。失敗訊息從 artifact 的 test-results XML 讀）。
     2. runIde 冒煙（A1／A2／B／C 累積項：點 lens 開面板、找不到的氣泡、quickPick 選完 editor 標題更新、面板跟著選且不開／不聚焦 tool window）。
