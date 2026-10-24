@@ -5892,6 +5892,16 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     1. 使用者 push → 看 CI（`gh run list --limit 3`；重點 Linux 上 `RtlumeHierarchyFakeServerTest.testActiveInstanceChanged*` 5 條（屏障與 EDT 時序）、`RtlumeRealServerCodeLensTest.testQuickPickChoiceSelectsTheInstanceInTheHierarchyPanel`；也看 `testRepeatedCrashNotifiesEachTime` 是否再紅（flaky 候選）。失敗訊息從 artifact 的 test-results XML 讀）。
     2. runIde 冒煙（A1／A2／B／C 累積項：點 lens 開面板、找不到的氣泡、quickPick 選完 editor 標題更新、面板跟著選且不開／不聚焦 tool window）。
     3. 冒煙過了 M17 結案；下一個里程碑依 PLAN 排序挑。
+  - 2026-10-24 runIde 冒煙（B／C，sandbox，`logs/m17/server-probe/ws` 的三個檔＋`workspace.xml` BUILD_FILE）。A1／A2 的項目 2026-10-20 已過。
+    - ✅ 點 `top.u_leaf0 (2)` → popup 出現在點擊處，標題 `Select active instance for leaf`，`(current)` 灰字。選 `top.u_leaf1` → lens 標題立刻變 `top.u_leaf1 (2)`（C1 F9 修好，不必再改文件）。
+    - ✅ generate-for：`for` 上的 `top.u_gen.g[0]` → 選單 `g[0] (current)`／`g[1]`／`g[2]`。按 Esc 取消 → 什麼都沒變。
+    - ✅ 面板沒建立過時選 instance → tool window 不會打開（C2 忽略）。
+    - ✅ 面板開著、焦點在編輯器時選 `g[2]` → 面板展開到 `u_gen › g › [2]` 並選中（灰色選取，不搶焦點），caret 留在編輯器。
+    - ✅ 面板建立後隱藏，選 `u_leaf0` → tool window 保持隱藏；重開後 `u_leaf0` 已選中。
+    - ✅ `Go to Instantiation`（`mid`）→ 跳到 top.sv 的 `u_mid`，面板跟著選中 `u_mid`。
+    - 觀察（server 行為，不修）：選 `g[2]` 後 `leaf_g` 上的 lens 仍是 `top.u_gen.g[0].u_sg (3)`，和 2026-10-21 probe 的 `getActiveInstance` 結果一致。
+    - ⬜ 沒做：NONE 卡片下點 lens。專案裡有 `.slang/` 時 sandbox 開專案會跳「Trust and Open Project」（沒有 `.slang/` 的第一次不跳），不替使用者按 Trust。行為已由自動測試覆蓋（回傳 null、不通知）。
+  - **M17 結案（2026-10-24）。** 接手點：從「之後的候選」挑下一個里程碑，開工前先派 surveyor。M14-B 仍是被動等待。
   - （歷史）**接手點（2026-10-24，冷讀收斂後）**：index = C2 batch1–5 全部冷讀過（含本段 PLAN），工作樹乾淨。
     1. mutation 電池在背景跑（runner `logs/m17/c2-run.py`＋`c2-run-extra.py`，副本在當時 session scratchpad `mut/copy`；結果 `logs/m17/c2-results.txt`，最後一行 `EXIT=done`，再一行 `runner exit N`）。逐條對照 `c2-mutations.md`（含第 2 輪預期更新）；extra 的 MB（junk 字串當路徑，c 紅）、MBx（只刪 assertFalse，機率性）、MBy（兩個斷言都刪，c 綠）、MBz（只刪 seen 斷言）、B4b/c、MD（a 紅在 F2 斷言）、ME（B3＋回到 `JsonArray()`，c 綠＝舊盲點）。電池跑完再補跑 `python3 -I <runner> V1A V1B V3`（V1A c 紅在 `must not move the selection`；V1B c 綠；V3 c 紅）。若 session 已換，副本不在：重建 `git ls-files -co --exclude-standard | rsync -a --files-from=- . <新 scratchpad>/mut/copy/`，把兩個 runner 檔複製成 `<新 scratchpad>/mut/run.py`、`extra.py`，只跑沒跑完的名稱。結果摘要寫回 `c2-mutations.md` 末段。
     2. `./dev/gate.sh`（輸出到 `logs/m17/c2-gate.log`）→ commit C2（含 PLAN，不含 `logs/`）→ 使用者 push → 看 CI。
