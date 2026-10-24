@@ -5923,6 +5923,72 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     3. `./dev/gate.sh`（輸出寫到 `logs/m17/b2-gate.log`）→ commit B2（含 PLAN，不含 `logs/`）。B1 和 B2 一起等使用者 push → 看 CI。
     4. C 刀（D3 F9 refresh 包裝＋D4 `activeInstanceChanged`）：開工前依「決定」D3／D4 寫規格。
 
+### M18 — FuseSoC `.core`／Bender 匯入（2026-10-24 開工）
+
+- 為什麼挑這個：「之後的候選」裡最小的一件，直接補「使用者得手寫 `.f`」的導入門檻。其他候選較大或缺前提（內嵌 Surfer 要 JCEF；cocotb 在獨立 IDE 沒有 Python PSI）。
+- 參考原始碼（2026-10-24 clone，`--depth 1`）：`~/Developer/fusesoc`（`2ed5d33`）、`~/Developer/edalize`（`9a6f648`）、`~/Developer/bender`（`e800209`）。本機沒裝 `fusesoc`／`bender` 執行檔。
+- 偵察（2026-10-24，兩個 surveyor）：摘要存在 `logs/m18/survey-plugin.md`、`logs/m18/survey-tools.md`（每項有錨點）。
+- 本機工具（2026-10-24 裝）：`bender` 0.32.1（`brew install bender`，`/opt/homebrew/bin/bender`）、`fusesoc` 2.4.7（`uv tool install fusesoc`，`~/.local/bin/fusesoc`）。兩者都是寬鬆授權（Apache-2.0/MIT、BSD-2），外部程式，不隨附。
+
+#### 實測（2026-10-24，scratchpad 探針專案，目錄名含空白）
+
+- Bender `script flist-plus`：
+  - 路徑是絕對路徑，含空白也不加引號。
+  - 自動加 `+define+TARGET_FLIST`。
+  - `.vhd`、`.tcl`、`.svh` 照樣列出，要自己過濾。
+  - `-t simulation` 才含 simulation target 的檔案。
+- Bender 的副作用與錯誤：
+  - 第一次會寫 `Bender.lock`。沒有依賴時不建 `.bender/`。
+  - 錯誤一律 exit 1，例如 `error[E31]: File … doesn't exist.`、`error: Cannot open manifest …`。
+  - 非 TTY 時 stderr 沒有 ANSI 色碼。
+- FuseSoC 怎麼找到 core：
+  - 不給 `--cores-root` 時，cwd 不會被當成 core 根目錄，會報「core was not found」並 exit 1。
+  - `--cores-root .` 與 `fusesoc.conf` 的 `cores_root = .` 重複也沒問題。
+- FuseSoC `--setup --no-export --tool icarus --work-root W`：
+  - 只寫 `W/`（`Makefile`、`.scr`、`<name>.eda.yml`），專案裡沒有 `build/`。
+  - PATH 沒有 iverilog 也成功。
+  - target 帶 `flow:` 時 `--tool` 被忽略（產出 `.vc`），EDAM 照樣產出。
+  - 沒有的 target：`ERROR: '::probe:0.1' has no target 'nosuch'`，exit 1。
+- EDAM 的內容：
+  - `files[].name` 相對於 W，例如 `../proj dir/rtl/top.sv`。
+  - header 是 `is_include_file: true`，沒有 `include_path`。
+  - 沒有 `default` 的 `vlogdefine` 在 EDAM 裡就沒有 `default` 鍵。
+  - bool 的 `default` 是 YAML `true`。
+- YAML 解析：平台的 core module set 以 embedded 載入 `intellij.libraries.snakeyaml`（`intellij-community/platform/ide-core/resources/META-INF/intellij.moduleSets.core.platform.xml:94`），IU、PY、RTLume IDE 都有，不必隨附。
+
+#### 已選預設（要改就說）
+
+| # | 決定 | 理由 |
+|---|---|---|
+| G1 | 產物寫到 `.slang/local/builds/rtlume-bender.f`／`rtlume-fusesoc.f`，走 VFS 寫入。內容一律絕對路徑。incdir 用 `-I <path>`，define 用 `-D <def>`。含空白、`#`、引號、`\` 的參數加雙引號並跳脫。檔頭寫 `#` 註解說明來源。 | 沿用 slang-server VS Code 客戶端的 `.slang/local/builds/` 慣例。`.slang/local/` 本來就是 RTLume 寫入的個人目錄。絕對路徑避開「server cwd ≠ `.f` 目錄」的分叉。`-I`／`-D` 分開寫，避開 `+incdir+` 遇到路徑含 `+` 被切開的問題。 |
+| G2 | 產生成功後：`buildFile` 設成產物、`compilationSource = BUILD_FILE`，再對每個 client 呼叫 `RtlumeCompilationSourceSync.onApply`。不靠 watched-files。 | 現有消費者（server、Run Config、verilator lint、階層面板）自動跟著走。第一次建立的檔案不會有 Change 事件，路徑沒變時 Apply 也不會重送，所以主動送最確定。 |
+| G3 | 專案設定新增 `filelistGenerator`（NONE／BENDER／FUSESOC）、`benderTargets`、`fusesocCore`（VLNV）、`fusesocTarget`（空白＝FuseSoC 預設）。app 設定新增 `benderPath`、`fusesocPath`（不走隨附層）。 | 專案層的選項跟著專案走，執行檔路徑跟現有 9 個放在一起。 |
+| G4 | 觸發：只有手動 Action「Generate Build File」（Tools 選單），`Task.Backgroundable` 可取消，逾時 300 秒。M18 不做自動重新產生。 | 兩個工具都可能連網、執行 core 的 generator，不該在背景偷跑。 |
+| G5 | 專案沒有被信任（Trusted Project）就拒絕執行，並跳通知。 | FuseSoC `--setup` 會跑 core 的 generator，Bender 會 git clone 任意 URL。 |
+| G6 | Bender：在專案根執行 `bender -d <root> script flist-plus [-t T]…`。保留 incdir、define，只留 `.sv`、`.v`、`.vp`，其他副檔名丟掉並計數。接受 `Bender.lock`、`.bender/` 的副作用。 | 這是 Bender 的正常工作流程，`Bender.lock` 通常會進版控。 |
+| G7 | FuseSoC：在專案根執行 `fusesoc --cores-root <root> run --setup --no-export --tool icarus [--target T] --work-root <W> <VLNV>`。W 是 `PathManager.getSystemDir()/rtlume/fusesoc/<專案位置 hash>/`（FuseSoC 會清空它，只能是 RTLume 專用）。讀 W 裡唯一的 `*.eda.yml`。轉換規則：<br>• 只收 `file_type` 以 `verilogSource`／`systemVerilogSource` 開頭的檔案。<br>• `is_include_file` 不當來源，它的 `include_path`（或檔案所在目錄）當 incdir。<br>• 有 `default` 的 `vlogdefine` 轉成 define，bool 轉 1／0。<br>• `vlogparam`、`toplevel` 不用。<br>• 路徑對 W 解析成絕對路徑。 | `--no-export` 才會指向原檔。`--tool icarus` 的 configure 只寫檔、不需要真工具，實測 PATH 沒有 iverilog 也能過。 |
+| G8 | 失敗（找不到執行檔、exit ≠ 0、逾時、EDAM 讀不了、0 個來源檔）時，跳 WARNING 通知，內容含 stderr 末 20 行，按鈕開 Project 設定頁。不動既有的 `.f` 與設定。取消時不通知。 | 兩個工具的 exit code 都沒有資訊量，只能靠 stderr。 |
+| G9 | 順手修既有 bug：`notifyCompilationSourceFileMissing` 的 Configure 按鈕改開 Project 設定頁（`RtlumeLspNotifications.kt:120-129,370-382`）。 | M3a 規格本來就這樣寫。這件很小，而且 M18 會用到同一套通知。 |
+
+不做（記錄）：`vlogparam`／`-G`、`--top`、`Bender.yml`／`.core` 變更後自動重新產生、從 `.core` 檔右鍵匯入、`bender update` 按鈕。
+
+#### 拆刀
+
+- **A**：純函式（Bender stdout 轉換、EDAM 轉換、`.f` 輸出與引號），加資源 fixture，以及「輸出 → `FilelistParser` 讀回」的往返測試。
+- **B**：設定欄位與 UI、執行檔解析、Action＋背景任務、通知（含 G9）。用假工具（`RtlumeSharedFakeExecutable`）配 fake server 測試。
+- **C**：真工具測試（真 bender／fusesoc＋真 slang-server，目錄含空白），加進 `dev/check-real-server-tests.sh` 的 `CLASSES`，`gate.yml` 加釘版本的安裝步驟。
+
+每刀照一般流程：冷讀到收斂 → mutation → 閘門 → commit。
+
+- 探針產物副本：`logs/m18/probe/`，含 `Bender.yml`、`probe.core`、`bender-flist-plus.out`、兩份 `.eda.yml`、錯誤輸出。原始探針專案在當時的 session scratchpad，已不可用。EDAM 裡的 `../proj dir/...` 是相對於當時 work root 的路徑。
+- **接手點（2026-10-24，context 過 150K 停在這裡）**：寫 A 刀規格，派 implementer（背景，不准 `git add`，60 次工具呼叫預算）。規格要點：
+  - 套件 `dev.rtlume.project.generator`，產出 `GeneratedFilelist(incdirs, defines, sources, skipped)`。
+  - Bender 轉換只吃 stdout 字串。EDAM 轉換吃 YAML 字串加 work root `Path`，用 `org.yaml.snakeyaml.Yaml(SafeConstructor(LoaderOptions()))`。格式不對時丟專屬例外，不要 NPE 或 ClassCast。
+  - render 依 G1。測試：render → `FilelistParser.parse` 讀回要得到同樣的 incdir／define／source。路徑要涵蓋空白、`#`、`+`、`"`、`'`、`\`。
+  - fixture 放 `plugin/src/test/resources/m18/`，從 `logs/m18/probe/` 複製，路徑改成中性的。
+  - YAML 例外情況要測：bool／int／string default、無 default、`file_type` 帶版本後綴、`include_path`、重複檔案只留第一個、0 個來源。
+  - 跑 `./gradlew :plugin:test --tests <新類別> --rerun`，再跑一次 `:plugin:verifyPlugin`，確認 snakeyaml 相依沒問題。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
