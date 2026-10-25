@@ -5960,7 +5960,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 
 | # | 決定 | 理由 |
 |---|---|---|
-| G1 | 產物寫到 `.slang/local/builds/rtlume-bender.f`／`rtlume-fusesoc.f`，走 VFS 寫入。內容一律絕對路徑。incdir 用 `-I <path>`，define 用 `-D <def>`。含空白、`#`、引號、`\` 的參數加雙引號並跳脫。檔頭寫 `#` 註解說明來源。 | 沿用 slang-server VS Code 客戶端的 `.slang/local/builds/` 慣例。`.slang/local/` 本來就是 RTLume 寫入的個人目錄。絕對路徑避開「server cwd ≠ `.f` 目錄」的分叉。`-I`／`-D` 分開寫，避開 `+incdir+` 遇到路徑含 `+` 被切開的問題。 |
+| G1 | 產物寫到 `.slang/local/builds/rtlume-bender.f`／`rtlume-fusesoc.f`，走 VFS 寫入。內容一律絕對路徑。incdir 用 `-I <path>`，define 用 `-D <def>`。空字串，或含空白、`#`、引號、`\`、`$`、`//`、`/*` 的參數加單引號（2026-10-25 從雙引號改，理由見本節「2026-10-25」那條）。檔頭寫 `#` 註解說明來源。 | 沿用 slang-server VS Code 客戶端的 `.slang/local/builds/` 慣例。`.slang/local/` 本來就是 RTLume 寫入的個人目錄。絕對路徑避開「server cwd ≠ `.f` 目錄」的分叉。`-I`／`-D` 分開寫，避開 `+incdir+` 遇到路徑含 `+` 被切開的問題。 |
 | G2 | 產生成功後：`buildFile` 設成產物、`compilationSource = BUILD_FILE`，再對每個 client 呼叫 `RtlumeCompilationSourceSync.onApply`。不靠 watched-files。 | 現有消費者（server、Run Config、verilator lint、階層面板）自動跟著走。第一次建立的檔案不會有 Change 事件，路徑沒變時 Apply 也不會重送，所以主動送最確定。 |
 | G3 | 專案設定新增 `filelistGenerator`（NONE／BENDER／FUSESOC）、`benderTargets`、`fusesocCore`（VLNV）、`fusesocTarget`（空白＝FuseSoC 預設）。app 設定新增 `benderPath`、`fusesocPath`（不走隨附層）。 | 專案層的選項跟著專案走，執行檔路徑跟現有 9 個放在一起。 |
 | G4 | 觸發：只有手動 Action「Generate Build File」（Tools 選單），`Task.Backgroundable` 可取消，逾時 300 秒。M18 不做自動重新產生。 | 兩個工具都可能連網、執行 core 的 generator，不該在背景偷跑。 |
@@ -5988,6 +5988,22 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - fixture 放 `plugin/src/test/resources/m18/`，從 `logs/m18/probe/` 複製，路徑改成中性的。
   - YAML 例外情況要測：bool／int／string default、無 default、`file_type` 帶版本後綴、`include_path`、重複檔案只留第一個、0 個來源。
   - 跑 `./gradlew :plugin:test --tests <新類別> --rerun`，再跑一次 `:plugin:verifyPlugin`，確認 snakeyaml 相依沒問題。
+- **2026-10-25**：A 刀規格寫成 `logs/m18/spec-A.md`，已派 implementer（背景）。規格對 G1 的修正：
+  - 引號改用**單引號**，不用雙引號。slang 在雙引號裡仍會展開 `$VAR`（`external/slang/source/util/CommandLine.cpp:313-330`），單引號裡照字面（`:302-311`）。`'` 寫成 `'\''`。
+  - 已知限制（不修）：slang 對 tokenize 之後的值做 glob（`*`、`?`、以 `...` 開頭的路徑段，`external/slang/source/text/Glob.cpp:97-158`），引號擋不住。
+  - A 刀第 1 輪冷讀（`logs/m18/A-review-round1.md`）記下的已知限制，不修：
+    - incdir 路徑含逗號時丟例外。slang 用逗號切 `-I` 的值（`Driver.cpp:180` `CommaList`），引號擋不住。source 路徑含逗號沒問題，但專案路徑含逗號時 incdir 通常也含逗號。
+    - define 值含 `//`、`/*` 時，slang 前處理器把它當註解（`Preprocessor.cpp:215-220,271-279`）。
+    - `-D NAME`（沒有值）在 slang 是 `1`。
+    - EDAM 浮點數 default 用 Kotlin 格式（`1.0E-4`），和 Python `str(float)` 不同。snakeyaml 把沒加引號的 `1e10` 讀成浮點數，PyYAML 當字串。
+  - **A 刀完成（2026-10-25）**：
+    - 冷讀 5 輪收斂（第 5 輪沒有發現）。各輪發現與決定在 `logs/m18/A-review-round1.md`。
+    - mutation 79 條全部被預期的測試殺掉（runner 在當時的 session scratchpad，結果摘要記在同一份檔案）。
+    - 測試數：generator 55 個（Bender 12、Edam 31、Renderer 12）。
+    - C 刀待辦：用真 fusesoc 跑大專案時，看 EDAM 有沒有 YAML anchor（`&id`）。alias 上限維持 snakeyaml 預設 50，超過會被拒。
+    - `logs/` 被 `.gitignore` 排除。`logs/m18/spec-A.md` 和 `A-review-round1.md` 只在本機，不進 git。
+  - **接手點**：B 刀（設定欄位與 UI、執行檔解析、Action＋背景任務、通知含 G9）。先寫規格，切到每次派工 60 次工具呼叫做得完。
+  - 既有問題（之後另修）：`FilelistParser` 在 tokenize 之後才展開 `$VAR`，單引號裡也展開，和 slang 不一致（`FilelistParser.kt:98-99`）。含 `$` 的路徑在 iverilog run config 會被讀錯。
 
 ### M8 — 淺層 PSI（有證據才做）
 

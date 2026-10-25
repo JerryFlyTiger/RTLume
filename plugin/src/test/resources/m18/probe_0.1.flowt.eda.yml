@@ -1,0 +1,32 @@
+version: 0.2.1
+name: probe_0.1
+toplevel: top
+dependencies:
+  ::probe:0.1: []
+cores:
+  ::probe:0.1:
+    core_file: ../proj dir/probe.core
+    dependencies: []
+    license: null
+parameters: {}
+tool_options:
+  icarus: {}
+filters: []
+flow_options:
+  tool: verilator
+hooks: {}
+files:
+- is_include_file: true
+  file_type: systemVerilogSource
+  name: ../proj dir/inc/defs.svh
+  core: ::probe:0.1
+- file_type: systemVerilogSource
+  name: ../proj dir/rtl/leaf.sv
+  core: ::probe:0.1
+- file_type: systemVerilogSource
+  name: ../proj dir/rtl/top.sv
+  core: ::probe:0.1
+- file_type: vhdlSource
+  name: ../proj dir/rtl/e.vhd
+  core: ::probe:0.1
+vpi: []

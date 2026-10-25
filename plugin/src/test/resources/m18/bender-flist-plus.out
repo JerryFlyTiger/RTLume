@@ -1,0 +1,10 @@
++incdir+/work/proj dir/inc
++define+TARGET_FLIST
++define+FOO=1
++define+BAR
+/work/proj dir/rtl/leaf.sv
+/work/proj dir/rtl/top.sv
+/work/proj dir/rtl/e.vhd
+/work/proj dir/rtl/x.tcl
+/work/proj dir/inc/defs.svh
+
