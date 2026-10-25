@@ -6000,6 +6000,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - 冷讀 5 輪收斂（第 5 輪沒有發現）。各輪發現與決定在 `logs/m18/A-review-round1.md`。
     - mutation 79 條全部被預期的測試殺掉（runner 在當時的 session scratchpad，結果摘要記在同一份檔案）。
     - 測試數：generator 55 個（Bender 12、Edam 31、Renderer 12）。
+    - commit `fb1142b`，CI run `40209254307` 綠。
     - C 刀待辦：用真 fusesoc 跑大專案時，看 EDAM 有沒有 YAML anchor（`&id`）。alias 上限維持 snakeyaml 預設 50，超過會被拒。
     - `logs/` 被 `.gitignore` 排除。`logs/m18/spec-A.md` 和 `A-review-round1.md` 只在本機，不進 git。
   - **接手點**：B 刀（設定欄位與 UI、執行檔解析、Action＋背景任務、通知含 G9）。先寫規格，切到每次派工 60 次工具呼叫做得完。
