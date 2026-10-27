@@ -6101,6 +6101,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
       - r1-M13-PROBE 紅（刪 `--cores-root` 會壞，和 PLAN 實測一致）；r1-T3-PROBE 紅（leaf.sv 腿不是只靠 (a)）。
       - S1、S6、S8b 等腳本條目 unmet 為空，implementer 擔心的誤判沒發生。
       - 下一步：閘門 → commit → 推 CI，看 test-results artifact（`gate.yml` 新步驟第一次驗證）。
+      - 本機閘門綠（23 個真工具類別都有跑）。commit `5afa266`，CI run `40490596430` 綠（2026-10-27）：apt（含 `python3-venv`）、Install／Check bender、Install／Check fusesoc 都過；log 顯示 bender 0.32.1，兩個新類別各 2 of 2。**C 刀完成，M18 的 A、B、C 三刀全部完成。** round2 F2（前置斷言單發）這次 CI 沒有 flaky，維持不修。
     - B3（規格 `logs/m18/spec-B3.md`）：Action「Generate Build File」（Tools 選單）、`Task.Backgroundable`、Trusted Project 檢查（G5）、讀設定＋解析執行檔、成功時改 `buildFile`／`compilationSource` 並對每個 client 呼叫 `onApply`（G2）、失敗通知（G8）、fake server 測試。
   - 既有問題（之後另修）：`FilelistParser` 在 tokenize 之後才展開 `$VAR`，單引號裡也展開，和 slang 不一致（`FilelistParser.kt:98-99`）。含 `$` 的路徑在 iverilog run config 會被讀錯。
 
