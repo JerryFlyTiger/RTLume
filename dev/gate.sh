@@ -82,6 +82,18 @@ if ! command -v c++ >/dev/null 2>&1; then
     exit 1
 fi
 
+# The real bender generate tests need bender (PLAN.md M18).
+if ! command -v bender >/dev/null 2>&1; then
+    echo "error: bender not found on PATH (dev/fetch-bender.sh downloads it)." >&2
+    exit 1
+fi
+
+# The real fusesoc generate tests need fusesoc (PLAN.md M18); pip install -c dev/fusesoc-constraints.txt fusesoc==2.4.7.
+if ! command -v fusesoc >/dev/null 2>&1; then
+    echo "error: fusesoc not found on PATH (pip install -c dev/fusesoc-constraints.txt fusesoc==2.4.7)." >&2
+    exit 1
+fi
+
 # The stdio fake-LSP-server tests need python3 (PLAN.md M12-3).
 if ! command -v python3 >/dev/null 2>&1; then
     echo "error: python3 not found on PATH (the stdio fake LSP server tests need it)." >&2

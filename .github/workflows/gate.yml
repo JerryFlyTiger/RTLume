@@ -1,5 +1,5 @@
-# Runs the same gate as local development (PLAN.md §5) on Linux, against the
-# real slang-server v0.3.0 fetched and sha256-verified by dev/fetch-slang-server.sh.
+# Runs the same gate as local development (PLAN.md §5) on Linux, against the real slang-server,
+# verible, bender (dev/fetch-bender.sh) and fusesoc (pinned pip venv), all version-pinned and fetched in this file.
 name: gate
 
 on:
@@ -73,10 +73,12 @@ jobs:
       # and verible above (PLAN.md §4 M5a spec 4).
       # libxml2-utils provides xmllint: dev/build-ide.test.sh counts a SKIP as a FAIL when CI is
       # set, and skips cases B/D/D2 without xmllint, so a missing xmllint turns the gate red.
-      - name: Install iverilog and xmllint
+      # python3-venv: the "Install fusesoc" step below needs `python3 -m venv`; on Ubuntu the venv module
+      # ships in a separate package, so install it here with the other apt packages.
+      - name: Install iverilog, xmllint and python3-venv
         run: |
           sudo apt-get update
-          sudo apt-get install -y iverilog libxml2-utils
+          sudo apt-get install -y iverilog libxml2-utils python3-venv
 
       - name: Check iverilog runs
         run: |
@@ -108,6 +110,37 @@ jobs:
           make --version | head -1
           command -v c++
           c++ --version | head -1
+
+      # Must run before the first ./gradlew call, same reasoning as slang-server above
+      # (PLAN.md M18): the real bender generate tests run the binary.
+      - name: Install bender
+        run: |
+          dev/fetch-bender.sh linux-x64 "$RUNNER_TEMP/bender"
+          echo "$RUNNER_TEMP/bender" >> "$GITHUB_PATH"
+
+      - name: Check bender runs
+        timeout-minutes: 1
+        run: |
+          command -v bender
+          bender --version
+
+      # Same reasoning as above. fusesoc lives in a venv (Ubuntu 24.04 system python is
+      # PEP 668 managed) pinned by dev/fusesoc-constraints.txt so CI matches the local
+      # version. Only the fusesoc script is put on PATH, via its own bin dir, so the
+      # venv's python3 does not shadow the system one.
+      - name: Install fusesoc
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fusesoc-venv"
+          "$RUNNER_TEMP/fusesoc-venv/bin/pip" install -c dev/fusesoc-constraints.txt fusesoc==2.4.7
+          mkdir -p "$RUNNER_TEMP/fusesoc-bin"
+          ln -s "$RUNNER_TEMP/fusesoc-venv/bin/fusesoc" "$RUNNER_TEMP/fusesoc-bin/fusesoc"
+          echo "$RUNNER_TEMP/fusesoc-bin" >> "$GITHUB_PATH"
+
+      - name: Check fusesoc runs
+        timeout-minutes: 1
+        run: |
+          command -v fusesoc
+          fusesoc --version
 
       - name: Gate
         run: dev/gate.sh

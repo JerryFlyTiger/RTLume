@@ -52,9 +52,12 @@ them up in its settings, then on `PATH`.
 Requires JDK 21 and these tools on `PATH`: `slang-server`,
 `verible-verilog-format`, `verible-verilog-lint`, `iverilog`, `vvp` and `verilator` (the
 real-tool integration tests use them), plus `make` and `c++`
-(`verilator --binary` runs them), and `python3` (the stdio fake server
-tests run a Python script). `dev/fetch-slang-server.sh` and
-`dev/fetch-verible.sh` download the pinned slang-server and Verible releases.
+(`verilator --binary` runs them), `bender` and `fusesoc` (the real
+Generate Build File tests run them), and `python3` (the stdio fake server
+tests run a Python script). `dev/fetch-slang-server.sh`,
+`dev/fetch-verible.sh` and `dev/fetch-bender.sh` download the pinned
+slang-server, Verible and Bender releases; FuseSoC is a pip package, pinned by
+`dev/fusesoc-constraints.txt` (`pip install -c dev/fusesoc-constraints.txt fusesoc==2.4.7`).
 The first run also downloads the IDE distributions `verifyPlugin` checks
 against.
 

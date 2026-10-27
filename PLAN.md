@@ -6078,6 +6078,29 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
       - b2r1-M5、b2r1-M6 TIMEOUT（300 秒，log 沒有任何測試輸出）。單獨重跑兩條都在約 14 秒紅，失敗的是預期斷言（`rerun-M5M6.log`）。判定為環境問題，不是測試卡住。
       - **B3b 完成。B 刀（B1、B2、B3a、B3b）全部完成**，commit `d4f3b28`，CI run `40457673586` 綠（2026-10-27）。
   - **接手點（2026-10-27）**：C 刀（見上方「拆刀」C 項）。先查本機能不能裝、要釘哪個版本的 bender／fusesoc（安裝步驟要用使用者的 `!` 前綴時就請使用者跑），再派 surveyor 測繪 `dev/check-real-server-tests.sh`、`gate.yml`、既有真 server 測試的寫法，然後寫規格。C 刀待辦另有一條：用真 fusesoc 跑大專案時看 EDAM 有沒有 YAML anchor（見 A 刀那段）。
+    - C 刀版本查證（2026-10-27）：
+      - bender 釘 0.32.1（GitHub 最新，2026-07-07）。Linux 檔 `bender-x86_64-unknown-linux-gnu.tar.xz`，sha256 `59a36723b056a06b266dc68d4ceedcd0aa17a1c096e8c2ea512af264ff6a13f6`。macOS arm64 檔 sha256 `eee823f229f5451b420fb12d54320767b1358cbca1388e85b260a6f53fa186ec`。
+      - fusesoc 釘 2.4.7（PyPI 最新）。wheel sha256 `b279fc93fb476cdf034965f5723cd0ae282c9d185aadeeb2cf254d47ea4b8b50`。依賴沒釘上限（`edalize>=0.4.1` 等）。本機 uv 環境的版本：edalize 0.6.8、pyyaml 6.0.3、pydantic 2.14.1、simplesat 0.9.2、pyparsing 3.3.3。
+      - 本機兩個都已裝（見本節開頭），不必請使用者跑安裝。
+    - C 刀偵察摘要 `logs/m18/survey-C.md`；規格 `logs/m18/spec-C.md`（決定 C1–C9）。EDAM anchor 待辦已用探針結案（記在 spec-C）。
+    - 2026-10-27：派工 1（兩個真工具測試類別＋`CLASSES`）與派工 2（`fetch-bender.sh`、fusesoc constraints、`gate.yml`、`gate.sh`／`gate.test.sh`）已平行派出（背景，不准 `git add`）。交件後兩份合併成 C 刀第 1 批，`git add -A` 前先存 diff 副本，交冷讀。
+    - 兩份都交件：4 條真工具測試綠（實作多抽一個基底 `RtlumeRealGenerateTestBase.kt`，接受）；`gate.test.sh` 41 過、`check-real-server-tests.test.sh` 42 過；`fetch-bender.sh` 本機實測 0.32.1。主對話補釘 `importlib-metadata==10.1.0`、`zipp==4.1.2`（CI 的 py3.12 會拉，本機 uv 沒有），重驗 `pip download` rc=0。`python3-venv` 當時沒加進 apt（修復輪 1 已加）。
+    - C 刀第 1 批已 `git add -A`，副本 `logs/m18/C-batch1.diff`，冷讀第 1 輪已派（記錄寫到 `logs/m18/C-review-round1.md`）。
+    - 冷讀第 1 輪交件：沒有致命缺陷。決定與 mutation 清單（M1–M18、S1–S10、實驗 T1–T3）在 `logs/m18/C-review-round1.md`。修復輪 1 已派（背景，不准 `git add`，交件副本 `logs/m18/C-fix1.diff`）→ 交冷讀第 2 輪（只給 fix1）。收斂後寫 C 刀 mutation runner（implementer 寫、主對話跑）。
+    - 修復輪 1 交件（8 項都做，4 條真工具測試綠，`-i` log 確認 4 條都有跑）。副本 `logs/m18/C-fix1.diff`（unstaged＝第 2 批，**未冷讀**）。
+    - **接手點（2026-10-27，context 過 150K）**：
+      1. 第 1 批（C-batch1）已冷讀且已 stage；第 2 批（修復輪 1）在工作樹 unstaged，`git diff -- . ':!PLAN.md'` 就是它，副本 `logs/m18/C-fix1.diff`。
+      2. 下一步：派冷讀第 2 輪，只給 `C-fix1.diff`（第 1 輪看過什麼見 `C-review-round1.md`），請它特別看 `assertServerHasNoLeafYet`、逾時訊息的 try/catch、`culprit` 斷言、`python3-venv` 放的位置、README。記錄寫到 `logs/m18/C-review-round2.md`。派工時講明「沒東西改就直說」。
+      3. 收斂後 `git add -A`，派 implementer 寫 C 刀 mutation runner（清單在 `C-review-round1.md`：M1–M18、S1–S9、實驗 T1–T3；只寫、dry-run），主對話跑（背景、包 timeout、真 server 測試不可並行）。之後閘門 → commit → 推 CI，看 test-results artifact。首次 CI 也是 `gate.yml` 新步驟（bender、fusesoc venv）唯一的驗證。
+    - 冷讀第 2 輪交件（2026-10-27）：沒有要修的程式碼，只修 PLAN 一句過時（F3）→ **C 刀冷讀收斂**。記錄與 mutation 清單 X1–X14 在 `logs/m18/C-review-round2.md`。修復輪 1 已 `git add -A`。
+    - C 刀 mutation runner 規格 `logs/m18/spec-mutation-runner-C.md`，分兩段（第 1 段 Kotlin：r1-M1–M18、T1–T3、r2-X1–X11；第 2 段腳本：S1–S9、X13）。第 1 段 implementer 已派（背景，只寫、dry-run）。交件後派第 2 段；寫完由主對話跑 `timeout 14400 python3 logs/m18/mutation-runner-C.py > logs/m18/mut-C/run.log 2>&1; echo EXIT=$? >> logs/m18/mut-C/run.log`（背景，期間不跑別的 gradle）。被中斷的判斷：`logs/m18/mut-C/MUTATION_IN_PROGRESS` 存在。
+    - runner 兩段都交件：44 條（Kotlin 32、腳本 12），EXPSURV 4、PROBE 3，dry-run 全過。電池已開跑（2026-10-27，背景，上限 4 小時）。implementer 提醒：S1、S2 的 `must` 可能因 gate 提早 exit 1 而誤判 SURVIVED；S6–S8 要網路，離線會誤判 SURVIVED；S8b 的預期是推論。
+    - C 電池跑完（2026-10-27）：44 條，KILLED 37、EXPSURV 4（都綠）、PROBE 3（都紅），意外存活 0，其他 0；工作樹已還原。完整 log 備份 `logs/m18/mut-C/run-full.log`。
+      - r2-X8-PROBE 紅在 `u_leaf present before the generate task ran`：前置斷言是活的。r1-T1 的 log 顯示 NONE 模式下 server 也回 scopes（`leaf` 被當成頂層），所以 round2 F1 的「server 可能回空」不成立。
+      - r1-T1：逾時訊息含 `; last scopes: ` 加 JSON，XML 有 `Caused by`（= X11 通過）。
+      - r1-M13-PROBE 紅（刪 `--cores-root` 會壞，和 PLAN 實測一致）；r1-T3-PROBE 紅（leaf.sv 腿不是只靠 (a)）。
+      - S1、S6、S8b 等腳本條目 unmet 為空，implementer 擔心的誤判沒發生。
+      - 下一步：閘門 → commit → 推 CI，看 test-results artifact（`gate.yml` 新步驟第一次驗證）。
     - B3（規格 `logs/m18/spec-B3.md`）：Action「Generate Build File」（Tools 選單）、`Task.Backgroundable`、Trusted Project 檢查（G5）、讀設定＋解析執行檔、成功時改 `buildFile`／`compilationSource` 並對每個 client 呼叫 `onApply`（G2）、失敗通知（G8）、fake server 測試。
   - 既有問題（之後另修）：`FilelistParser` 在 tokenize 之後才展開 `$VAR`，單引號裡也展開，和 slang 不一致（`FilelistParser.kt:98-99`）。含 `$` 的路徑在 iverilog run config 會被讀錯。
 

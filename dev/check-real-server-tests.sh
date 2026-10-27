@@ -11,7 +11,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 # RTLUME_TEST_RESULTS_DIR overrides the results directory (used by the self-test).
 RESULTS_DIR="${RTLUME_TEST_RESULTS_DIR:-$REPO_ROOT/plugin/build/test-results/test}"
 
-# Test classes that drive a real slang-server or verible process (PLAN.md §5).
+# Test classes that drive a real slang-server, verible, bender or fusesoc process (PLAN.md §5).
 CLASSES=(
     dev.rtlume.lsp.RtlumeLspIntegrationTest
     dev.rtlume.lsp.RtlumeRealServerFeatureTest
@@ -33,6 +33,8 @@ CLASSES=(
     dev.rtlume.run.verilator.RealVerilatorRunConfigurationTest
     dev.rtlume.lang.RealIverilogLiveTemplateTest
     dev.rtlume.lang.RealIverilogFileTemplateTest
+    dev.rtlume.project.generator.RtlumeRealBenderGenerateTest
+    dev.rtlume.project.generator.RtlumeRealFusesocGenerateTest
 )
 
 # Optional classes: Darkfield is a private repo, so CI cannot get darkfield-lsp

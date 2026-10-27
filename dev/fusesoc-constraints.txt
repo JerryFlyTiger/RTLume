@@ -1,0 +1,25 @@
+# Pins fusesoc and every transitive dependency to the versions installed locally
+# (uv environment dist-info, 2026-10-27), so CI runs the same fusesoc as development
+# (PLAN.md M18; M16 had a local/CI version mismatch).
+# Used by .github/workflows/gate.yml: pip install -c dev/fusesoc-constraints.txt fusesoc==2.4.7
+fusesoc==2.4.7
+edalize==0.6.8
+pyyaml==6.0.3
+pydantic==2.14.1
+pydantic-core==2.50.1
+simplesat==0.9.2
+pyparsing==3.3.3
+fastjsonschema==2.22.2
+argcomplete==3.7.2
+annotated-types==0.8.0
+attrs==26.1.0
+jinja2==3.1.6
+markupsafe==3.0.4
+okonomiyaki==3.0.0
+six==1.17.0
+typing-extensions==4.16.0
+typing-inspection==0.4.4
+# Not in the local uv environment; pip pulls these in on the CI's Python 3.12
+# (pip download --platform manylinux2014_x86_64 --python-version 3.12, 2026-10-27).
+importlib-metadata==10.1.0
+zipp==4.1.2
