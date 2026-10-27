@@ -6076,7 +6076,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - B3b 電池跑完（2026-10-27）：74 條，58 紅，意外存活 0；工作樹已還原。完整結果備份在 `logs/m18/mut-B3b/run-full.log`。
       - b2r1-E1-EXPSURV 變紅：刪掉 `destroyProcess()` 後 8 條逾時／取消測試斷言失敗。防禦比審查預期強，不處理。
       - b2r1-M5、b2r1-M6 TIMEOUT（300 秒，log 沒有任何測試輸出）。單獨重跑兩條都在約 14 秒紅，失敗的是預期斷言（`rerun-M5M6.log`）。判定為環境問題，不是測試卡住。
-      - **B3b 完成。B 刀（B1、B2、B3a、B3b）全部完成**，整刀 commit。下一步：推 CI 並確認綠（看 test-results artifact），之後 C 刀。
+      - **B3b 完成。B 刀（B1、B2、B3a、B3b）全部完成**，commit `d4f3b28`，CI run `40457673586` 綠（2026-10-27）。
+  - **接手點（2026-10-27）**：C 刀（見上方「拆刀」C 項）。先查本機能不能裝、要釘哪個版本的 bender／fusesoc（安裝步驟要用使用者的 `!` 前綴時就請使用者跑），再派 surveyor 測繪 `dev/check-real-server-tests.sh`、`gate.yml`、既有真 server 測試的寫法，然後寫規格。C 刀待辦另有一條：用真 fusesoc 跑大專案時看 EDAM 有沒有 YAML anchor（見 A 刀那段）。
     - B3（規格 `logs/m18/spec-B3.md`）：Action「Generate Build File」（Tools 選單）、`Task.Backgroundable`、Trusted Project 檢查（G5）、讀設定＋解析執行檔、成功時改 `buildFile`／`compilationSource` 並對每個 client 呼叫 `onApply`（G2）、失敗通知（G8）、fake server 測試。
   - 既有問題（之後另修）：`FilelistParser` 在 tokenize 之後才展開 `$VAR`，單引號裡也展開，和 slang 不一致（`FilelistParser.kt:98-99`）。含 `$` 的路徑在 iverilog run config 會被讀錯。
 
