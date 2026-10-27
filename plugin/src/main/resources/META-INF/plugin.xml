@@ -208,5 +208,12 @@
                 description="Jump to the declarations of the signals that load the signal under the caret (declarations, not the reading statements)">
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
         </action>
+        <!-- PLAN.md M18 G2/G4/G5: run Bender / FuseSoC and use the result as the build file. -->
+        <action id="dev.rtlume.project.generator.GenerateBuildFile"
+                class="dev.rtlume.project.generator.RtlumeGenerateBuildFileAction"
+                text="Generate Build File"
+                description="Run Bender or FuseSoC (RTLume project settings) and use the result as the build file">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+        </action>
     </actions>
 </idea-plugin>

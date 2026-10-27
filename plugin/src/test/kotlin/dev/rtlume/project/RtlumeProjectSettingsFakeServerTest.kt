@@ -165,6 +165,57 @@ class RtlumeProjectSettingsFakeServerTest : RtlumeFakeServerLspTestCase() {
         assertEquals("Apply must not restart the client", 1, fakeServer.initializeRequests.get())
     }
 
+    /** PLAN.md §4 M18 G3: the generator fields are not part of the compilation source, so Apply must not re-send anything. */
+    fun testApplyChangingOnlyGeneratorFieldsSendsNoCommand() {
+        val psiFile = myFixture.addFileToProject("top.sv", "module top; endmodule\n")
+        val buildFile = File(psiFile.virtualFile.parent.path, "design.f").apply { writeText("top.sv\n") }
+        RtlumeProjectSettings.getInstance(project).compilationSource = RtlumeCompilationSource.BUILD_FILE
+        // Stored form, as Apply would compute it (project-relative inside the project root).
+        RtlumeProjectSettings.getInstance(project).buildFile = RtlumeProjectPaths.toStoredPath(project, buildFile.absolutePath)
+
+        installFakeServer()
+        myFixture.configureFromExistingVirtualFile(psiFile.virtualFile)
+        openFileAndWaitForLspClient(psiFile.virtualFile)
+        PlatformTestUtil.waitWithEventsDispatching(
+            "expected the initial slang.setBuildFile from server-initialized",
+            { fakeServer.executeCommandRequests.any { it.command == "slang.setBuildFile" } },
+            15,
+        )
+        // Let any further initialize-time resend settle before clearing.
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        Thread.sleep(500)
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        fakeServer.executeCommandRequests.clear()
+
+        val configurable = RtlumeProjectSettingsConfigurable(project)
+        configurable.createComponent()
+        try {
+            configurable.setFilelistGeneratorForTest(
+                RtlumeFilelistGenerator.FUSESOC,
+                benderTargets = "sim rtl",
+                fusesocCore = "::core:1.0",
+                fusesocTarget = "synth",
+            )
+            configurable.apply()
+            val settings = RtlumeProjectSettings.getInstance(project)
+            assertEquals(RtlumeFilelistGenerator.FUSESOC, settings.filelistGenerator)
+            assertEquals(listOf("sim", "rtl"), settings.benderTargets)
+            assertEquals("::core:1.0", settings.fusesocCore)
+            assertEquals("synth", settings.fusesocTarget)
+        } finally {
+            configurable.disposeUIResources()
+        }
+
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        Thread.sleep(500)
+        PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
+        assertTrue(
+            "changing only the generator fields must not send any command, got: ${fakeServer.executeCommandRequests.map { it.command + it.arguments }}",
+            fakeServer.executeCommandRequests.isEmpty(),
+        )
+        assertEquals("Apply must not restart the client", 1, fakeServer.initializeRequests.get())
+    }
+
     fun testMissingCompilationSourceFileDoesNotSendAndNotifies() {
         val psiFile = myFixture.addFileToProject("top.sv", "module top; endmodule\n")
         val missingBuildFile = File(psiFile.virtualFile.parent.path, "does-not-exist.f").absolutePath
@@ -199,7 +250,7 @@ class RtlumeProjectSettingsFakeServerTest : RtlumeFakeServerLspTestCase() {
         }
         assertTrue(fakeServer.executeCommandRequests.isEmpty())
         assertTrue(notifications.single().content.contains(missingBuildFile))
-        assertTrue(notifications.single().actions.any { it.templateText == "Configure…" })
+        assertTrue(notifications.single().actions.any { it.templateText == "Open project settings" })
     }
 
     fun testTopFileModeResendsSetTopLevelAfterConfigChangeOrderedAfterDidChangeWatchedFiles() {

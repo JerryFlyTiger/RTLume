@@ -5970,6 +5970,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 | G8 | 失敗（找不到執行檔、exit ≠ 0、逾時、EDAM 讀不了、0 個來源檔）時，跳 WARNING 通知，內容含 stderr 末 20 行，按鈕開 Project 設定頁。不動既有的 `.f` 與設定。取消時不通知。 | 兩個工具的 exit code 都沒有資訊量，只能靠 stderr。 |
 | G9 | 順手修既有 bug：`notifyCompilationSourceFileMissing` 的 Configure 按鈕改開 Project 設定頁（`RtlumeLspNotifications.kt:120-129,370-382`）。 | M3a 規格本來就這樣寫。這件很小，而且 M18 會用到同一套通知。 |
 
+已知限制：專案設定頁開著時執行「Generate Build File」，之後在設定頁按 Apply 會用頁面上的舊 `buildFile` 值蓋回去。不處理（`RtlumeGenerateBuildFileAction` 的 KDoc 引用這條）。
+
 不做（記錄）：`vlogparam`／`-G`、`--top`、`Bender.yml`／`.core` 變更後自動重新產生、從 `.core` 檔右鍵匯入、`bender update` 按鈕。
 
 #### 拆刀
@@ -6004,6 +6006,78 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - C 刀待辦：用真 fusesoc 跑大專案時，看 EDAM 有沒有 YAML anchor（`&id`）。alias 上限維持 snakeyaml 預設 50，超過會被拒。
     - `logs/` 被 `.gitignore` 排除。`logs/m18/spec-A.md` 和 `A-review-round1.md` 只在本機，不進 git。
   - **接手點**：B 刀（設定欄位與 UI、執行檔解析、Action＋背景任務、通知含 G9）。先寫規格，切到每次派工 60 次工具呼叫做得完。
+  - **2026-10-26 B 刀切成三次派工**，依序跑（同一個工作樹，兩個 gradle 不同時跑）：
+    - B1：設定欄位、兩個設定頁、`RtlumeBenderPathResolver`／`RtlumeFusesocPathResolver`、G9。規格 `logs/m18/spec-B1.md`，已派 implementer。
+    - B2：`RtlumeFilelistGenerationRunner`（跑工具、轉換、結果型別）、`RtlumeGeneratedFilelistWriter`（VFS 寫 `.slang/local/builds/`）。不讀設定，參數由呼叫端傳入。規格 `logs/m18/spec-B2.md`，等 B1 冷讀收斂後派。
+    - **進度（2026-10-26，context 過 150K）**：
+      - B1 第 1 批已 stage（`logs/m18/B1-batch1.diff`）。冷讀第 1 輪：產品沒有 bug，9 個測試洞。發現、決定、34 條 mutation 清單在 `logs/m18/B1-review-round1.md`。修復輪已派（unstaged）。
+      - B2 實作完成，4 個新檔**未追蹤、未 stage**（`logs/m18/B2-batch1.diff` 是副本）。冷讀第 1 輪已派。
+      - B3 規格已寫：`logs/m18/spec-B3.md`，分 B3a／B3b 兩次派工。還沒派。
+    - **接手點（2026-10-26 更新）**：
+      1. B1 修復第 1 輪已做完，**unstaged、還沒冷讀**。副本 `logs/m18/B1-fix1.diff`（= `git diff -- plugin`，B2 是未追蹤檔不會出現）。交 reviewer 冷讀；它看完、決定好之後才 `git add` B1 的檔案。修復輪的回報摘要：F1–F8、F10、F11a、F11e 都做了；F11e 用 `SkipDefaultsSerializationFilter`；新增 9 條測試；目標測試全綠。
+      2. B2 冷讀第 1 輪做完，發現、決定、mutation 清單在 `logs/m18/B2-review-round1.md`。**修復輪還沒派**。派之前先把 B2 的 4 個新檔 `git add`（當作第 1 批的基準），修復輪不准 `git add`。
+      3. B1、B2 都收斂後，照兩份 review 檔的清單跑 mutation，再派 B3a（`logs/m18/spec-B3.md`，已補上 B2 冷讀 F8、F9 的要求）。
+    - **2026-10-26 /clear 後**：B2 的 4 個新檔已 `git add`（= B2 第 1 批基準）。B2 修復第 1 輪 implementer 已派（背景，不准 `git add`，交件後 `git diff -- <B2 四檔>` = B2 第 2 批，未冷讀）。B1 修復第 1 輪冷讀已派（審 `logs/m18/B1-fix1.diff`）。
+    - B2 修復第 1 輪已交件：generator 套件 82 條全綠，新增 9 條。副本 `logs/m18/B2-fix1.diff`。冷讀已派。implementer 提的疑慮：sanitize 保留 `.`、F5 測不到 sanitize、S4 依賴 stdin runner 不正規化 `\r\n`（交給 reviewer 判斷）。
+    - B1 冷讀第 2 輪做完：產品沒有 bug。發現、決定、mutation 清單在 `logs/m18/B1-review-round2.md`。B1 修復第 1 輪的 6 個檔已 `git add`。B1 修復第 2 輪 implementer 已派（背景，不准 `git add`；交件後 `git diff` 裡的 B1 檔 = B1 第 3 批，未冷讀）。
+    - B1 修復第 2 輪已交件：project／settings／exec 套件全綠，副本 `logs/m18/B1-fix2.diff`。冷讀第 3 輪已派。
+    - B2 冷讀第 2 輪做完：產品沒有 bug，4 個測試洞（S6 等價、S4、S7、fusesoc 無來源 tail）。記錄在 `logs/m18/B2-review-round2.md`。B2 修復第 1 輪的 4 檔已 `git add`。B2 修復第 2 輪 implementer 已派（背景，不准 `git add`；交件後 B2 四檔的 `git diff` = B2 第 3 批，未冷讀）。
+    - B1 冷讀第 3 輪：沒有 bug，全部不修 → **B1 收斂**，全部已 stage。記錄與最後一份 mutation 清單在 `logs/m18/B1-review-round3.md`。B1 mutation runner 由 implementer 撰寫中（`logs/m18/mutation-runner-B1.py`，只寫、dry-run），執行在主對話。
+    - B2 修復第 2 輪已交件（R、RT 兩檔 unstaged，新增 5 條，全綠）。副本 `logs/m18/B2-fix2.diff`。冷讀第 3 輪已派。
+    - **接手點（2026-10-26，context 過 150K）**：
+      1. ✅ B1 mutation 電池跑完（2026-10-26）：75 條，65 條如預期紅、10 條 `-EXPSURV` 如預期存活；意外存活 0、COMPILE_ERR 0、其他 0。工作樹已還原。結果 `logs/m18/mut-B1/run.log`。**B1 完成，等整刀一起 commit。** 原指令：`timeout 10800 python3 logs/m18/mutation-runner-B1.py > logs/m18/mut-B1/run.log`，結束時最後一行 `EXIT=`。75 條，10 條 `-EXPSURV`。每條 log 在 `logs/m18/mut-B1/logs/`。`logs/m18/MUTATION_IN_PROGRESS`（或 runner 所在目錄的 marker）存在 = 被中斷；先確認 B1 檔與 `git diff --cached` 一致（`git diff` 不應出現 B1 檔）。判讀看 run.log 的 SUMMARY：意外存活／預期存活卻紅／COMPILE_ERR（`@get:Transient` 那四條最可能）。r2-22 沒放（apply 沒有 stopClients 邏輯）。
+      2. B2 冷讀第 3 輪做完：產品沒有 bug，決定在 `logs/m18/B2-review-round3.md`。B2 修復第 2 輪（R、RT）已 `git add`。**下一步：等 B1 電池跑完，派 B2 修復輪 3（K1–K4，只動 R、RT，不准 `git add`），交冷讀第 4 輪**。K5 已補進 `spec-B3.md` 末段。收斂後再寫 B2 mutation runner（清單：`B2-review-round1.md` S 項、`B2-review-round2.md`、round3），照 B1 的做法派 implementer 寫、主對話跑。B2 的 gradle 範圍：`dev.rtlume.project.generator.*`。兩個 mutation 電池不要同時跑。
+      3. 都收斂後派 B3a（`logs/m18/spec-B3.md`）。
+    - 2026-10-26 /clear 後：B2 修復輪 3（K1–K4，只動 R、RT，不准 `git add`）implementer 已派（背景）。交件後 R、RT 的 `git diff` = B2 第 4 批，未冷讀，交冷讀第 4 輪。
+    - B2 修復輪 3 已交件：87 條全綠，自驗 3 條 mutation 都紅。副本 `logs/m18/B2-fix3.diff`（unstaged）。冷讀第 4 輪已派。
+    - B2 冷讀第 4 輪：沒有要修的（O1、O2 不修）→ **B2 收斂**，R、RT 已 `git add`。記錄與 mutation 清單在 `logs/m18/B2-review-round4.md`。
+    - B2 mutation runner `logs/m18/mutation-runner-B2.py` 分兩段派 implementer 寫（只寫、dry-run）：第 1 段 = round1 的 1–35、S1–S12（已派）；第 2 段 = round2、round3、round4 的條目（第 1 段交件後派）。寫完由主對話跑：`timeout 10800 python3 logs/m18/mutation-runner-B2.py > logs/m18/mut-B2/run.log`。之後派 B3a。
+    - runner 第 1 段已交件：59 條（2 條 `-EXPSURV`），dry-run 全過。可能編譯失敗：r1-17、r1-26、r1-34、r1-S10；r1-6 會跑約 30 秒才紅。第 2 段已派（背景）。
+    - runner 第 2 段已交件：共 75 條（3 條 `-EXPSURV`），dry-run 全過。FILES 含 R、W、RT、`run/verilator/RtlumeVerilatorBuild.kt`。
+    - **B2 電池已開跑（2026-10-26，主對話背景任務）**：`timeout 10800 python3 logs/m18/mutation-runner-B2.py > logs/m18/mut-B2/run.log`，結束時最後一行 `EXIT=`。被中斷的判斷：`logs/m18/mut-B2/MUTATION_IN_PROGRESS` 存在；先確認 `git diff` 只有 PLAN.md（被 mutate 的檔都已 stage，可對照 `git diff --cached`）。跑完、判讀後派 B3a。
+    - ✅ B2 電池跑完（2026-10-26）：75 條，72 紅、3 條 `-EXPSURV` 存活；意外存活 0、預期存活卻紅 0、其他 0。工作樹已還原。**B2 完成，等整刀一起 commit。**
+    - **B3a 已派（2026-10-26，背景）**：第 1–4 節＋a 組測試 1–5；通知三處先放 `LOG.warn` 加註解 `// B3b: notification (spec-B3 §5)`。改動留 unstaged，交件後 `git diff -- plugin` = B3a 第 1 批，未冷讀。
+    - B3a 已交件：新檔 `RtlumeGenerateBuildFileAction.kt`、`RtlumeGenerateBuildFileActionFakeServerTest.kt`（已 `git add -N`）＋ plugin.xml；a 組 5 條，兩條驗收指令綠。副本 `logs/m18/B3a-batch1.diff`。冷讀第 1 輪已派。信任 API 用 `TrustedProjects.isProjectTrusted`，是否 internal 待 reviewer／B3b verifyPlugin 確認。
+    - B3a 冷讀第 1 輪：沒有資料錯誤的 bug；信任 API 非 internal。修 F1（EDT 上 PATH 查找 → 移進 task.run）、F2（非 PCE CancellationException）、F3–F7、F9；B3b 要做的 F8 與測試 7、8 的改法寫進 `spec-B3.md` 末段。記錄與 29 條 mutation 在 `logs/m18/B3a-review-round1.md`。第 1 批已 `git add`。修復輪 1 已派（背景，不准 `git add`；交件後 `git diff -- plugin` = B3a 第 2 批，未冷讀）。
+    - B3a 修復輪 1 已交件：F1–F7、F9 做了，新增 5 條測試，自驗 4 條 mutation 都紅，兩條驗收綠。副本 `logs/m18/B3a-fix1.diff`（unstaged）。冷讀第 2 輪已派。待判：B1 的 `RtlumeBenderPathResolver.resolve()`／`RtlumeFusesocPathResolver.resolve()` 在 F1 後沒有產品呼叫端。
+    - B3a 冷讀第 2 輪：產品碼沒有正確性 bug。修 G1（resolver 收 configuredPath，task 改呼叫 resolver）、G2、G3、G5、G6；G4 寫進 `spec-B3.md` 末段（B3b）；其餘不修。記錄與 mutation 清單在 `logs/m18/B3a-review-round2.md`。修復輪 1 的 A、AT 已 `git add`。
+    - **接手點（2026-10-26，context 過 150K）**：派 B3a 修復輪 2（`B3a-review-round2.md` 決定欄「修」的 G1、G2、G3、G5、G6；G1 會動 `RtlumeBenderPathResolver.kt`、`RtlumeFusesocPathResolver.kt`，共 4 檔；不准 `git add`），交件後副本 `logs/m18/B3a-fix2.diff`，交冷讀第 3 輪（只給修復輪 2 的 diff）。收斂後照 round1、round2 清單寫 B3a mutation runner（implementer 寫、主對話跑），再派 B3b（`spec-B3.md` 第 5 節＋b 組＋末段三個補充）。
+    - 2026-10-26 /clear 後：B3a 修復輪 2 規格 `logs/m18/spec-B3a-fix2.md`，implementer 已派（背景，不准 `git add`）。交件後 `git diff -- plugin` = B3a 第 3 批，未冷讀；副本存 `logs/m18/B3a-fix2.diff`，交冷讀第 3 輪。
+    - B3a 修復輪 2 已交件：G1、G2、G3、G5、G6 做了，兩條驗收綠；G2 平台丟 `IOException`。副本 `logs/m18/B3a-fix2.diff`（unstaged）。冷讀第 3 輪已派。
+    - B3a 冷讀第 3 輪：沒有必改項 → **B3a 收斂**，修復輪 2 的 4 檔已 `git add`。記錄與 mutation 清單在 `logs/m18/B3a-review-round3.md`；F3（寫檔失敗訊息）寫進 `spec-B3.md` 末段給 B3b。
+    - B3a mutation runner `logs/m18/mutation-runner-B3a.py`（規格 `logs/m18/spec-mutation-runner-B3a.md`）分兩段派 implementer 寫（只寫、dry-run）：第 1 段 = round1 M1–M29（已派）；第 2 段 = round2、round3。寫完由主對話跑：`timeout 10800 python3 logs/m18/mutation-runner-B3a.py > logs/m18/mut-B3a/run.log`。之後派 B3b。
+    - runner 第 1 段已交件：30 條（r1-M1–M29，M29 拆 a／b），11 條 `-EXPSURV`，dry-run 全過（主對話重跑確認）。可能編譯失敗：r1-M12、r1-M10、r1-M11、r1-M13。r1-M19 若 `compilationSource` 預設就是 BUILD_FILE 可能存活，跑時要看。第 2 段已派（背景，規格見 `spec-mutation-runner-B3a.md` 末節）。
+    - runner 第 2 段已交件：共 62 條（23 條 `-EXPSURV`），dry-run 全過（主對話重跑確認）。去重對照在 runner 檔頭；丟掉 r2-F1-f（G1 後 A 已無 COMMAND 對應）、r3-M21、r3-M22。改 T 的條目：r2-F3-a、r2-F5c-3/4/5、r2-F6-d、r2-F7、r3-M7、r3-M20。r2-F7 可能偶發紅。
+    - **B3a 電池已開跑（2026-10-26，主對話背景任務）**：`timeout 10800 python3 logs/m18/mutation-runner-B3a.py > logs/m18/mut-B3a/run.log 2>&1; echo EXIT=$? >> …`。被中斷的判斷：`logs/m18/mut-B3a/MUTATION_IN_PROGRESS` 存在；先確認 `git diff` 只有 PLAN.md（被 mutate 的檔都已 stage）。跑完、判讀後派 B3b（`spec-B3.md` 第 5 節＋b 組＋末段補充）。
+    - ✅ B3a 電池跑完（2026-10-26）：62 條，39 紅、22 條 `-EXPSURV` 存活；意外存活 0、COMPILE_ERR 0、其他 0；工作樹已還原。唯一例外 r2-F7-EXPSURV 變紅（`testRegeneratingSamePathResendsCommand` expected 1 was 0）：刪掉兩次送出之間的 `waitForSetBuildFile(1)` 後測試讀計數太早。這代表那個等待是測試同步必需的，不是產品缺陷，不處理。**B3a 完成，等整刀一起 commit。**
+    - B3b 切兩次派工，規格 `logs/m18/spec-B3b.md`：B3b1 = 通知三種＋接進 A＋F3＋測試 6、8、9（N、A、T 三檔）；B3b2 = 測試 7、F8 兩條、G4、verifyPlugin。B3b1 已派（背景，不准 `git add`；交件後 `git diff -- plugin` = B3b1 第 1 批，未冷讀）。
+    - B3b1 已交件：N 加三個通知函式，A 接上通知＋F3＋`displayName`，T 加 3 條測試（6、8、9）；兩條驗收綠。「not found on PATH」文案沒測（依賴開發機 PATH）。副本 `logs/m18/B3b1-batch1.diff`（unstaged）。冷讀第 1 輪已派。
+    - B3b1 冷讀第 1 輪：產品碼沒有正確性 bug；測試缺口 F1–F7、F10、M5，產品小修 F11（`when`）、F14（KDoc 改引 PLAN）。不修 F8、F9、F12、F13、F14 守衛部分。記錄與 mutation 清單在 `logs/m18/B3b1-review-round1.md`。第 1 批已 `git add`。修復輪 1 已派（規格 `logs/m18/spec-B3b1-fix1.md`，背景，不准 `git add`；交件後 `git diff -- plugin` = B3b1 第 2 批，未冷讀）。
+    - **接手點（2026-10-26，context 過 150K）**：
+      1. B3b1 修復輪 1 已交件（2026-10-26）：F1–F7、F10、F11、F14 KDoc、M5 都做了；新增 `testFailedMessageIsEscaped`、`testNotFoundWithEmptyPathSaysPathAndNamesTheTool`；兩條驗收綠。副本 `logs/m18/B3b1-fix1.diff`（unstaged，= B3b1 第 2 批，**未冷讀**）。F11 副作用：用 NONE 建 `GenerateTask` 會在 `titleFor` 丟 `error`（Action 在 NONE 時已提前 return）。自驗是合併跑的（M2+M3+M4 一次、M12+M14+M18 一次），沒逐條證明；M5、M16 沒自驗——交給 B3b 電池。**下一步：派冷讀第 2 輪，只給 `B3b1-fix1.diff`**（前一輪看過什麼見 `B3b1-review-round1.md`），請它特別看 F11 的 NONE 副作用與 F4 測試直接呼叫 `onSuccess`／`onFinished` 的做法。
+      2. B3b1 收斂後派 B3b2（`logs/m18/spec-B3b.md` 的 B3b2 節：測試 7、F8 兩條、G4、verifyPlugin）。B3b 全部收斂後，B3b 的 mutation runner 照 B3a 的做法（`spec-mutation-runner-B3a.md`）寫、主對話跑。
+      3. 之後 B 刀整刀 commit（B1、B2、B3a、B3b），commit 後推 CI 並確認 CI 綠。
+    - 2026-10-27 /clear 後：B3b1 冷讀第 2 輪已派（只給 `B3b1-fix1.diff`）。審查期間不動工作樹。
+    - B3b1 冷讀第 2 輪：沒有要改程式碼的 → **B3b1 收斂**，修復輪 1 的 N、A、T 已 `git add`。發現 1（KDoc 引用）改在 PLAN.md M18 節補「已知限制」；發現 2、3 併入 B3b2（已寫進 `spec-B3b.md` B3b2 節）。記錄與 mutation 清單在 `logs/m18/B3b1-review-round2.md`；round1 M8（20→19）預期改為紅。
+    - B3b2 已派（背景，只動 T，不准 `git add`；交件後 `git diff -- plugin` = B3b2 第 1 批，未冷讀）。
+    - B3b2 已交件：T 新增 6 條（F8×2＋G4、NotFound 走 actionPerformed、NONE 守衛、標題、測試 7 Cancelled），逐條 mutation 自驗都紅；兩條驗收綠。verifyPlugin 紅：B1 的 `RtlumeProjectSettingsConfigurable.kt:190` 用了 SCHEDULED_FOR_REMOVAL 的 `SimpleListCellRenderer.create(String, Function)`。主對話改用 `textListCellRenderer`（`com.intellij.ui.dsl.listCellRenderer`，查 jar 確認非 internal），重跑 project／settings 測試綠、verifyPlugin 兩平台 Compatible（experimental 仍 4 條）。B3b2 批次 = T ＋ 這一行，未冷讀。另有 4 條 experimental（`Row.textFieldWithBrowseButton`×3、`assertIsNonDispatchThread`）不擋。
+    - B3b2 第 1 批副本 `logs/m18/B3b2-batch1.diff`（unstaged）。冷讀第 1 輪已派。
+    - B3b2 冷讀第 1 輪：沒有正確性 bug，renderer 一行等價。修 F1（測試 7 加 `onCancel()`）、F2（A1 等第二次 setBuildFile）、F3（targets／target 接線斷言）、F7；不修 F4、F5、F6。記錄與 mutation 清單在 `logs/m18/B3b2-review-round1.md`。第 1 批（T＋Configurable）已 `git add`。修復輪 1 已派（只動 T，背景，不准 `git add`；交件後 `git diff -- plugin` = B3b2 第 2 批，未冷讀）。
+    - B3b2 修復輪 1 已交件：F1、F2、F3、F7 做了（只動 T），generator 測試綠，自驗 3 條（onCancel 加通知、targets 空、target 空）逐條紅。副本 `logs/m18/B3b2-fix1.diff`（unstaged，= B3b2 第 2 批，未冷讀）。冷讀第 2 輪已派。
+    - B3b2 冷讀第 2 輪：沒有要修的（N1–N4 不修）→ **B3b2 收斂**，修復輪 1 的 T 已 `git add`。記錄與 mutation 清單在 `logs/m18/B3b2-review-round2.md`。**B3b 全部收斂**。下一步：B3b mutation runner `logs/m18/mutation-runner-B3b.py`（清單：`B3b1-review-round1.md`、`B3b1-review-round2.md`、`B3b2-review-round1.md`、`B3b2-review-round2.md`），照 B3a 做法派 implementer 寫（只寫、dry-run），主對話跑。之後 B 刀整刀 commit、推 CI。
+    - **接手點（2026-10-27，context 過 150K）**：
+      1. B1、B2、B3a、B3b 全部收斂且已 stage；`git diff` 只有 PLAN.md。B1、B2、B3a 電池已跑完。
+      2. 下一步：派 implementer 寫 B3b mutation runner 第 1 段（規格 `logs/m18/spec-mutation-runner-B3b.md`，只寫、dry-run）；交件後派第 2 段；寫完由主對話跑 `timeout 10800 python3 logs/m18/mutation-runner-B3b.py > logs/m18/mut-B3b/run.log 2>&1; echo EXIT=$? >> logs/m18/mut-B3b/run.log`（背景）。被中斷的判斷：`logs/m18/mut-B3b/MUTATION_IN_PROGRESS` 存在。
+      3. 電池判讀完 → B 刀整刀 commit（B1、B2、B3a、B3b，含主對話改的 `RtlumeProjectSettingsConfigurable.kt` renderer 一行）→ 推 CI 並確認綠（看 test-results artifact）。
+    - 2026-10-27 /clear 後：B3b runner 第 1 段 implementer 已派（背景，只寫、dry-run）。
+    - runner 第 1 段已交件：48 條（9 條 `-EXPSURV`），dry-run 全過（主對話重跑確認）。丟掉 b1r1-M30、b1r2-E4、b1r2-E5（理由在 runner 檔頭）。b3a-r2-F1-d 改成清空整個分支（LOG.warn＋notify），預期紅。可能編譯失敗：b1r1-M15、b1r1-M31-EXPSURV。b1r1-M31-EXPSURV 有競態，可能偶發紅。第 2 段已派（背景）。
+    - runner 第 2 段已交件：共 74 條（14 條 `-EXPSURV`），dry-run 全過（主對話重跑確認）。FILES 加 S（`RtlumeStdinProcessRunner.kt`）、P（`RtlumeProjectSettingsConfigurable.kt`）；條目可用 dict 同時改兩檔（b2r2-M-F1r）。可能編譯失敗：b2r2-M-F2a。約 30 秒才紅：b2r1-M19、M20、M22；b2r1-E1-EXPSURV 慢但綠。b2r1-M18／M19／M20 的 expected 是寬鬆的 `"Cancel"`（接受）。
+    - **B3b 電池已開跑（2026-10-27，主對話背景任務）**：`timeout 10800 python3 -I logs/m18/mutation-runner-B3b.py > logs/m18/mut-B3b/run.log 2>&1; echo EXIT=$? >> logs/m18/mut-B3b/run.log`。被中斷的判斷：`logs/m18/mut-B3b/MUTATION_IN_PROGRESS` 存在；先確認 `git diff` 只有 PLAN.md。跑完、判讀後 B 刀整刀 commit、推 CI。
+    - B3b 電池跑完（2026-10-27）：74 條，58 紅，意外存活 0；工作樹已還原。完整結果備份在 `logs/m18/mut-B3b/run-full.log`。
+      - b2r1-E1-EXPSURV 變紅：刪掉 `destroyProcess()` 後 8 條逾時／取消測試斷言失敗。防禦比審查預期強，不處理。
+      - b2r1-M5、b2r1-M6 TIMEOUT（300 秒，log 沒有任何測試輸出）。單獨重跑兩條都在約 14 秒紅，失敗的是預期斷言（`rerun-M5M6.log`）。判定為環境問題，不是測試卡住。
+      - **B3b 完成。B 刀（B1、B2、B3a、B3b）全部完成**，整刀 commit。下一步：推 CI 並確認綠（看 test-results artifact），之後 C 刀。
+    - B3（規格 `logs/m18/spec-B3.md`）：Action「Generate Build File」（Tools 選單）、`Task.Backgroundable`、Trusted Project 檢查（G5）、讀設定＋解析執行檔、成功時改 `buildFile`／`compilationSource` 並對每個 client 呼叫 `onApply`（G2）、失敗通知（G8）、fake server 測試。
   - 既有問題（之後另修）：`FilelistParser` 在 tokenize 之後才展開 `$VAR`，單引號裡也展開，和 slang 不一致（`FilelistParser.kt:98-99`）。含 `$` 的路徑在 iverilog run config 會被讀錯。
 
 ### M8 — 淺層 PSI（有證據才做）

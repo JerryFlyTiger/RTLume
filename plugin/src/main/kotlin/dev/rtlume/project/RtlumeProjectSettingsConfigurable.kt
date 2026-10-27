@@ -10,22 +10,28 @@ import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.project.Project
 import com.intellij.platform.lsp.api.LspClientManager
+import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
+import com.intellij.ui.dsl.listCellRenderer.textListCellRenderer
 import com.intellij.ui.components.JBRadioButton
+import com.intellij.ui.components.JBTextField
 import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.Cell
+import com.intellij.ui.dsl.builder.bindItem
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
 import com.intellij.ui.layout.selected
+import com.intellij.ui.layout.selectedValueIs
 import dev.rtlume.lsp.RtlumeLspIntegrationProvider
 import dev.rtlume.lsp.RtlumeLspNotificationState
 import org.jetbrains.annotations.TestOnly
 
 /**
  * Settings -> Languages & Frameworks -> RTLume -> Project (PLAN.md §4 M3a
- * spec 5): compilation source (build file / top file / neither) and
- * personal defines.
+ * spec 5): compilation source (build file / top file / neither), personal
+ * defines, the lint toggles, and (PLAN.md §4 M18 G3) the build file
+ * generator (None / Bender / FuseSoC) with its targets / core / target.
  */
 class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundConfigurable("Project"), Configurable.NoScroll {
 
@@ -49,6 +55,14 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
     /** PLAN.md §4 M11 D1: verilator lint, off by default. */
     private var verilatorLintEnabled: Boolean = settings.verilatorLintEnabled
 
+    /** PLAN.md §4 M18 G3: which tool generates the build file. */
+    private var filelistGenerator: RtlumeFilelistGenerator = settings.filelistGenerator
+
+    /** Raw text, split on whitespace/commas in [apply] into [RtlumeProjectSettings.benderTargets]; shown joined by one space. */
+    private var benderTargetsText: String = settings.benderTargets.joinToString(" ")
+    private var fusesocCore: String = settings.fusesocCore
+    private var fusesocTarget: String = settings.fusesocTarget
+
     /**
      * Set by [createPanel]; used only by [selectCompilationSourceForTest] -
      * tests can't drive the real radio-button click, so they flip the
@@ -62,6 +76,12 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
 
     /** Set by [createPanel]; used only by [setBuildFilePathForTest] - see its KDoc. */
     private lateinit var buildFileField: Cell<TextFieldWithBrowseButton>
+
+    /** Set by [createPanel]; used by [apply] (normalizing the shown text) and the generator [TestOnly] seams ([setFilelistGeneratorForTest] and the `...TextForTest` readers). */
+    private lateinit var generatorCombo: Cell<ComboBox<RtlumeFilelistGenerator>>
+    private lateinit var benderTargetsField: Cell<JBTextField>
+    private lateinit var fusesocCoreField: Cell<JBTextField>
+    private lateinit var fusesocTargetField: Cell<JBTextField>
 
     override fun createPanel() = panel {
         // No ButtonsGroup.bind(::compilationSource): that inline extension
@@ -162,6 +182,47 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
                         "Requires build file (.f) mode: set the compilation source above to a build file.",
                 )
         }
+
+        group("Build file generator") {
+            row("Generator:") {
+                generatorCombo = comboBox(
+                    RtlumeFilelistGenerator.values().toList(),
+                    textListCellRenderer("") {
+                        when (it) {
+                            RtlumeFilelistGenerator.NONE -> "None"
+                            RtlumeFilelistGenerator.BENDER -> "Bender"
+                            RtlumeFilelistGenerator.FUSESOC -> "FuseSoC"
+                            null -> ""
+                        }
+                    },
+                ).bindItem({ filelistGenerator }, { if (it != null) filelistGenerator = it })
+            }
+            row("Bender targets:") {
+                benderTargetsField = textField()
+                    .bindText(::benderTargetsText)
+                    .align(AlignX.FILL)
+                    .resizableColumn()
+            }.enabledIf(generatorCombo.component.selectedValueIs(RtlumeFilelistGenerator.BENDER))
+            row("FuseSoC core (VLNV):") {
+                fusesocCoreField = textField()
+                    .bindText(::fusesocCore)
+                    .align(AlignX.FILL)
+                    .resizableColumn()
+            }.enabledIf(generatorCombo.component.selectedValueIs(RtlumeFilelistGenerator.FUSESOC))
+            row("FuseSoC target:") {
+                fusesocTargetField = textField()
+                    .bindText(::fusesocTarget)
+                    .comment("Empty uses the core's default target.")
+                    .align(AlignX.FILL)
+                    .resizableColumn()
+            }.enabledIf(generatorCombo.component.selectedValueIs(RtlumeFilelistGenerator.FUSESOC))
+            row {
+                comment(
+                    "Run Tools | Generate Build File to write .slang/local/builds/rtlume-bender.f or " +
+                        "rtlume-fusesoc.f and use it as the build file.",
+                )
+            }
+        }
     }
 
     override fun apply() {
@@ -205,6 +266,21 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
         settings.formatFlagfile = RtlumeProjectPaths.toStoredPath(project, formatFlagfilePath)
         settings.veribleLintEnabled = veribleLintEnabled
         settings.verilatorLintEnabled = verilatorLintEnabled
+
+        // Not part of sourceChanged: these four only configure the generator
+        // (PLAN.md §4 M18 G3), they don't change what slang-server is given.
+        settings.filelistGenerator = filelistGenerator
+        settings.benderTargets = benderTargetsList()
+        settings.fusesocCore = fusesocCore.trim()
+        settings.fusesocTarget = fusesocTarget.trim()
+        // Show the stored (normalized) form so isModified() is false and
+        // reset() agrees with what is shown.
+        benderTargetsText = settings.benderTargets.joinToString(" ")
+        fusesocCore = settings.fusesocCore
+        fusesocTarget = settings.fusesocTarget
+        benderTargetsField.component.text = benderTargetsText
+        fusesocCoreField.component.text = fusesocCore
+        fusesocTargetField.component.text = fusesocTarget
 
         if (definesChanged) {
             RtlumePersonalDefinesWriter.write(project)
@@ -261,9 +337,53 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
         buildFileField.component.text = path
     }
 
+    /**
+     * [TestOnly] seam: sets the four Build file generator controls the way
+     * the user would. [createComponent] must have already been called.
+     */
+    @TestOnly
+    fun setFilelistGeneratorForTest(
+        generator: RtlumeFilelistGenerator,
+        benderTargets: String = benderTargetsField.component.text,
+        fusesocCore: String = fusesocCoreField.component.text,
+        fusesocTarget: String = fusesocTargetField.component.text,
+    ) {
+        generatorCombo.component.selectedItem = generator
+        benderTargetsField.component.text = benderTargets
+        fusesocCoreField.component.text = fusesocCore
+        fusesocTargetField.component.text = fusesocTarget
+    }
+
+    /** [TestOnly] seam: the text currently shown in the Bender targets field. */
+    @TestOnly
+    fun benderTargetsTextForTest(): String = benderTargetsField.component.text
+
+    /** [TestOnly] seam: the text currently shown in the FuseSoC core field. */
+    @TestOnly
+    fun fusesocCoreTextForTest(): String = fusesocCoreField.component.text
+
+    /** [TestOnly] seam: the text currently shown in the FuseSoC target field. */
+    @TestOnly
+    fun fusesocTargetTextForTest(): String = fusesocTargetField.component.text
+
+    /** [TestOnly] seam: the generator currently selected in the combo box. */
+    @TestOnly
+    fun selectedGeneratorForTest(): RtlumeFilelistGenerator? = generatorCombo.component.selectedItem as RtlumeFilelistGenerator?
+
+    /** [TestOnly] seam: `isEnabled` of (Bender targets, FuseSoC core, FuseSoC target), driven by `enabledIf`. */
+    @TestOnly
+    fun generatorFieldsEnabledForTest(): Triple<Boolean, Boolean, Boolean> = Triple(
+        benderTargetsField.component.isEnabled,
+        fusesocCoreField.component.isEnabled,
+        fusesocTargetField.component.isEnabled,
+    )
+
     // isModified(): BoundConfigurable's default (from the panel's own bound
-    // properties - compilationSource/buildFilePath/topFilePath/definesText)
+    // properties - compilationSource/buildFilePath/topFilePath/definesText/
+    // formatFlagfilePath/the two lint flags and the four generator fields)
     // is sufficient; no need to compare against `settings` directly.
+
+    private fun benderTargetsList(): List<String> = benderTargetsText.split(Regex("[\\s,\uFF0C\u3000\u3001\u00A0]+")).filter { it.isNotEmpty() }
 
     private fun definesLines(): List<String> = definesText.lines().map { it.trim() }.filter { it.isNotEmpty() }
 }

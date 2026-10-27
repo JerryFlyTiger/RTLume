@@ -5,29 +5,36 @@ import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.DialogPanel
+import com.intellij.openapi.ui.TextFieldWithBrowseButton
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.ui.dsl.builder.AlignX
+import com.intellij.ui.dsl.builder.Cell
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
 import dev.rtlume.lsp.RtlumeLspIntegrationProvider
 import dev.rtlume.lsp.RtlumeLspNotificationState
+import org.jetbrains.annotations.TestOnly
 
 /**
  * Settings -> Languages & Frameworks -> RTLume (PLAN.md §4 M2 spec 1). For
  * slang-server, verible-verilog-format, and verible-verilog-lint, empty
  * means "use the copy bundled with this plugin, otherwise PATH" (PLAN.md §4
- * D10; see [dev.rtlume.lsp.RtlumeServerPathResolver]). iverilog/vvp/verilator are
- * never bundled, so empty means "resolve from PATH" for those. The external
- * waveform viewer field is different again: empty means "open with the
- * system's default program" (see its own comment below). The two Darkfield
- * fields (PLAN.md M12) are opt-in: empty means "don't use Darkfield" - they are
- * never resolved from PATH and never bundled; the UVM source directory is only
- * passed to darkfield-lsp when set.
+ * D10; see [dev.rtlume.lsp.RtlumeServerPathResolver]). iverilog/vvp/verilator/
+ * bender/fusesoc are never bundled, so empty means "resolve from PATH" for
+ * those. The external waveform viewer field is different again: empty means
+ * "open with the system's default program" (see its own comment below). The
+ * two Darkfield fields (PLAN.md M12) are opt-in: empty means "don't use
+ * Darkfield" - they are never resolved from PATH and never bundled; the UVM
+ * source directory is only passed to darkfield-lsp when set.
  */
 class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoScroll {
 
     private val settings = RtlumeSettings.getInstance()
+
+    /** Set by [createPanel]; used only by the Bender/FuseSoC [TestOnly] seams below. */
+    private lateinit var benderField: Cell<TextFieldWithBrowseButton>
+    private lateinit var fusesocField: Cell<TextFieldWithBrowseButton>
 
     override fun createPanel(): DialogPanel = panel {
         row("slang-server path:") {
@@ -62,6 +69,20 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoS
             textFieldWithBrowseButton("Select verilator Executable")
                 .bindText(settings::verilatorPath)
                 .comment("Leave empty to resolve <code>verilator</code> from PATH.")
+                .align(AlignX.FILL)
+                .resizableColumn()
+        }
+        row("Bender:") {
+            benderField = textFieldWithBrowseButton("Select Bender Executable")
+                .bindText(settings::benderPath)
+                .comment("Leave empty to resolve <code>bender</code> from PATH.")
+                .align(AlignX.FILL)
+                .resizableColumn()
+        }
+        row("FuseSoC:") {
+            fusesocField = textFieldWithBrowseButton("Select FuseSoC Executable")
+                .bindText(settings::fusesocPath)
+                .comment("Leave empty to resolve <code>fusesoc</code> from PATH.")
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
@@ -139,4 +160,22 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoS
             }
         }
     }
+
+    /** [TestOnly] seam: sets the Bender and FuseSoC path fields the way the user would. [createComponent] must have already been called. */
+    @TestOnly
+    fun setBenderAndFusesocPathsForTest(
+        bender: String = benderField.component.text,
+        fusesoc: String = fusesocField.component.text,
+    ) {
+        benderField.component.text = bender
+        fusesocField.component.text = fusesoc
+    }
+
+    /** [TestOnly] seam: the text currently shown in the Bender path field. */
+    @TestOnly
+    fun benderPathTextForTest(): String = benderField.component.text
+
+    /** [TestOnly] seam: the text currently shown in the FuseSoC path field. */
+    @TestOnly
+    fun fusesocPathTextForTest(): String = fusesocField.component.text
 }

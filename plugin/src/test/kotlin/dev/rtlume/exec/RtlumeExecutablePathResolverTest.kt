@@ -5,6 +5,8 @@ import dev.rtlume.lsp.RtlumeServerPathResolver
 import dev.rtlume.format.RtlumeVeribleFormatPathResolver
 import dev.rtlume.lint.RtlumeVeribleLintPathResolver
 import dev.rtlume.lint.RtlumeVerilatorPathResolver
+import dev.rtlume.project.generator.RtlumeBenderPathResolver
+import dev.rtlume.project.generator.RtlumeFusesocPathResolver
 import dev.rtlume.run.iverilog.RtlumeIverilogPathResolver
 import dev.rtlume.run.iverilog.RtlumeVvpPathResolver
 import dev.rtlume.run.waveform.RtlumeWaveformViewer
@@ -42,6 +44,8 @@ class RtlumeExecutablePathResolverTest : RtlumePlatformTestCase() {
             RtlumeSettings.getInstance().veribleFormatPath = ""
             RtlumeSettings.getInstance().veribleLintPath = ""
             RtlumeSettings.getInstance().verilatorPath = ""
+            RtlumeSettings.getInstance().benderPath = ""
+            RtlumeSettings.getInstance().fusesocPath = ""
             realTempDir.deleteRecursively()
         } finally {
             super.tearDown()
@@ -186,6 +190,58 @@ class RtlumeExecutablePathResolverTest : RtlumePlatformTestCase() {
         RtlumeSettings.getInstance().verilatorPath = missing
 
         assertEquals(RtlumeExecutablePathResolver.Resolution.NotFound(missing), RtlumeVerilatorPathResolver.resolve())
+    }
+
+    fun testBenderResolverUsesConfiguredBenderPath() {
+        val fake = writeExecutable(realTempDir, "fake-bender")
+        RtlumeSettings.getInstance().benderPath = fake.absolutePath
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.Found(fake.absolutePath), RtlumeBenderPathResolver.resolve())
+    }
+
+    fun testFusesocResolverUsesConfiguredFusesocPath() {
+        val fake = writeExecutable(realTempDir, "fake-fusesoc")
+        RtlumeSettings.getInstance().fusesocPath = fake.absolutePath
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.Found(fake.absolutePath), RtlumeFusesocPathResolver.resolve())
+    }
+
+    fun testBenderResolverOptsOutOfBundled() {
+        val bundledFake = writeExecutable(bundledDir, RtlumeBenderPathResolver.COMMAND)
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+        RtlumeSettings.getInstance().benderPath = ""
+
+        assertEquals("bender", RtlumeBenderPathResolver.COMMAND)
+        val resolution = RtlumeBenderPathResolver.resolve()
+        if (resolution is RtlumeExecutablePathResolver.Resolution.Found) {
+            assertTrue(File(resolution.path).canonicalFile != bundledFake.canonicalFile)
+        }
+    }
+
+    fun testBenderResolverMissingConfiguredPathIsNotFound() {
+        val missing = File(realTempDir, "no-such-bender").absolutePath
+        RtlumeSettings.getInstance().benderPath = missing
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.NotFound(missing), RtlumeBenderPathResolver.resolve())
+    }
+
+    fun testFusesocResolverOptsOutOfBundled() {
+        val bundledFake = writeExecutable(bundledDir, RtlumeFusesocPathResolver.COMMAND)
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+        RtlumeSettings.getInstance().fusesocPath = ""
+
+        assertEquals("fusesoc", RtlumeFusesocPathResolver.COMMAND)
+        val resolution = RtlumeFusesocPathResolver.resolve()
+        if (resolution is RtlumeExecutablePathResolver.Resolution.Found) {
+            assertTrue(File(resolution.path).canonicalFile != bundledFake.canonicalFile)
+        }
+    }
+
+    fun testFusesocResolverMissingConfiguredPathIsNotFound() {
+        val missing = File(realTempDir, "no-such-fusesoc").absolutePath
+        RtlumeSettings.getInstance().fusesocPath = missing
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.NotFound(missing), RtlumeFusesocPathResolver.resolve())
     }
 
     fun testWaveformViewerOptsOutOfBundled() {

@@ -16,6 +16,9 @@ import com.intellij.openapi.project.Project
  */
 enum class RtlumeCompilationSource { NONE, BUILD_FILE, TOP_FILE }
 
+/** Which tool generates the build file (.f) on demand (PLAN.md §4 M18 G3). */
+enum class RtlumeFilelistGenerator { NONE, BENDER, FUSESOC }
+
 /**
  * Project-level RTLume settings (PLAN.md §4 M3a spec 1): compilation source
  * (build file / top file / neither), and personal defines. Stored in
@@ -63,6 +66,18 @@ class RtlumeProjectSettings : PersistentStateComponent<RtlumeProjectSettings.Sta
 
         /** Optional verilator lint (PLAN.md §4 M11 D1), off by default; only runs in build-file (.f) mode (D2). */
         var verilatorLintEnabled: Boolean = false
+
+        /** Which tool generates the build file (PLAN.md §4 M18 G3). */
+        var filelistGenerator: RtlumeFilelistGenerator = RtlumeFilelistGenerator.NONE
+
+        /** Bender `-t` targets, order kept and not de-duplicated (PLAN.md §4 M18 G3). */
+        var benderTargets: MutableList<String> = mutableListOf()
+
+        /** FuseSoC core VLNV, e.g. `::probe:0.1` (PLAN.md §4 M18 G3). */
+        var fusesocCore: String = ""
+
+        /** FuseSoC target; empty means FuseSoC's `default` target (PLAN.md §4 M18 G3). */
+        var fusesocTarget: String = ""
     }
 
     private var state = State()
@@ -119,6 +134,30 @@ class RtlumeProjectSettings : PersistentStateComponent<RtlumeProjectSettings.Sta
         get() = state.verilatorLintEnabled
         set(value) {
             state.verilatorLintEnabled = value
+        }
+
+    var filelistGenerator: RtlumeFilelistGenerator
+        get() = state.filelistGenerator
+        set(value) {
+            state.filelistGenerator = value
+        }
+
+    var benderTargets: List<String>
+        get() = state.benderTargets
+        set(value) {
+            state.benderTargets = value.toMutableList()
+        }
+
+    var fusesocCore: String
+        get() = state.fusesocCore
+        set(value) {
+            state.fusesocCore = value
+        }
+
+    var fusesocTarget: String
+        get() = state.fusesocTarget
+        set(value) {
+            state.fusesocTarget = value
         }
 
     companion object {

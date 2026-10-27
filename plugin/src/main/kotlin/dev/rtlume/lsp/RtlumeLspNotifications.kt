@@ -121,7 +121,7 @@ object RtlumeLspNotifications {
         if (project.isDisposed) return
         if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_COMPILATION_SOURCE_MISSING_PREFIX + path)) return
 
-        notify(
+        notifyWithProjectSettings(
             project,
             "RTLume's configured build/top file (\"$path\") doesn't exist. The compilation source won't take " +
                 "effect until it's fixed.",
@@ -363,6 +363,69 @@ object RtlumeLspNotifications {
             .createNotification(
                 "Could not find instance ${StringUtil.escapeXmlEntities(hierPath)} in the hierarchy",
                 NotificationType.WARNING,
+            )
+            .notify(project)
+    }
+
+    /**
+     * PLAN.md §4 M18 G5: Generate Build File refuses in an untrusted project, since bender and fusesoc
+     * can execute code from it. No dedup: every press of the action should show its result.
+     *
+     * @param tool display name, `Bender` or `FuseSoC`.
+     */
+    fun notifyGenerateBuildFileUntrusted(project: Project, tool: String) {
+        if (project.isDisposed) return
+
+        NotificationGroupManager.getInstance()
+            .getNotificationGroup(GROUP_ID)
+            .createNotification(
+                "RTLume runs $tool only in trusted projects: it can execute code from the project " +
+                    "(generators, dependency fetches). Trust the project, then run Generate Build File again.",
+                NotificationType.WARNING,
+            )
+            .notify(project)
+    }
+
+    /**
+     * PLAN.md §4 M18: the bender / fusesoc executable could not be resolved. No dedup. Offers the
+     * application settings page where the path lives.
+     *
+     * @param tool display name, `Bender` or `FuseSoC`.
+     */
+    fun notifyGenerateToolNotFound(project: Project, tool: String, configuredPath: String) {
+        if (project.isDisposed) return
+
+        val content = if (configuredPath.isBlank()) {
+            "$tool not found on PATH."
+        } else {
+            "$tool not found at \"${StringUtil.escapeXmlEntities(configuredPath)}\"."
+        }
+        notify(project, content)
+    }
+
+    /**
+     * PLAN.md §4 M18: the tool failed or its output could not be turned into a build file. No dedup.
+     * [message] and [stderrTail] are external text, so they are HTML-escaped (notification content is HTML).
+     */
+    fun notifyGenerateBuildFileFailed(project: Project, message: String, stderrTail: List<String>) {
+        if (project.isDisposed) return
+
+        val stderr = if (stderrTail.isEmpty()) "" else "<br>" + stderrTail.joinToString("<br>") { StringUtil.escapeXmlEntities(it) }
+        notifyWithProjectSettings(project, "Generate Build File failed: ${StringUtil.escapeXmlEntities(message)}$stderr")
+    }
+
+    /** Like [notify] but the action opens the project settings page (PLAN.md §4 M18 G9). */
+    private fun notifyWithProjectSettings(project: Project, content: String) {
+        NotificationGroupManager.getInstance()
+            .getNotificationGroup(GROUP_ID)
+            .createNotification(content, NotificationType.WARNING)
+            .addAction(
+                object : NotificationAction("Open project settings") {
+                    override fun actionPerformed(e: AnActionEvent, notification: Notification) {
+                        if (project.isDisposed) return
+                        ShowSettingsUtil.getInstance().showSettingsDialog(project, RtlumeProjectSettingsConfigurable::class.java)
+                    }
+                },
             )
             .notify(project)
     }

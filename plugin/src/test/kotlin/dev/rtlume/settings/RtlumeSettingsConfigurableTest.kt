@@ -26,4 +26,36 @@ class RtlumeSettingsConfigurableTest : RtlumePlatformTestCase() {
         )
         configurable.disposeUIResources()
     }
+
+    /** PLAN.md §4 M18 G3: the Bender/FuseSoC path fields round-trip through apply/reset. */
+    fun testBenderAndFusesocPathsRoundTripThroughApplyAndReset() {
+        val settings = RtlumeSettings.getInstance()
+        val savedBender = settings.benderPath
+        val savedFusesoc = settings.fusesocPath
+        settings.benderPath = "/opt/b/bender"
+        settings.fusesocPath = "/opt/f/fusesoc"
+        val configurable = RtlumeSettingsConfigurable()
+        try {
+            configurable.createComponent()
+            assertFalse("sanity: freshly created panel is unmodified", configurable.isModified)
+
+            // reset() loads the stored values into the UI; apply() writes the UI back.
+            settings.benderPath = "bender-changed"
+            settings.fusesocPath = "fusesoc-changed"
+            configurable.reset()
+            assertFalse(configurable.isModified)
+            assertEquals("bender-changed", configurable.benderPathTextForTest())
+            assertEquals("fusesoc-changed", configurable.fusesocPathTextForTest())
+
+            configurable.setBenderAndFusesocPathsForTest(bender = "/ui/bender", fusesoc = "/ui/fusesoc")
+            assertTrue(configurable.isModified)
+            configurable.apply()
+            assertEquals("/ui/bender", settings.benderPath)
+            assertEquals("/ui/fusesoc", settings.fusesocPath)
+        } finally {
+            configurable.disposeUIResources()
+            settings.benderPath = savedBender
+            settings.fusesocPath = savedFusesoc
+        }
+    }
 }
