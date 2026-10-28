@@ -6103,6 +6103,21 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
       - 下一步：閘門 → commit → 推 CI，看 test-results artifact（`gate.yml` 新步驟第一次驗證）。
       - 本機閘門綠（23 個真工具類別都有跑）。commit `5afa266`，CI run `40490596430` 綠（2026-10-27）：apt（含 `python3-venv`）、Install／Check bender、Install／Check fusesoc 都過；log 顯示 bender 0.32.1，兩個新類別各 2 of 2。**C 刀完成，M18 的 A、B、C 三刀全部完成。** round2 F2（前置斷言單發）這次 CI 沒有 flaky，維持不修。
     - B3（規格 `logs/m18/spec-B3.md`）：Action「Generate Build File」（Tools 選單）、`Task.Backgroundable`、Trusted Project 檢查（G5）、讀設定＋解析執行檔、成功時改 `buildFile`／`compilationSource` 並對每個 client 呼叫 `onApply`（G2）、失敗通知（G8）、fake server 測試。
+  - **runIde 冒煙（2026-10-28，sandbox，scratchpad 的 `bender-ok`／`bender-fail`／`fusesoc-ok`，`workspace.xml` 預設 generator）**：
+    - `--args` 會用空白切路徑，目錄名含空白時 IDE 開成 LightEdit。冒煙用不含空白的目錄（含空白已由真工具測試覆蓋）。
+    - ✅ 未信任（Preview in Safe Mode）時執行 Generate Build File：拒絕執行，跳「RTLume runs Bender only in trusted projects…」通知，沒有建 `.slang/`（G5）。
+    - ✅ Tools 選單有 Generate Build File，Search Everywhere 找得到，描述文字正確。
+    - ✅ Project 設定頁：Generator 讀成 Bender，FuseSoC 兩欄停用，說明文字正確。App 頁有 Bender、FuseSoC 兩欄。
+    - 🔴 發現：兩個設定頁都實作 `Configurable.NoScroll`（`RtlumeSettingsConfigurable.kt:31`、`RtlumeProjectSettingsConfigurable.kt:36`，M2／M3 起就有），頁面不能捲動。預設視窗（900×700）下看不到「Build file generator」整段，app 頁底部（外部波形檢視器以下、Darkfield 欄位）也看不到，右側文字也被切掉。要修：拿掉 `NoScroll`。
+    - 使用者 2026-10-28 08:05 在 sandbox 按了 Trust，**只信任 `bender-ok`**（sandbox `config_runIde/options/trusted-paths.xml`）。其他目錄會再跳對話框，所以剩下的情境都在 `bender-ok` 裡換內容跑：IDE 關著時改檔，再重開。
+    - ✅ 成功路徑（Bender，已信任）：產出 `.slang/local/builds/rtlume-bender.f`，內容有檔頭註解、`-I <abs>/inc`、`-D TARGET_FLIST`、`-D FOO=1`、兩個絕對路徑 `.sv`，跳過 1 個（`.vhd`）。產生 `Bender.lock`。設定頁切到 Build file，路徑指向產物。階層面板顯示 `top › u_leaf`。
+    - ⚪ 觀察：app 頁其他欄位標籤是「xxx path:」，新的兩欄只寫「Bender:」「FuseSoC:」。
+  - **接手點（2026-10-28，context 過 150K）**：冒煙還剩兩個情境，然後修 NoScroll。
+    1. 冒煙目錄（已信任）：`/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/62d99d03-513d-42f5-9a9f-afb44891808b/scratchpad/bender-ok`。另外 `bender-fail`、`fusesoc-ok` 在同一層，內容可以複製過來用。抓視窗、點擊、捲動的 Swift 小工具原始碼在 `logs/m18/smoke/`（`swiftc -O x.swift -o x`；`wins <pid>`、`click x y [r]`、`scroll x y n`）。
+    2. 失敗路徑：IDE 關著時把 `bender-ok/Bender.yml` 的 files 加一個不存在的 `rtl/missing.sv`，重開 → Generate Build File → 預期 WARNING 通知含 bender stderr（`error[E31]…`），按鈕開 Project 設定頁；既有 `.f` 和設定不變。
+    3. FuseSoC：IDE 關著時把 `fusesoc-ok/smoke.core` 複製進 `bender-ok`，`workspace.xml` 的 `RtlumeProjectSettings` 改 `filelistGenerator=FUSESOC`、`fusesocCore=::smoke:0.1`，重開 → Generate → 預期 `rtlume-fusesoc.f`、設定指向它、面板 `top › u_leaf`。
+    4. 修 NoScroll（兩個 configurable 拿掉 `Configurable.NoScroll`）＋ app 頁標籤改「Bender path:」「FuseSoC path:」。小改動，主對話或 implementer 做；冷讀 → 跑 settings／project 測試＋verifyPlugin → runIde 確認預設視窗可以捲到底 → 閘門 → commit → push → CI。
+    5. 之後 M18 結案。
   - 既有問題（之後另修）：`FilelistParser` 在 tokenize 之後才展開 `$VAR`，單引號裡也展開，和 slang 不一致（`FilelistParser.kt:98-99`）。含 `$` 的路徑在 iverilog run config 會被讀錯。
 
 ### M8 — 淺層 PSI（有證據才做）
