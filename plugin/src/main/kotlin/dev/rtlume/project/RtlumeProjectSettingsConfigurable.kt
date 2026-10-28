@@ -5,7 +5,6 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.options.BoundConfigurable
-import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.options.ConfigurationException
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.project.Project
@@ -33,7 +32,7 @@ import org.jetbrains.annotations.TestOnly
  * defines, the lint toggles, and (PLAN.md §4 M18 G3) the build file
  * generator (None / Bender / FuseSoC) with its targets / core / target.
  */
-class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundConfigurable("Project"), Configurable.NoScroll {
+class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundConfigurable("Project") {
 
     private val settings = RtlumeProjectSettings.getInstance(project)
 
@@ -238,7 +237,7 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
 
         // A previously-shown "compilation source file missing" notification
         // must be eligible to fire again after Apply (item 3, mirroring the
-        // app settings page - RtlumeSettingsConfigurable.kt:43 - PLAN.md §4
+        // app settings page - RtlumeSettingsConfigurable.apply - PLAN.md §4
         // M3a spec 2: "設定變更後重置").
         RtlumeLspNotificationState.getInstance(project).reset()
 

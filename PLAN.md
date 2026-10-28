@@ -6112,7 +6112,18 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - 使用者 2026-10-28 08:05 在 sandbox 按了 Trust，**只信任 `bender-ok`**（sandbox `config_runIde/options/trusted-paths.xml`）。其他目錄會再跳對話框，所以剩下的情境都在 `bender-ok` 裡換內容跑：IDE 關著時改檔，再重開。
     - ✅ 成功路徑（Bender，已信任）：產出 `.slang/local/builds/rtlume-bender.f`，內容有檔頭註解、`-I <abs>/inc`、`-D TARGET_FLIST`、`-D FOO=1`、兩個絕對路徑 `.sv`，跳過 1 個（`.vhd`）。產生 `Bender.lock`。設定頁切到 Build file，路徑指向產物。階層面板顯示 `top › u_leaf`。
     - ⚪ 觀察：app 頁其他欄位標籤是「xxx path:」，新的兩欄只寫「Bender:」「FuseSoC:」。
-  - **接手點（2026-10-28，context 過 150K）**：冒煙還剩兩個情境，然後修 NoScroll。
+  - 冒煙剩下兩個情境（2026-10-28 下午，同一個 `bender-ok`）：
+    - ✅ 失敗路徑：`Bender.yml` 加不存在的 `rtl/missing.sv`。跳 WARNING 通知「Generate Build File failed: bender exited with code 1」加 `error[E31]: File…`；「Open project settings」按鈕開 Project 設定頁；既有 `rtlume-bender.f` 逐位元組不變。
+    - ✅ FuseSoC：產出 `rtlume-fusesoc.f`（檔頭、`-I <abs>/inc`、兩個絕對路徑 `.sv`、跳過 1 個）。work root 在 sandbox 的 `system_runIde/rtlume/fusesoc/<hash>`，專案裡沒有 `build/`。面板顯示 `top › u_leaf`。
+    - 設定有存：Cmd+Q 正常結束後 `workspace.xml` 有 `compilationSource=BUILD_FILE`、`buildFile=.slang/local/builds/rtlume-fusesoc.f`。上午 Bender 成功那輪重開後設定是 None，原因是用 `kill -TERM` 結束、IDE 沒存檔，不是 bug。之後冒煙要驗設定就用 Cmd+Q（會跳 Confirm Exit，按 Enter）。
+    - ⚪ 觀察：成功時沒有通知（規格本來就只規定失敗通知），使用者只看得到背景進度條。維持不改。
+    - **冒煙結案。**
+  - NoScroll 修正（2026-10-28）：兩個 configurable 拿掉 `Configurable.NoScroll` 和用不到的 import；app 頁標籤改「Bender path:」「FuseSoC path:」。下一步：冷讀 → settings／project 測試＋verifyPlugin → runIde 確認預設視窗捲得到底 → 閘門 → commit → push → CI。
+    - ✅ runIde 重驗：900×700 下兩頁都捲得到底（Project 頁 Build file generator 最後一行說明、App 頁 Darkfield UVM 欄位都看得到），新標籤正確。兩個 configurable 測試 11/11、verifyPlugin IU／PY Compatible。
+    - 冷讀第 1 輪（主對話記錄）：沒有要修的。採納建議補 `testPageIsNotNoScroll` 兩條（各測試類別一條）；`RtlumeProjectSettingsConfigurable` 裡過時的 `RtlumeSettingsConfigurable.kt:43` 改寫成 `RtlumeSettingsConfigurable.apply`。這是第 2 批。`instance is NoScroll` 在 final class 上會被 Kotlin 判成恆 false 而編譯失敗，所以改用 `Configurable.NoScroll::class.java.isAssignableFrom(...)`。兩個類別 13/13 綠。mutation（把 NoScroll 加回兩個類別）兩條都紅。
+    - 冷讀第 2 輪（副本 `logs/m18/noscroll-batch2.diff`）：沒有要修的，**冷讀收斂**。建議的 mutation（經介面或父類間接加回、只加回一頁、assertFalse 換 assertTrue）不跑：`isAssignableFrom` 會沿整條繼承鏈檢查，兩條測試各自只看自己的類別。已知盲區：測試抓不到 `plugin.xml` 的 `instance=` 改指別的類別，也抓不到新增的第三個設定頁。這兩種情況目前都不補測試。
+    - ⚪ 後續候選（不在本次範圍）：說明文字用 `comment` 預設 `maxLineLength = 70` 硬折行，加上寬標籤欄，900×700 下兩頁都要水平捲才看得到右半。要修就把 `comment` 改成 `MAX_LINE_LENGTH_WORD_WRAP`，再跑一次冒煙。
+  - （歷史）接手點（2026-10-28，context 過 150K）：冒煙還剩兩個情境，然後修 NoScroll。
     1. 冒煙目錄（已信任）：`/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/62d99d03-513d-42f5-9a9f-afb44891808b/scratchpad/bender-ok`。另外 `bender-fail`、`fusesoc-ok` 在同一層，內容可以複製過來用。抓視窗、點擊、捲動的 Swift 小工具原始碼在 `logs/m18/smoke/`（`swiftc -O x.swift -o x`；`wins <pid>`、`click x y [r]`、`scroll x y n`）。
     2. 失敗路徑：IDE 關著時把 `bender-ok/Bender.yml` 的 files 加一個不存在的 `rtl/missing.sv`，重開 → Generate Build File → 預期 WARNING 通知含 bender stderr（`error[E31]…`），按鈕開 Project 設定頁；既有 `.f` 和設定不變。
     3. FuseSoC：IDE 關著時把 `fusesoc-ok/smoke.core` 複製進 `bender-ok`，`workspace.xml` 的 `RtlumeProjectSettings` 改 `filelistGenerator=FUSESOC`、`fusesocCore=::smoke:0.1`，重開 → Generate → 預期 `rtlume-fusesoc.f`、設定指向它、面板 `top › u_leaf`。

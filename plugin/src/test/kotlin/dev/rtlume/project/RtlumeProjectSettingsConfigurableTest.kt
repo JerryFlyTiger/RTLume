@@ -1,5 +1,6 @@
 package dev.rtlume.project
 
+import com.intellij.openapi.options.Configurable
 import com.intellij.util.xmlb.SkipDefaultsSerializationFilter
 import com.intellij.util.xmlb.XmlSerializer
 import dev.rtlume.RtlumePlatformTestCase
@@ -134,5 +135,10 @@ class RtlumeProjectSettingsConfigurableTest : RtlumePlatformTestCase() {
         assertEquals(listOf("sim", "rtl", "sim"), loaded.benderTargets)
         assertEquals("::core:1.0", loaded.fusesocCore)
         assertEquals("synth", loaded.fusesocTarget)
+    }
+
+    /** PLAN.md §4 M18 runIde smoke: with NoScroll the page could not scroll and the Build file generator section was unreachable. */
+    fun testPageIsNotNoScroll() {
+        assertFalse("settings pages must scroll in a small window", Configurable.NoScroll::class.java.isAssignableFrom(RtlumeProjectSettingsConfigurable::class.java))
     }
 }

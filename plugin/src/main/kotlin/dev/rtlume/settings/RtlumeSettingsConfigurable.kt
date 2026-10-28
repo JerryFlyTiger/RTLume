@@ -2,7 +2,6 @@ package dev.rtlume.settings
 
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.options.BoundConfigurable
-import com.intellij.openapi.options.Configurable
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
@@ -28,7 +27,7 @@ import org.jetbrains.annotations.TestOnly
  * Darkfield" - they are never resolved from PATH and never bundled; the UVM
  * source directory is only passed to darkfield-lsp when set.
  */
-class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoScroll {
+class RtlumeSettingsConfigurable : BoundConfigurable("RTLume") {
 
     private val settings = RtlumeSettings.getInstance()
 
@@ -72,14 +71,14 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume"), Configurable.NoS
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
-        row("Bender:") {
+        row("Bender path:") {
             benderField = textFieldWithBrowseButton("Select Bender Executable")
                 .bindText(settings::benderPath)
                 .comment("Leave empty to resolve <code>bender</code> from PATH.")
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
-        row("FuseSoC:") {
+        row("FuseSoC path:") {
             fusesocField = textFieldWithBrowseButton("Select FuseSoC Executable")
                 .bindText(settings::fusesocPath)
                 .comment("Leave empty to resolve <code>fusesoc</code> from PATH.")

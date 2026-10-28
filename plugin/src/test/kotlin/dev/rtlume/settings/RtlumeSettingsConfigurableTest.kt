@@ -1,5 +1,6 @@
 package dev.rtlume.settings
 
+import com.intellij.openapi.options.Configurable
 import dev.rtlume.RtlumePlatformTestCase
 import dev.rtlume.lsp.RtlumeLspNotificationState
 
@@ -57,5 +58,10 @@ class RtlumeSettingsConfigurableTest : RtlumePlatformTestCase() {
             settings.benderPath = savedBender
             settings.fusesocPath = savedFusesoc
         }
+    }
+
+    /** PLAN.md §4 M18 runIde smoke: with NoScroll the page could not scroll and the fields below the fold were unreachable. */
+    fun testPageIsNotNoScroll() {
+        assertFalse("settings pages must scroll in a small window", Configurable.NoScroll::class.java.isAssignableFrom(RtlumeSettingsConfigurable::class.java))
     }
 }
