@@ -6122,6 +6122,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - ✅ runIde 重驗：900×700 下兩頁都捲得到底（Project 頁 Build file generator 最後一行說明、App 頁 Darkfield UVM 欄位都看得到），新標籤正確。兩個 configurable 測試 11/11、verifyPlugin IU／PY Compatible。
     - 冷讀第 1 輪（主對話記錄）：沒有要修的。採納建議補 `testPageIsNotNoScroll` 兩條（各測試類別一條）；`RtlumeProjectSettingsConfigurable` 裡過時的 `RtlumeSettingsConfigurable.kt:43` 改寫成 `RtlumeSettingsConfigurable.apply`。這是第 2 批。`instance is NoScroll` 在 final class 上會被 Kotlin 判成恆 false 而編譯失敗，所以改用 `Configurable.NoScroll::class.java.isAssignableFrom(...)`。兩個類別 13/13 綠。mutation（把 NoScroll 加回兩個類別）兩條都紅。
     - 冷讀第 2 輪（副本 `logs/m18/noscroll-batch2.diff`）：沒有要修的，**冷讀收斂**。建議的 mutation（經介面或父類間接加回、只加回一頁、assertFalse 換 assertTrue）不跑：`isAssignableFrom` 會沿整條繼承鏈檢查，兩條測試各自只看自己的類別。已知盲區：測試抓不到 `plugin.xml` 的 `instance=` 改指別的類別，也抓不到新增的第三個設定頁。這兩種情況目前都不補測試。
+    - 本機閘門綠。commit `6a5491e`，CI run `40620725667` 綠（2026-10-28，19m）。
+  - **M18 結案（2026-10-28）。** 接手點：從「之後的候選」挑下一個里程碑，開工前先派 surveyor。可以一起考慮的小修：設定頁說明文字折行（見上方「後續候選」）、`FilelistParser` 的 `$VAR` 展開時機（見下一條）。
     - ⚪ 後續候選（不在本次範圍）：說明文字用 `comment` 預設 `maxLineLength = 70` 硬折行，加上寬標籤欄，900×700 下兩頁都要水平捲才看得到右半。要修就把 `comment` 改成 `MAX_LINE_LENGTH_WORD_WRAP`，再跑一次冒煙。
   - （歷史）接手點（2026-10-28，context 過 150K）：冒煙還剩兩個情境，然後修 NoScroll。
     1. 冒煙目錄（已信任）：`/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/62d99d03-513d-42f5-9a9f-afb44891808b/scratchpad/bender-ok`。另外 `bender-fail`、`fusesoc-ok` 在同一層，內容可以複製過來用。抓視窗、點擊、捲動的 Swift 小工具原始碼在 `logs/m18/smoke/`（`swiftc -O x.swift -o x`；`wins <pid>`、`click x y [r]`、`scroll x y n`）。
