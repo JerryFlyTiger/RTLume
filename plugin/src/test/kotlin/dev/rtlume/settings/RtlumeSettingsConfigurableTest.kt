@@ -1,6 +1,9 @@
 package dev.rtlume.settings
 
 import com.intellij.openapi.options.Configurable
+import com.intellij.ui.dsl.builder.MAX_LINE_LENGTH_WORD_WRAP
+import com.intellij.ui.dsl.builder.components.DslLabel
+import com.intellij.ui.dsl.builder.components.DslLabelType
 import dev.rtlume.RtlumePlatformTestCase
 import dev.rtlume.lsp.RtlumeLspNotificationState
 
@@ -63,5 +66,48 @@ class RtlumeSettingsConfigurableTest : RtlumePlatformTestCase() {
     /** PLAN.md §4 M18 runIde smoke: with NoScroll the page could not scroll and the fields below the fold were unreachable. */
     fun testPageIsNotNoScroll() {
         assertFalse("settings pages must scroll in a small window", Configurable.NoScroll::class.java.isAssignableFrom(RtlumeSettingsConfigurable::class.java))
+    }
+
+    /** PLAN.md §4 M19-B: a fixed 70-column comment forced horizontal scrolling at 900x700; every comment must word-wrap to the page width. */
+    fun testEveryCommentWordWraps() {
+        val configurable = RtlumeSettingsConfigurable()
+        try {
+            val root = configurable.createComponent()
+            val comments = ArrayList<DslLabel>()
+            fun walk(c: java.awt.Component) {
+                if (c is DslLabel && c.type == DslLabelType.COMMENT) comments.add(c)
+                if (c is java.awt.Container) c.components.forEach(::walk)
+            }
+            walk(root)
+            assertTrue("expected the page to contain comments", comments.isNotEmpty())
+            for (c in comments) {
+                assertEquals("comment must word-wrap: ${c.userText}", MAX_LINE_LENGTH_WORD_WRAP, c.maxLineLength)
+            }
+        } finally {
+            configurable.disposeUIResources()
+        }
+    }
+
+    /** PLAN.md §4 M19-B: comments live in separate rows, so the fields must carry the comment text as accessibleDescription themselves. */
+    fun testCommentOnlyFieldsHaveAccessibleDescription() {
+        val configurable = RtlumeSettingsConfigurable()
+        try {
+            val root = configurable.createComponent()
+            val descriptions = ArrayList<String>()
+            fun walk(c: java.awt.Component) {
+                if (c is com.intellij.openapi.ui.TextFieldWithBrowseButton) {
+                    val d = c.accessibleContext.accessibleDescription
+                    if (!d.isNullOrEmpty()) descriptions.add(d)
+                }
+                if (c is java.awt.Container) c.components.forEach(::walk)
+            }
+            walk(root)
+            for (d in descriptions) assertFalse("accessibleDescription must be plain text: $d", d.contains('<'))
+            for (expected in listOf("waveform viewer", "Leave empty to not use Darkfield", "uvm-core")) {
+                assertTrue("a field must carry the accessibleDescription containing '$expected'; got $descriptions", descriptions.any { it.contains(expected) })
+            }
+        } finally {
+            configurable.disposeUIResources()
+        }
     }
 }

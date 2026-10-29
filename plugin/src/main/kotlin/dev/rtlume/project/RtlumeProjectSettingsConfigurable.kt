@@ -16,6 +16,7 @@ import com.intellij.ui.components.JBRadioButton
 import com.intellij.ui.components.JBTextField
 import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.Cell
+import com.intellij.ui.dsl.builder.MAX_LINE_LENGTH_WORD_WRAP
 import com.intellij.ui.dsl.builder.bindItem
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.bindText
@@ -93,7 +94,7 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
             row {
                 noneRadio = radioButton("None")
                     .bindSelected({ compilationSource == RtlumeCompilationSource.NONE }, { if (it) compilationSource = RtlumeCompilationSource.NONE })
-                    .comment("Shallow analysis only - no cross-file elaboration.")
+                    .comment("Shallow analysis only - no cross-file elaboration.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
             }
             row {
                 buildFileRadio = radioButton("Build file (.f)")
@@ -119,7 +120,7 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
                         { compilationSource == RtlumeCompilationSource.TOP_FILE },
                         { if (it) compilationSource = RtlumeCompilationSource.TOP_FILE },
                     )
-                    .comment("slang-server elaborates from this file and follows its own dependencies - no .f needed.")
+                    .comment("slang-server elaborates from this file and follows its own dependencies - no .f needed.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
             }
             indent {
                 row("Top file:") {
@@ -141,6 +142,7 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
                     "build file - files left out still get shallow (no-build-file) analysis, regardless of " +
                     "--single-unit (PLAN.md §4 M3a spec 6 real-server test: --single-unit made no observable " +
                     "difference once the files were already listed).",
+                maxLineLength = MAX_LINE_LENGTH_WORD_WRAP,
             )
         }
 
@@ -149,7 +151,7 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
                 .bindText(::definesText)
                 .align(AlignX.FILL)
                 .resizableColumn()
-                .comment("One per line: NAME or NAME=VALUE. Written only to .slang/local/server.json.")
+                .comment("One per line: NAME or NAME=VALUE. Written only to .slang/local/server.json.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
         }
 
         row("Format flagfile:") {
@@ -158,7 +160,7 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
                 project,
             ) { it.path }
                 .bindText(::formatFlagfilePath)
-                .comment("Optional verible-verilog-format --flagfile, e.g. for --indentation_spaces or --column_limit.")
+                .comment("Optional verible-verilog-format --flagfile, e.g. for --indentation_spaces or --column_limit.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
@@ -170,6 +172,7 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
                     "Runs on every highlighting pass, not just on save. Reads " +
                         "<code>.rules.verible_lint</code> from the project root if present. " +
                         "<code>.vh</code>/<code>.svh</code> headers are never linted standalone.",
+                    maxLineLength = MAX_LINE_LENGTH_WORD_WRAP,
                 )
         }
 
@@ -179,6 +182,7 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
                 .comment(
                     "Runs <code>verilator --lint-only</code> on the saved files. " +
                         "Requires build file (.f) mode: set the compilation source above to a build file.",
+                    maxLineLength = MAX_LINE_LENGTH_WORD_WRAP,
                 )
         }
 
@@ -211,7 +215,7 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
             row("FuseSoC target:") {
                 fusesocTargetField = textField()
                     .bindText(::fusesocTarget)
-                    .comment("Empty uses the core's default target.")
+                    .comment("Empty uses the core's default target.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
                     .align(AlignX.FILL)
                     .resizableColumn()
             }.enabledIf(generatorCombo.component.selectedValueIs(RtlumeFilelistGenerator.FUSESOC))
@@ -219,6 +223,7 @@ class RtlumeProjectSettingsConfigurable(private val project: Project) : BoundCon
                 comment(
                     "Run Tools | Generate Build File to write .slang/local/builds/rtlume-bender.f or " +
                         "rtlume-fusesoc.f and use it as the build file.",
+                    maxLineLength = MAX_LINE_LENGTH_WORD_WRAP,
                 )
             }
         }

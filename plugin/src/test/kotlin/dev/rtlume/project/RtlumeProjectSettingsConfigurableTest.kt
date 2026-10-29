@@ -1,6 +1,9 @@
 package dev.rtlume.project
 
 import com.intellij.openapi.options.Configurable
+import com.intellij.ui.dsl.builder.MAX_LINE_LENGTH_WORD_WRAP
+import com.intellij.ui.dsl.builder.components.DslLabel
+import com.intellij.ui.dsl.builder.components.DslLabelType
 import com.intellij.util.xmlb.SkipDefaultsSerializationFilter
 import com.intellij.util.xmlb.XmlSerializer
 import dev.rtlume.RtlumePlatformTestCase
@@ -140,5 +143,25 @@ class RtlumeProjectSettingsConfigurableTest : RtlumePlatformTestCase() {
     /** PLAN.md §4 M18 runIde smoke: with NoScroll the page could not scroll and the Build file generator section was unreachable. */
     fun testPageIsNotNoScroll() {
         assertFalse("settings pages must scroll in a small window", Configurable.NoScroll::class.java.isAssignableFrom(RtlumeProjectSettingsConfigurable::class.java))
+    }
+
+    /** PLAN.md §4 M19-B: a fixed 70-column comment forced horizontal scrolling at 900x700; every comment must word-wrap to the page width. */
+    fun testEveryCommentWordWraps() {
+        val configurable = RtlumeProjectSettingsConfigurable(project)
+        try {
+            val root = configurable.createComponent()
+            val comments = ArrayList<DslLabel>()
+            fun walk(c: java.awt.Component) {
+                if (c is DslLabel && c.type == DslLabelType.COMMENT) comments.add(c)
+                if (c is java.awt.Container) c.components.forEach(::walk)
+            }
+            walk(root)
+            assertTrue("expected the page to contain comments", comments.isNotEmpty())
+            for (c in comments) {
+                assertEquals("comment must word-wrap: ${c.userText}", MAX_LINE_LENGTH_WORD_WRAP, c.maxLineLength)
+            }
+        } finally {
+            configurable.disposeUIResources()
+        }
     }
 }

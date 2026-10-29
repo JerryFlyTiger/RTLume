@@ -6133,6 +6133,59 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     5. 之後 M18 結案。
   - 既有問題（之後另修）：`FilelistParser` 在 tokenize 之後才展開 `$VAR`，單引號裡也展開，和 slang 不一致（`FilelistParser.kt:98-99`）。含 `$` 的路徑在 iverilog run config 會被讀錯。
 
+### M19 — M18 留下的兩個小修（2026-10-29 開工）
+
+使用者 2026-10-29 說「請繼續」。M18 結案時接手點是「挑下一個里程碑」。主對話先做這兩個已知問題，理由：已知的正確性 bug 先於新功能；其他候選（內嵌 Surfer、schematic、FSM、cocotb、測試結果樹、Yosys）都比較大或缺前提，這兩件做完再挑。
+
+- **M19-A**：`FilelistParser` 的 `$VAR` 改在 tokenize 當中展開，對齊 slang（`CommandLine.cpp:227-330`、`OS.cpp:372-404`，slang commit `9d75946e0`）。規格 `logs/m19/spec-A.md`。
+  - 已查到的差異：引號外展開後要再切一次；單引號裡不展開；`$EMPTY` 單獨出現不產生參數；`$1X` 變數名可數字開頭；`\` 接換行要丟掉 `\`。
+- **M19-B**：兩個設定頁的 `comment(...)` 改 `MAX_LINE_LENGTH_WORD_WRAP`。規格 `logs/m19/spec-B.md`。收尾要 runIde 目視（900×700 不必水平捲動）。
+- 2026-10-29：A、B 兩個 implementer 平行派出（背景，不准 `git add`，兩者檔案不重疊）。
+- A 交件：`Tokenizer` 逐字元對齊 slang，刪 `ENV_VAR_PATTERN`／`substituteEnvVars`；新增 T1–T17＋`-D $DEFS`，舊實作下 13 條紅；filelist 套件全綠。T17 改寫後沒在舊實作下驗紅（mutation 時補）。副本 `logs/m19/A-batch1.diff`，冷讀第 1 輪已派（記錄 `logs/m19/A-review-round1.md`）。
+- A 冷讀第 1 輪（`logs/m19/A-review-round1.md`，mutation 清單 1–36 也在裡面）：token 層級零差異（reviewer 把兩邊翻成 Python 隨機比對 30 萬筆）。決定：
+  - F1（`$` 吃掉換行時後面 diagnostic 行號少算，這批造成的退化）修。
+  - F2–F8 補測試。F9：T17 舊實作也綠，「13 條紅」更正為 12 條。
+  - F10 不改：未加引號的 `$HOME` 值含空白會被切開，和 slang 一致，就是這次的目的。
+  - F11：收尾閘門一併跑 `FilelistRendererTest`、`RtlumeVerilatorLintServiceTest`、`RtlumeIverilogRunConfigurationProducerModuleTest`、`RealIverilogFilelistTest`。
+  - A 第 1 批已 `git add`。修復輪 1 已派（規格 `logs/m19/spec-A-fix1.md`，不准 `git add`）。
+- B 交件：20 處 `comment(` 全改 `MAX_LINE_LENGTH_WORD_WRAP`；平台結論靠 `javap` 反組譯（-1 時不加固定寬度，偏好寬上限 70 欄、最小 35 欄）；兩個類別各加 `testEveryCommentWordWraps`，手動 mutation 兩條紅；verifyPlugin IU／PY Compatible。副本 `logs/m19/B-batch1.diff`，冷讀第 1 輪已派（記錄 `logs/m19/B-review-round1.md`）。
+- A 修復輪 1 交件：F1 修 3 行（`parseEnvVar` 吃掉的原文裡數 `\n`）＋約 140 行測試；修前 4 條 F1 紅；101 tests 全綠（含 `FilelistRendererTest`）。副本 `logs/m19/A-fix1.diff`。
+- A 冷讀第 2 輪（`logs/m19/A-review-round2.md`，mutation 清單 1–49 也在裡面）：F1 修法沒 bug，沒有擋 commit 的。決定：
+  - R2-1–R2-4 補測試（頂層 `line++` 在 `/* */`／單引號／雙引號三處、遞迴不計行守衛三處、雙引號 `$` 的 `expand &&` 與 `i < n`、`//` 在 `\r` 結束）。
+  - R2-5、R2-6 順手補（成本一行測試）：`a$\r\n'x` 第 2 行；`a.sv \# b.sv` → `[a.sv, #, b.sv]`。
+  - R2-7 不修：`-D ''` → `"" to null` 是既有行為（舊 tokenizer 一樣），slang 會報預處理錯誤；測試註解補一句即可。丟掉空名稱 define 另議。
+  - R2-8、R2-10 不修（等價變異／已由 F1d 擋住）。R2-9 不修。
+  - A 修復輪 1 已 `git add`（A 兩批都冷讀過）。
+- B 冷讀第 1 輪（`logs/m19/B-review-round1.md`，runIde 目視清單 1–9、mutation A1–A8／B1–B3 都在裡面）：程式沒錯，但 **F1：word wrap 多半不能消除 900×700 的水平捲動**（-1 時偏好寬度仍是 min(原生, 70 欄)，捲動窗格只看偏好寬度；估算帶標籤長註解列約 760–815 px，viewport 約 640–685 px）。信心約 70%，要 runIde 定案。其他：F2（寬視窗拉成單行，外觀取捨）、F3（不鎖數量，不修）、F4（測試用 internal `DslLabel`，可接受）、F5（多行呼叫的 `maxLineLength` 縮排多一層，下一輪順手修）。B 第 1 批**尚未 stage**。
+- **接手點（2026-10-29，context 過 150K）**：
+  1. 先做 B 的 runIde 目視（清單在 `B-review-round1.md`）。冒煙專案要重建在新 session 的 scratchpad（舊的會找不到）：一個資料夾放 `rtl/top.sv`，不要放 `.slang/`。Swift 小工具從 `logs/m18/smoke/*.swift` 重編。`./gradlew :plugin:runIde --args=<dir>`（背景、包 `timeout`）。等 IDE 起來別寫 `until grep` 等 log 字串（這次寫的條件從未成立，空等 5 分鐘）；改成 `pgrep -f com.intellij.idea.Main` 加 wins 工具抓到視窗為止。
+  2. runIde 結果決定 B：
+     - 沒有水平捲軸 → B 第 1 批 `git add`，F5 縮排順手修後交冷讀。
+     - 仍有捲軸（reviewer 預測）→ 改做法：長註解移到欄位下方獨立的 `row { comment(...) }`，或改固定較小的 `maxLineLength`（約 40）並改測試。不要用 internal 的 `PREFERRED_COLUMNS_LABEL_WORD_WRAP`，也不要加回 `NoScroll`。派新 implementer，改完再 runIde。
+  3. 同時派新 implementer 做 A 修復輪 2（上面 R2-1–R2-6 的測試，加 R2-7 的註解），交冷讀第 3 輪（只給修復輪 2 的 diff）。
+  4. 收斂後主對話跑 mutation（A 清單 `A-review-round2.md` 的 1–49；B 清單 A1–A8、B1–B3），閘門加跑 F11 那四個類別 → commit → push → 看 CI。
+
+- 2026-10-29 /clear 後：
+  - A 修復輪 2 交件（只動測試，14 條，每條 mutation 自驗紅）。副本 `logs/m19/A-fix2.diff`。冷讀第 3 輪（`logs/m19/A-review-round3.md`，mutation M1–M20 在裡面）：沒有擋 commit 的。R3-1、R3-2（`\r` 計行、遞迴內 `:375`／`:435` 的 `diagLine()`）不修，R3-4 不修。**A 冷讀收斂**，三批都已 `git add`。
+  - B runIde 目視（900×700，Safe Mode 開冒煙專案）：**F1 成立**。App 頁有水平捲軸，外部波形檢視器、darkfield-lsp、Darkfield UVM 三則註解右半被切。Project 頁沒有水平捲軸。
+  - B 第 1 批已 `git add`。B 修復輪 1（規格 `logs/m19/spec-B-fix1.md`：三則長註解搬到獨立 `row { comment(...) }`＋F5 縮排）implementer 已派（背景，不准 `git add`；交件後 `git diff -- plugin` = B 第 2 批，未冷讀）。之後：冷讀 → runIde 再看一次 → mutation → 閘門 → commit。
+  - B 修復輪 1 交件：三則長註解改成獨立 row comment、F5 縮排。測試綠、verifyPlugin 兩平台 Compatible（experimental 4）。規格寫的 mutation「拿掉 `maxLineLength`」無效（`Row.comment` 預設就是 word wrap），改 `= 70` 才紅。副本 `logs/m19/B-fix1.diff`（unstaged，= B 第 2 批）。
+  - runIde 再看（900×700）：App 頁**沒有水平捲軸**，三則註解完整換行，從標籤欄左緣開始排。B 冷讀第 2 輪已派（記錄 `logs/m19/B-review-round2.md`）。
+  - A mutation runner（規格 `logs/m19/spec-mutation-runner-A.md`，只寫＋dry-run）implementer 已派。
+  - A mutation runner 交件：`logs/m19/mutation-runner-A.py`，65 條（EXPSURV 10），dry-run 全過，去重對照在檔頭。expect 是清單，出現 `KILLED_OTHER` 要看哪一項沒對到（最可能是 r1-27a、r1-25）。主對話實跑中，log `logs/m19/A-mutation-run.log`。
+  - **接手點（2026-10-29，context 過 150K）**：
+    1. ✅ A mutation 電池跑完：65 條，killed 55，EXPSURV 10 都存活，沒有意外（`logs/m19/A-mutation-results.md`）。原步驟：看 `logs/m19/A-mutation-run.log` 的 SUMMARY。先確認 `logs/m19/mut-A/MUTATION_IN_PROGRESS` 不存在、`git diff -- plugin/src/main/kotlin/dev/rtlume/run/filelist` 為空（runner 中斷時要先還原）。意外存活／KILLED_OTHER 逐條判斷，結果寫進 `logs/m19/A-mutation-results.md`。
+    2. ✅ B 冷讀第 2 輪做完（`logs/m19/B-review-round2.md` 末段「主對話決定」）：沒有擋 commit 的。B 第 2 批已 `git add`。**下一步：派新 implementer 做 B 修復輪 2**（F1 `.accessibleDescription`、F2 `//` 註解、F5 拿掉 `!!`；不准 `git add`），交件後 `git diff -- plugin` = B 第 3 批，交冷讀第 3 輪（只給這批）。F3：App 頁 900 寬只剩約 20–30 px 餘裕，字體放大可能再出現水平捲軸，不改。
+       原步驟：B 冷讀第 2 輪結果在 `logs/m19/B-review-round2.md`（`git diff -- plugin` = B 第 2 批，未冷讀直到該檔出現）。收斂後 `git add` 兩個設定頁檔，跑 B mutation（`B-review-round1.md` 的 A1、A4、A7、A8、B1–B3＋`B-review-round2.md` 的 M2、M3、M5；A5、A6、round2 M4 是等價變異不跑）。
+    3. 閘門：`./dev/gate.sh`，另加跑 F11 那四個類別（`FilelistRendererTest`、`RtlumeVerilatorLintServiceTest`、`RtlumeIverilogRunConfigurationProducerModuleTest`、`RealIverilogFilelistTest`），看測試 XML 確認 `FilelistParserTest` 99 個全過 → commit（A、B 可分兩個 commit）→ push → 看 CI。
+  - 2026-10-29 第二次 /clear 後：B 修復輪 2 implementer 已派（規格 `logs/m19/spec-B-fix2.md`，背景，不准 `git add`）。交件後 `git diff -- plugin` = B 第 3 批，副本 `logs/m19/B-fix2.diff`，交冷讀第 3 輪（記錄 `logs/m19/B-review-round3.md`）。F3 記錄：App 頁 900 寬只剩約 20–30 px 餘裕。
+  - B 修復輪 2 交件，冷讀第 3 輪（`B-review-round3.md`）沒有擋 commit 的。主對話修 G2（`private`）、G3（註解）、`:152` 的 `!!`（第 2 輪 F5 說它沒有警告是錯的），冷讀第 4 輪（`B-review-round4.md`）指出註解的「70 字」會誤導，主對話再改註解，冷讀第 5 輪（`B-review-round5.md`）沒有發現。**B 冷讀收斂，五批都已 `git add`。** 決定都在各輪記錄末段。
+  - B mutation：`logs/m19/mutation-runner-B.py`（30 條，含 EXPSURV 2 條：r3-6 Regex 等價、r2-M1 折回欄位加 WORD_WRAP＝已知缺口）。log `logs/m19/B-mutation-run.log`，每條 log 在 `logs/m19/mut-B/`。中斷時 `logs/m19/mut-B/MUTATION_IN_PROGRESS` 會留著，原檔備份是同目錄的 `*.orig`。
+  - B mutation 跑完：KILLED 28，EXPSURV 2，沒有意外（`logs/m19/B-mutation-results.md`）。
+  - 閘門 `./dev/gate.sh` 綠（`logs/m19/gate.log`，兩平台 Compatible，experimental 4）。F11 四類別＋`FilelistParserTest` 單獨重跑，XML 確認：12／52／18／4／99 個，0 skipped、0 failed。
+  - A、B 分兩個 commit。push 後看 CI。
+  - runIde 備註：scratchpad 冒煙專案這次也跳 Trust 對話框（沒有 `.slang/`）。按「Preview in Safe Mode」就能看設定頁。`screencapture -l` 要加 `-o`，否則陰影讓座標偏移。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。

@@ -5,15 +5,34 @@ import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.project.ProjectManager
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.Cell
+import com.intellij.ui.dsl.builder.MAX_LINE_LENGTH_WORD_WRAP
 import com.intellij.ui.dsl.builder.bindText
 import com.intellij.ui.dsl.builder.panel
 import dev.rtlume.lsp.RtlumeLspIntegrationProvider
 import dev.rtlume.lsp.RtlumeLspNotificationState
 import org.jetbrains.annotations.TestOnly
+
+private const val WAVEFORM_VIEWER_COMMENT =
+    "Used to open <code>.vcd</code>/<code>.fst</code> files when slang-server's " +
+        "waveform viewer (Surfer, via WCP) isn't available. Leave empty to open with " +
+        "the system's default program instead."
+
+private const val DARKFIELD_LSP_COMMENT =
+    "Leave empty to not use Darkfield (it is never looked up on PATH). When set, the " +
+        "language server is started through darkfield-lsp, which wraps slang-server."
+
+private const val DARKFIELD_UVM_SRC_COMMENT =
+    "The <code>src</code> directory of uvm-core, passed to darkfield-lsp as <code>--uvm-src</code>. " +
+        "Leave empty to not pass it. Ignored by Darkfield when the project root has a " +
+        "<code>.darkfield.json</code>; has no effect while the darkfield-lsp path is empty."
+
+/** Row comments are separate rows (see the comment in [RtlumeSettingsConfigurable.createPanel]), so the field's accessible description is set by hand. */
+private fun plainAccessibleText(htmlComment: String): String = StringUtil.removeHtmlTags(htmlComment)
 
 /**
  * Settings -> Languages & Frameworks -> RTLume (PLAN.md §4 M2 spec 1). For
@@ -39,92 +58,95 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume") {
         row("slang-server path:") {
             textFieldWithBrowseButton("Select slang-server Executable")
                 .bindText(settings::slangServerPath)
-                .comment("Leave empty to use the copy bundled with this plugin, otherwise PATH.")
+                .comment("Leave empty to use the copy bundled with this plugin, otherwise PATH.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
         row("verible-verilog-format path:") {
             textFieldWithBrowseButton("Select verible-verilog-format Executable")
                 .bindText(settings::veribleFormatPath)
-                .comment("Leave empty to use the copy bundled with this plugin, otherwise PATH.")
+                .comment("Leave empty to use the copy bundled with this plugin, otherwise PATH.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
         row("verible-verilog-lint path:") {
             textFieldWithBrowseButton("Select verible-verilog-lint Executable")
                 .bindText(settings::veribleLintPath)
-                .comment("Leave empty to use the copy bundled with this plugin, otherwise PATH.")
+                .comment("Leave empty to use the copy bundled with this plugin, otherwise PATH.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
         row("iverilog path:") {
             textFieldWithBrowseButton("Select iverilog Executable")
                 .bindText(settings::iverilogPath)
-                .comment("Leave empty to resolve <code>iverilog</code> from PATH.")
+                .comment("Leave empty to resolve <code>iverilog</code> from PATH.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
         row("verilator path:") {
             textFieldWithBrowseButton("Select verilator Executable")
                 .bindText(settings::verilatorPath)
-                .comment("Leave empty to resolve <code>verilator</code> from PATH.")
+                .comment("Leave empty to resolve <code>verilator</code> from PATH.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
         row("Bender path:") {
             benderField = textFieldWithBrowseButton("Select Bender Executable")
                 .bindText(settings::benderPath)
-                .comment("Leave empty to resolve <code>bender</code> from PATH.")
+                .comment("Leave empty to resolve <code>bender</code> from PATH.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
         row("FuseSoC path:") {
             fusesocField = textFieldWithBrowseButton("Select FuseSoC Executable")
                 .bindText(settings::fusesocPath)
-                .comment("Leave empty to resolve <code>fusesoc</code> from PATH.")
+                .comment("Leave empty to resolve <code>fusesoc</code> from PATH.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
         row("vvp path:") {
             textFieldWithBrowseButton("Select vvp Executable")
                 .bindText(settings::vvpPath)
-                .comment("Leave empty to resolve <code>vvp</code> from PATH.")
+                .comment("Leave empty to resolve <code>vvp</code> from PATH.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
                 .align(AlignX.FILL)
                 .resizableColumn()
         }
         row("External waveform viewer path:") {
             textFieldWithBrowseButton("Select External Waveform Viewer Executable")
                 .bindText(settings::externalWaveformViewerPath)
-                .comment(
-                    "Used to open <code>.vcd</code>/<code>.fst</code> files when slang-server's " +
-                        "waveform viewer (Surfer, via WCP) isn't available. Leave empty to open with " +
-                        "the system's default program instead.",
-                )
+                .accessibleDescription(plainAccessibleText(WAVEFORM_VIEWER_COMMENT))
                 .align(AlignX.FILL)
                 .resizableColumn()
+        }
+        // On a labelled row, .comment() widens the page to label column + comment (up to 70 columns
+        // even with MAX_LINE_LENGTH_WORD_WRAP), so 900x700 scrolled horizontally (M19-B runIde). Keep
+        // long comments as full-width rows. Any enabledIf/visibleIf on the field above goes here too.
+        row {
+            comment(WAVEFORM_VIEWER_COMMENT, maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
         }
         row("darkfield-lsp path:") {
             textFieldWithBrowseButton("Select darkfield-lsp Executable")
                 .bindText(settings::darkfieldLspPath)
-                .comment(
-                    "Leave empty to not use Darkfield (it is never looked up on PATH). When set, the " +
-                        "language server is started through darkfield-lsp, which wraps slang-server.",
-                )
+                .accessibleDescription(plainAccessibleText(DARKFIELD_LSP_COMMENT))
                 .align(AlignX.FILL)
                 .resizableColumn()
+        }
+        // Same as above: separate comment row; keep enabledIf/visibleIf in sync.
+        row {
+            comment(DARKFIELD_LSP_COMMENT, maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
         }
         row("Darkfield UVM source directory:") {
             textFieldWithBrowseButton(
                 FileChooserDescriptorFactory.createSingleFolderDescriptor().withTitle("Select UVM Source Directory"),
             )
                 .bindText(settings::darkfieldUvmSrcPath)
-                .comment(
-                    "The <code>src</code> directory of uvm-core, passed to darkfield-lsp as <code>--uvm-src</code>. " +
-                        "Leave empty to not pass it. Ignored by Darkfield when the project root has a " +
-                        "<code>.darkfield.json</code>; has no effect while the darkfield-lsp path is empty.",
-                )
+                .accessibleDescription(plainAccessibleText(DARKFIELD_UVM_SRC_COMMENT))
                 .align(AlignX.FILL)
                 .resizableColumn()
+        }
+        // Same as above.
+        row {
+            comment(DARKFIELD_UVM_SRC_COMMENT, maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
         }
     }
 
