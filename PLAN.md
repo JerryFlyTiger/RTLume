@@ -6183,7 +6183,9 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - B mutation：`logs/m19/mutation-runner-B.py`（30 條，含 EXPSURV 2 條：r3-6 Regex 等價、r2-M1 折回欄位加 WORD_WRAP＝已知缺口）。log `logs/m19/B-mutation-run.log`，每條 log 在 `logs/m19/mut-B/`。中斷時 `logs/m19/mut-B/MUTATION_IN_PROGRESS` 會留著，原檔備份是同目錄的 `*.orig`。
   - B mutation 跑完：KILLED 28，EXPSURV 2，沒有意外（`logs/m19/B-mutation-results.md`）。
   - 閘門 `./dev/gate.sh` 綠（`logs/m19/gate.log`，兩平台 Compatible，experimental 4）。F11 四類別＋`FilelistParserTest` 單獨重跑，XML 確認：12／52／18／4／99 個，0 skipped、0 failed。
-  - A、B 分兩個 commit。push 後看 CI。
+  - A、B 分兩個 commit（`09da82e`、`8bb4cc1`），push，CI run 40855942486 綠。**M19 結案。**
+  - 接手點：挑下一個里程碑。候選見 M19 開頭那段（內嵌 Surfer、schematic、FSM、cocotb、測試結果樹、Yosys）。
+  - 已知缺口（記錄，不修）：長註解折回欄位並保留 WORD_WRAP 時測試擋不住，只有 runIde 900×700 看得到；三個欄位的 accessibleDescription 對調觀測不到；App 頁 900 寬餘裕約 20–30 px；`-D ''` 給出空名稱 define（R2-7，另議）。
   - runIde 備註：scratchpad 冒煙專案這次也跳 Trust 對話框（沒有 `.slang/`）。按「Preview in Safe Mode」就能看設定頁。`screencapture -l` 要加 `-o`，否則陰影讓座標偏移。
 
 ### M8 — 淺層 PSI（有證據才做）
