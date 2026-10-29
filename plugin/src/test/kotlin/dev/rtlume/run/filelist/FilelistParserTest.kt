@@ -338,6 +338,375 @@ class FilelistParserTest {
         assertEquals(listOf("/proj/x/a.sv", "/proj/y/b.sv"), fl.files)
     }
 
+    // M19-A: `$VAR` is expanded inside tokenize, not after it. Slang line
+    // numbers below refer to CommandLine.cpp (external/slang, 9d75946e0) and
+    // OS.cpp unless noted.
+
+    private fun filesOf(content: String, env: Map<String, String> = emptyMap()): Filelist =
+        parser(mapOf("top.f" to content), env).parse(Paths.get("top.f"))
+
+    @Test
+    fun `T1 single quotes do not expand`() {
+        // CommandLine.cpp:303-311 - single-quote loop has no `$` branch.
+        assertEquals(listOf("/proj/\$FOO/a.sv"), filesOf("'\$FOO/a.sv'", mapOf("FOO" to "sub")).files)
+    }
+
+    @Test
+    fun `T2 double quotes expand`() {
+        // CommandLine.cpp:324-325.
+        assertEquals(listOf("/proj/sub/a.sv"), filesOf("\"\$FOO/a.sv\"", mapOf("FOO" to "sub")).files)
+    }
+
+    @Test
+    fun `T3 unquoted expansion is re-tokenized on whitespace`() {
+        // CommandLine.cpp:274-287 - result goes through tokenize().
+        assertEquals(
+            listOf("/proj/a.sv", "/proj/b.sv"),
+            filesOf("\$SRCS", mapOf("SRCS" to "a.sv b.sv")).files,
+        )
+    }
+
+    @Test
+    fun `T4 quoted expansion stays one argument`() {
+        // CommandLine.cpp:324-325 appends the value without splitting.
+        assertEquals(listOf("/proj/a b.sv"), filesOf("\"\$SRCS\"", mapOf("SRCS" to "a b.sv")).files)
+    }
+
+    @Test
+    fun `T5 empty unquoted expansion yields no argument`() {
+        // CommandLine.cpp:274-287 never calls setPending for `$`; an empty
+        // value tokenizes to nothing. An empty-string arg would land in
+        // `files` as "/proj" (resolveAgainst of ""), so `files` is the real
+        // guard here. The `unknownArgs` assertion below is NOT a primary guard
+        // (an empty token never lands there); see the `--timescale` test.
+        val fl = filesOf("\$EMPTY a.sv", mapOf("EMPTY" to ""))
+        assertEquals(listOf("/proj/a.sv"), fl.files)
+        assertTrue(fl.unknownArgs.isEmpty())
+    }
+
+    @Test
+    fun `T5b empty unquoted expansion before a flag does not disturb it`() {
+        val fl = filesOf("\$EMPTY -x a.sv", mapOf("EMPTY" to ""))
+        assertEquals(listOf("/proj/a.sv"), fl.files)
+        assertEquals(listOf("-x"), fl.unknownArgs)
+    }
+
+    @Test
+    fun `T5c empty expansion inside double quotes is an empty argument`() {
+        // CommandLine.cpp:300 setPending on the opening quote.
+        assertEquals(listOf("/proj"), filesOf("\"\$EMPTY\"", mapOf("EMPTY" to "")).files)
+    }
+
+    @Test
+    fun `T6 backslash-escaped dollar is literal`() {
+        // CommandLine.cpp:291-294 runs after the `$` check but the current
+        // char is `\`, so the `$` is appended as the escaped character.
+        assertEquals(listOf("/proj/\$FOO/a.sv"), filesOf("\\\$FOO/a.sv", mapOf("FOO" to "sub")).files)
+    }
+
+    @Test
+    fun `T7 variable name may start with a digit`() {
+        // OS.cpp:394 isValidCIdChar (alphanumeric or underscore).
+        assertEquals(listOf("/proj/d/a.sv"), filesOf("\$1X/a.sv", mapOf("1X" to "d")).files)
+    }
+
+    @Test
+    fun `T8 unclosed brace eats the rest of the buffer and is literal`() {
+        // OS.cpp:382-392 collects to end of buffer (including the space) and
+        // returns "${UNCLOSED a.sv"; the re-tokenize then splits on the space.
+        val fl = filesOf("\${UNCLOSED a.sv")
+        assertEquals(listOf("/proj/\${UNCLOSED", "/proj/a.sv"), fl.files)
+        assertTrue(fl.diagnostics.isEmpty())
+    }
+
+    @Test
+    fun `T9 expansion continues the pending token`() {
+        // CommandLine.cpp:274-287 reuses the builder: `pre` + first word.
+        assertEquals(listOf("/proj/prex", "/proj/y"), filesOf("pre\$V", mapOf("V" to "x y")).files)
+    }
+
+    @Test
+    fun `T10 quotes inside the value take effect on re-tokenize`() {
+        // CommandLine.cpp:284 recursive tokenize still handles quotes.
+        assertEquals(listOf("/proj/a b.sv"), filesOf("\$V", mapOf("V" to "'a b.sv'")).files)
+    }
+
+    @Test
+    fun `T11 expansion is not recursive`() {
+        // CommandLine.cpp:282 newOptions.expandEnvVars = false.
+        assertEquals(
+            listOf("/proj/\$W"),
+            filesOf("\$V", mapOf("V" to "\$W", "W" to "bad")).files,
+        )
+    }
+
+    @Test
+    fun `T12 backslash-newline is a line continuation`() {
+        // CommandLine.cpp:292 - `\` before a newline is dropped, the newline
+        // then separates arguments.
+        assertEquals(listOf("/proj/a.sv", "/proj/b.sv"), filesOf("a.sv \\\nb.sv").files)
+    }
+
+    @Test
+    fun `T12b backslash-newline directly after a token still splits`() {
+        assertEquals(listOf("/proj/a.sv", "/proj/b.sv"), filesOf("a.sv\\\nb.sv").files)
+    }
+
+    @Test
+    fun `T13 dollar as last character is literal`() {
+        // CommandLine.cpp:274 requires ptr != end.
+        assertEquals(listOf("/proj/a\$"), filesOf("a\$").files)
+    }
+
+    @Test
+    fun `T14 comment inside expanded value applies`() {
+        // CommandLine.cpp:243 `#` is a comment in the recursive tokenize too.
+        assertEquals(listOf("/proj/a"), filesOf("\$V", mapOf("V" to "a#b")).files)
+    }
+
+    @Test
+    fun `T15 dollar followed by non-name char returns dollar plus that char`() {
+        // OS.cpp:402-404; the eaten char is re-tokenized (here a space).
+        assertEquals(listOf("/proj/$", "/proj/a.sv"), filesOf("\$ a.sv").files)
+    }
+
+    @Test
+    fun `T16 vertical tab and form feed separate arguments`() {
+        // CharInfo.h:47-58 isWhitespace.
+        assertEquals(listOf("/proj/a.sv", "/proj/b.sv", "/proj/c.sv"), filesOf("a.sv\u000Bb.sv\u000Cc.sv").files)
+    }
+
+    @Test
+    fun `T17 undefined variable inside double quotes is still reported`() {
+        // Regression guard only: the pre-M19 regex implementation also passes this.
+        val fl = filesOf("\"x\$MISSING.sv\"")
+        assertEquals(listOf("/proj/x.sv"), fl.files)
+        assertTrue(fl.diagnostics.any { it.message.contains("MISSING") })
+    }
+
+    @Test
+    fun `dash-D takes an expanded value`() {
+        val fl = filesOf("-D \$DEFS", mapOf("DEFS" to "A=1"))
+        assertEquals(mapOf("A" to "1"), fl.defines)
+        assertTrue(fl.unknownArgs.isEmpty())
+    }
+
+    // --- M19-A fix round 1 -----------------------------------------------------
+
+    private fun unterminated(fl: Filelist) = fl.diagnostics.filter { it.message.contains("unterminated") }
+
+    @Test
+    fun `F1 dollar eating a newline still counts the line`() {
+        // parseEnvVar (OS.cpp:402-404) eats the `\n` after `$`; the tokenizer must still count it.
+        val d = unterminated(filesOf("a\$\n'x")).single()
+        assertEquals(2, d.line)
+    }
+
+    @Test
+    fun `F1 dollar eating a newline before a double quote`() {
+        val d = unterminated(filesOf("a.sv \$\nb.sv \"unterminated")).single()
+        assertEquals(2, d.line)
+    }
+
+    @Test
+    fun `F1 newline inside braced variable name is counted`() {
+        val d = unterminated(filesOf("x \${A\nB} y\n'unt")).single()
+        assertEquals(3, d.line)
+    }
+
+    @Test
+    fun `F1 unterminated brace swallowing the rest reports the dollar line`() {
+        // Spec 9: diagnostics inside an expanded value use the `$` line, even
+        // though the swallowed text spans lines 1-3.
+        val d = unterminated(filesOf("-I \${UNCLOSED\nfoo\n'unt")).single()
+        assertEquals(1, d.line)
+    }
+
+    @Test
+    fun `F1 newline eaten by dollar inside double quotes is counted`() {
+        val d = unterminated(filesOf("\"a\$\n\"\n'x")).single()
+        assertEquals(3, d.line)
+    }
+
+    @Test
+    fun `F1 unterminated quote in expanded value reports the dollar line`() {
+        val d = unterminated(filesOf("\n\n\$V", mapOf("V" to "'x"))).single()
+        assertEquals(3, d.line)
+    }
+
+    // --- M19-A fix round 2 -----------------------------------------------------
+
+    @Test
+    fun `R2-1 newline inside block comment is counted`() {
+        assertEquals(3, unterminated(filesOf("/* a\nb */\n'x")).single().line)
+    }
+
+    @Test
+    fun `R2-1 newline inside single quotes is counted`() {
+        assertEquals(3, unterminated(filesOf("'a\nb'\n\"x")).single().line)
+    }
+
+    @Test
+    fun `R2-1 newline inside double quotes is counted`() {
+        assertEquals(3, unterminated(filesOf("\"a\nb\"\n'x")).single().line)
+    }
+
+    @Test
+    fun `R2-1 unterminated block comment reports its line`() {
+        val d = unterminated(filesOf("a.sv\n/* x")).single()
+        assertTrue(d.message.contains("/* comment"))
+        assertEquals(2, d.line)
+    }
+
+    @Test
+    fun `R2-2 newline in expanded block comment is not counted`() {
+        assertEquals(2, unterminated(filesOf("\$V\n'x", mapOf("V" to "/*\n*/"))).single().line)
+    }
+
+    @Test
+    fun `R2-2 newline in expanded single quotes is not counted`() {
+        assertEquals(2, unterminated(filesOf("\$V\n\"x", mapOf("V" to "'a\nb'"))).single().line)
+    }
+
+    @Test
+    fun `R2-2 newline in expanded double quotes is not counted`() {
+        assertEquals(2, unterminated(filesOf("\$V\n'x", mapOf("V" to "\"a\nb\""))).single().line)
+    }
+
+    @Test
+    fun `R2-2 newline in expanded whitespace is not counted`() {
+        assertEquals(2, unterminated(filesOf("\$V\n'x", mapOf("V" to "a\nb"))).single().line)
+    }
+
+    @Test
+    fun `R2-3 dollar inside double quotes of an expanded value is not expanded`() {
+        val fl = filesOf("\$V", mapOf("V" to "\"\$W\"", "W" to "bad"))
+        assertEquals(listOf("/proj/\$W"), fl.files)
+    }
+
+    @Test
+    fun `R2-3 dollar as last char inside double quotes does not throw`() {
+        val fl = filesOf("\"abc\$")
+        assertEquals(listOf("/proj/abc\$"), fl.files)
+        val d = unterminated(fl).single()
+        assertEquals("unterminated \" quote", d.message)
+        assertEquals(1, d.line)
+    }
+
+    @Test
+    fun `R2-4 double slash comment ends at a bare CR`() {
+        assertEquals(listOf("/proj/a", "/proj/b.sv"), filesOf("a // c\rb.sv").files)
+    }
+
+    @Test
+    fun `R2-5 only LF counts as a line after dollar eats CRLF`() {
+        assertEquals(2, unterminated(filesOf("a\$\r\n'x")).single().line)
+    }
+
+    @Test
+    fun `R2-5 only LF counts as a line after dollar eats CRLF inside double quotes`() {
+        assertEquals(3, unterminated(filesOf("\"a\$\r\n\"\n'x")).single().line)
+    }
+
+    @Test
+    fun `R2-6 token made only of an escaped character is kept`() {
+        assertEquals(listOf("/proj/a.sv", "/proj/#", "/proj/b.sv"), filesOf("a.sv \\# b.sv").files)
+    }
+
+    @Test
+    fun `F2 empty quotes are empty arguments`() {
+        // CommandLine.cpp:297-299 setPending on the opening quote.
+        assertEquals(listOf("/proj"), filesOf("\"\"").files)
+        assertEquals(listOf("/proj"), filesOf("''").files)
+    }
+
+    @Test
+    fun `F2 dash-D with empty quotes defines the empty name`() {
+        // addDefine("") stores key "" with a null value.
+        // slang rejects an empty define name during preprocessing; this only pins
+        // pass-through as-is, it is not the intended semantics.
+        assertEquals(mapOf("" to null), filesOf("-D ''").defines)
+    }
+
+    @Test
+    fun `F3 CRLF line continuation`() {
+        assertEquals(listOf("/proj/a.sv", "/proj/b.sv"), filesOf("a.sv \\\r\nb.sv").files)
+    }
+
+    @Test
+    fun `F3 trailing backslash at end of file is dropped`() {
+        assertEquals(listOf("/proj/a.sv"), filesOf("a.sv \\").files)
+    }
+
+    @Test
+    fun `F4 NUL and bare CR separate arguments`() {
+        assertEquals(listOf("/proj/a.sv", "/proj/b.sv"), filesOf("a.sv\u0000b.sv").files)
+        assertEquals(listOf("/proj/a.sv", "/proj/b.sv"), filesOf("a.sv\rb.sv").files)
+    }
+
+    @Test
+    fun `F5 unterminated single quote message and line`() {
+        val d = unterminated(filesOf("a.sv\n'x")).single()
+        assertEquals("unterminated ' quote", d.message)
+        assertEquals(2, d.line)
+    }
+
+    @Test
+    fun `F5 unterminated double quote message and line`() {
+        val d = unterminated(filesOf("a.sv\n\"x")).single()
+        assertEquals("unterminated \" quote", d.message)
+        assertEquals(2, d.line)
+    }
+
+    @Test
+    fun `F6 variable names may be lowercase and contain underscore`() {
+        assertEquals(listOf("/proj/sub/a.sv"), filesOf("\$my_var/a.sv", mapOf("my_var" to "sub")).files)
+    }
+
+    @Test
+    fun `F7 backslash dollar inside double quotes is not an escape`() {
+        // Only `\\` and `\"` escape inside double quotes; `\` stays, `$` expands.
+        assertEquals(listOf("/proj/\\sub"), filesOf("\"\\\$FOO\"", mapOf("FOO" to "sub")).files)
+    }
+
+    @Test
+    fun `F7 dollar quote eats the closing quote`() {
+        // Spec 2: parseEnvVar eats the `"`, giving token `$"` and an unterminated quote.
+        val fl = filesOf("\"\$\"")
+        assertEquals(listOf("/proj/$\""), fl.files)
+        val d = unterminated(fl).single()
+        assertEquals("unterminated \" quote", d.message)
+        assertEquals(1, d.line)
+    }
+
+    @Test
+    fun `F7 expanded slash-slash continues the pending token`() {
+        assertEquals(listOf("-Xpre//x"), filesOf("-Xpre\$V", mapOf("V" to "//x")).unknownArgs)
+    }
+
+    @Test
+    fun `F7 unterminated paren variable swallows the rest`() {
+        assertEquals(listOf("/proj/\$(UNCLOSED", "/proj/a.sv"), filesOf("\$(UNCLOSED a.sv").files)
+    }
+
+    @Test
+    fun `F7 buffer ending in a lone slash`() {
+        assertEquals(listOf("/proj/a.sv", "/"), filesOf("a.sv /").files)
+    }
+
+    @Test
+    fun `F7 hash comment ends at a bare CR`() {
+        assertEquals(listOf("/proj/a", "/proj/b.sv"), filesOf("a # c\rb.sv").files)
+    }
+
+    @Test
+    fun `F8 empty expansion as a flag value does not create an empty value`() {
+        // `$EMPTY` yields no argument, so `a.sv` becomes the value of `--timescale`.
+        val fl = filesOf("--timescale \$EMPTY a.sv", mapOf("EMPTY" to ""))
+        assertEquals(listOf("--timescale", "a.sv"), fl.unknownArgs)
+        assertTrue(fl.files.isEmpty())
+    }
+
     // --- unknown / slang-only args ------------------------------------------------
 
     @Test

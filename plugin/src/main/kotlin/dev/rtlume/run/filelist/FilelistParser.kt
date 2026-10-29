@@ -95,8 +95,7 @@ class FilelistParser(
             }
 
             stack.add(absPath)
-            val rawTokens = tokenize(content, absPath, diagnostics)
-            val tokens = rawTokens.map { substituteEnvVars(it, env, absPath, diagnostics) }
+            val tokens = tokenize(content, absPath, env, diagnostics)
 
             var idx = 0
             fun nextArg(flagLine: String): String? {
@@ -242,152 +241,203 @@ private fun resolveAgainst(base: Path, raw: String): Path {
     return (if (p.isAbsolute) p else base.resolve(p)).normalize()
 }
 
-// `${...}`/`$(...)` accept any character up to the matching closing
-// delimiter as the variable name - not just identifier characters; only the
-// unbraced `$VAR` form is restricted to identifier characters (OS.cpp:371-
-// 402, M5a 第 1 輪冷讀 item 9). If no closing delimiter is found, the regex
-// simply doesn't match, so the text is left untouched - matching slang's
-// "don't try to expand, just return what we collected".
-private val ENV_VAR_PATTERN = Regex("""\$\{([^}]*)}|\$\(([^)]*)\)|\$([A-Za-z_][A-Za-z0-9_]*)""")
-
-/** Expands `$VAR`, `$(VAR)` and `${VAR}` (M5a spec 2); an undefined variable becomes empty and is reported. */
-private fun substituteEnvVars(
-    token: String,
-    env: Map<String, String>,
+/**
+ * Splits [content] into arguments the way slang's `CommandLine::tokenize`
+ * does (CommandLine.cpp:227-334, `TokenBuilder` :187-225), including `$VAR`,
+ * `$(VAR)` and `${VAR}` expansion *during* tokenizing (M19-A):
+ *
+ * - Outside quotes the expanded value is tokenized again (whitespace splits,
+ *   quotes, escapes and comments apply; further `$` do not expand), continuing
+ *   the token being built: `pre$V` with `V="x y"` gives `prex`, `y`. `$`
+ *   itself never makes a token pending, so an empty value gives no argument.
+ * - Inside double quotes the value is appended as-is and the token is pending
+ *   (`"$EMPTY"` is an empty argument). Inside single quotes nothing expands.
+ * - `\$` is a literal `$`; a `$` that ends the buffer is an ordinary char.
+ * - Whitespace is space, `\t`, `\v`, `\f`, `\r`, `\n` and NUL. `#` always starts
+ *   a comment; a double slash or slash-star only when no token is pending. Backslash before
+ *   a newline (or at the end) is dropped.
+ *
+ * An undefined variable expands to empty and is reported (slang itself is
+ * silent; reporting is deliberate). Unterminated quotes and block comments are reported
+ * with their line; diagnostics inside an expanded value use the `$`'s line.
+ */
+private fun tokenize(
+    content: String,
     sourcePath: Path,
+    env: Map<String, String>,
     diagnostics: MutableList<FilelistDiagnostic>,
-): String = ENV_VAR_PATTERN.replace(token) { m ->
-    val name = m.groupValues[1].ifEmpty { m.groupValues[2] }.ifEmpty { m.groupValues[3] }
-    env[name] ?: run {
+): List<String> = Tokenizer(sourcePath, env, diagnostics).also { it.run(content, true, null) }.finish()
+
+private class Tokenizer(
+    private val sourcePath: Path,
+    private val env: Map<String, String>,
+    private val diagnostics: MutableList<FilelistDiagnostic>,
+) {
+    private val tokens = mutableListOf<String>()
+    private val sb = StringBuilder()
+    private var pending = false
+    private var line = 1
+
+    fun finish(): List<String> {
+        endToken()
+        return tokens
+    }
+
+    private fun endToken() {
+        if (pending) {
+            tokens += sb.toString()
+            sb.clear()
+            pending = false
+        }
+    }
+
+    private fun append(ch: Char) {
+        pending = true
+        sb.append(ch)
+    }
+
+    private fun append(s: String) {
+        pending = true
+        sb.append(s)
+    }
+
+    private fun isWhitespace(c: Char) =
+        c == ' ' || c == '\t' || c == '\u000B' || c == '\u000C' || c == '\r' || c == '\n' || c == '\u0000'
+
+    private fun isCIdChar(c: Char) = c in 'a'..'z' || c in 'A'..'Z' || c in '0'..'9' || c == '_'
+
+    private fun lookup(name: String): String = env[name] ?: run {
         diagnostics += FilelistDiagnostic(sourcePath.toString(), null, "undefined environment variable: $name")
         ""
     }
-}
 
-/**
- * Splits [content] into whitespace-separated arguments, honoring `'...'` and
- * `"..."` quoting, `\`-escapes (inside double quotes and outside quotes),
- * and `#`, `//`, `/* ... */` comments (the last may span lines; unterminated
- * forms are reported as diagnostics rather than silently swallowing the
- * rest of the file).
- */
-private fun tokenize(content: String, sourcePath: Path, diagnostics: MutableList<FilelistDiagnostic>): List<String> {
-    val tokens = mutableListOf<String>()
-    val sb = StringBuilder()
-    var inToken = false
-    var i = 0
-    var line = 1
-    val n = content.length
-
-    fun flush() {
-        if (inToken) {
-            tokens += sb.toString()
-            sb.clear()
-            inToken = false
+    /** OS::parseEnvVar (OS.cpp:372-406); [start] is the index just after the `$`. Returns value and next index. */
+    private fun parseEnvVar(text: String, start: Int): Pair<String, Int> {
+        val n = text.length
+        var i = start
+        val c = text[i++]
+        if (c == '(' || c == '{') {
+            val endDelim = if (c == '(') ')' else '}'
+            val name = StringBuilder()
+            while (i < n) {
+                val d = text[i++]
+                if (d == endDelim) return lookup(name.toString()) to i
+                name.append(d)
+            }
+            return "$$c$name" to i
         }
+        if (isCIdChar(c)) {
+            val name = StringBuilder().append(c)
+            while (i < n && isCIdChar(text[i])) name.append(text[i++])
+            return lookup(name.toString()) to i
+        }
+        return "$$c" to i
     }
 
-    while (i < n) {
-        val c = content[i]
-        when {
-            c == '\n' -> {
-                flush()
-                line++
-                i++
+    /** [fixedLine] non-null means we are inside an expanded value: diagnostics use it and newlines are not counted. */
+    fun run(text: String, expand: Boolean, fixedLine: Int?) {
+        val n = text.length
+        var i = 0
+        fun diagLine() = fixedLine ?: line
+        while (i < n) {
+            var c = text[i++]
+            if (isWhitespace(c)) {
+                endToken()
+                if (c == '\n' && fixedLine == null) line++
+                continue
             }
-            c == ' ' || c == '\t' || c == '\r' -> {
-                flush()
-                i++
+
+            if (c == '#') {
+                endToken()
+                while (i < n && text[i] != '\n' && text[i] != '\r') i++
+                continue
             }
-            // `#` is always a comment, even immediately after a pending
-            // token; `//` and `/*` below are the opposite - only a comment
-            // at a token boundary (CommandLine.cpp:239-268; user-manual:
-            // "only if preceded by whitespace"), M5a 第 1 輪冷讀 item 4.
-            c == '#' -> {
-                flush()
-                while (i < n && content[i] != '\n') i++
+            if (c == '/' && !pending && i < n) {
+                if (text[i] == '/') {
+                    endToken()
+                    i++
+                    while (i < n && text[i] != '\n' && text[i] != '\r') i++
+                    continue
+                } else if (text[i] == '*') {
+                    endToken()
+                    i++
+                    var closed = false
+                    while (i < n) {
+                        c = text[i++]
+                        if (c == '\n' && fixedLine == null) line++
+                        if (c == '*' && i < n && text[i] == '/') {
+                            i++
+                            closed = true
+                            break
+                        }
+                    }
+                    if (!closed) {
+                        diagnostics += FilelistDiagnostic(sourcePath.toString(), diagLine(), "unterminated /* comment")
+                    }
+                    continue
+                }
             }
-            !inToken && c == '/' && i + 1 < n && content[i + 1] == '/' -> {
-                i += 2
-                while (i < n && content[i] != '\n') i++
+
+            if (c == '$' && expand && i < n) {
+                val dollarLine = diagLine()
+                val (value, next) = parseEnvVar(text, i)
+                // parseEnvVar ate raw text; count its newlines (only `\n`, like every other line++).
+                if (fixedLine == null) line += text.substring(i, next).count { it == '\n' }
+                i = next
+                run(value, false, dollarLine)
+                continue
             }
-            !inToken && c == '/' && i + 1 < n && content[i + 1] == '*' -> {
-                i += 2
+
+            if (c == '\\') {
+                if (i < n && text[i] != '\n' && text[i] != '\r') append(text[i++])
+                continue
+            }
+
+            pending = true
+
+            if (c == '\'') {
                 var closed = false
                 while (i < n) {
-                    if (content[i] == '\n') line++
-                    if (content[i] == '*' && i + 1 < n && content[i + 1] == '/') {
-                        i += 2
+                    c = text[i++]
+                    if (c == '\'') {
                         closed = true
                         break
                     }
-                    i++
+                    if (c == '\n' && fixedLine == null) line++
+                    append(c)
                 }
                 if (!closed) {
-                    diagnostics += FilelistDiagnostic(sourcePath.toString(), line, "unterminated /* comment")
+                    diagnostics += FilelistDiagnostic(sourcePath.toString(), diagLine(), "unterminated ' quote")
                 }
+                continue
             }
-            // Single quotes: no escape processing at all - every character up
-            // to the closing quote is taken literally, including backslashes
-            // (CommandLine.cpp:302-311, M5a 第 1 輪冷讀 item 5).
-            c == '\'' -> {
-                inToken = true
-                i++
+
+            if (c == '"') {
                 var closed = false
                 while (i < n) {
-                    val qc = content[i]
-                    if (qc == '\'') {
+                    c = text[i++]
+                    if (c == '"') {
                         closed = true
-                        i++
                         break
                     }
-                    if (qc == '\n') line++
-                    sb.append(qc)
-                    i++
-                }
-                if (!closed) {
-                    diagnostics += FilelistDiagnostic(sourcePath.toString(), line, "unterminated ' quote")
-                }
-            }
-            // Double quotes: only `\\` and `\"` are recognized escapes; any
-            // other `\X` keeps its backslash rather than swallowing it
-            // (CommandLine.cpp:313-330, M5a 第 1 輪冷讀 item 5).
-            c == '"' -> {
-                inToken = true
-                i++
-                var closed = false
-                while (i < n) {
-                    val qc = content[i]
-                    if (qc == '"') {
-                        closed = true
-                        i++
-                        break
-                    }
-                    if (qc == '\\' && i + 1 < n && (content[i + 1] == '\\' || content[i + 1] == '"')) {
-                        sb.append(content[i + 1])
-                        i += 2
+                    if (c == '\\' && i < n && (text[i] == '\\' || text[i] == '"')) c = text[i++]
+                    if (c == '$' && expand && i < n) {
+                        val (value, next) = parseEnvVar(text, i)
+                        if (fixedLine == null) line += text.substring(i, next).count { it == '\n' }
+                        i = next
+                        append(value)
                     } else {
-                        if (qc == '\n') line++
-                        sb.append(qc)
-                        i++
+                        if (c == '\n' && fixedLine == null) line++
+                        append(c)
                     }
                 }
                 if (!closed) {
-                    diagnostics += FilelistDiagnostic(sourcePath.toString(), line, "unterminated \" quote")
+                    diagnostics += FilelistDiagnostic(sourcePath.toString(), diagLine(), "unterminated \" quote")
                 }
+                continue
             }
-            c == '\\' && i + 1 < n -> {
-                inToken = true
-                sb.append(content[i + 1])
-                i += 2
-            }
-            else -> {
-                inToken = true
-                sb.append(c)
-                i++
-            }
+
+            append(c)
         }
     }
-    flush()
-    return tokens
 }
