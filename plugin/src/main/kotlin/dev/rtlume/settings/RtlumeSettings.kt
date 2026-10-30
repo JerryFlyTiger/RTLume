@@ -31,6 +31,9 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         /** Empty means "resolve from PATH" (PLAN.md §4 M11 D1; see [dev.rtlume.lint.RtlumeVerilatorPathResolver]). */
         var verilatorPath: String = ""
 
+        /** Empty means "resolve from PATH" (PLAN.md M20; see [dev.rtlume.run.yosys.RtlumeYosysPathResolver]). */
+        var yosysPath: String = ""
+
         /** Empty means "resolve from PATH" (PLAN.md §4 M18 G3; see [dev.rtlume.project.generator.RtlumeBenderPathResolver]). */
         var benderPath: String = ""
 
@@ -103,6 +106,12 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         get() = state.verilatorPath
         set(value) {
             state.verilatorPath = value
+        }
+
+    var yosysPath: String
+        get() = state.yosysPath
+        set(value) {
+            state.yosysPath = value
         }
 
     var benderPath: String

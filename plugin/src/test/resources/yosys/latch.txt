@@ -1,0 +1,64 @@
+
+-- Running command `read_verilog -sv "src/latch.sv"' --
+
+1. Executing Verilog-2005 frontend: src/latch.sv
+Parsing SystemVerilog input from `src/latch.sv' to AST representation.
+Generating RTLIL representation for module `\lat'.
+Successfully finished Verilog frontend.
+
+-- Running command `hierarchy -check -auto-top' --
+
+2. Executing HIERARCHY pass (managing design hierarchy).
+
+2.1. Finding top of design hierarchy..
+root of   0 design levels: lat                 
+Automatically selected lat as design top module.
+
+2.2. Analyzing design hierarchy..
+Top module:  \lat
+
+2.3. Analyzing design hierarchy..
+Top module:  \lat
+Removed 0 unused modules.
+
+-- Running command `synth' --
+
+3. Executing SYNTH pass.
+
+3.1. Executing HIERARCHY pass (managing design hierarchy).
+Attribute `top' found on module `lat'. Setting top module to lat.
+
+3.1.1. Analyzing design hierarchy..
+Top module:  \lat
+
+3.1.2. Analyzing design hierarchy..
+Top module:  \lat
+Removed 0 unused modules.
+
+3.2. Executing PROC pass (convert processes to netlists).
+
+3.2.1. Executing PROC_CLEAN pass (remove empty switches from decision trees).
+Cleaned up 0 empty switches.
+
+3.2.2. Executing PROC_RMDEAD pass (remove dead branches from decision trees).
+Marked 1 switch rules as full_case in process $proc$src/latch.sv:2$1 in module lat.
+Removed a total of 0 dead cases.
+
+3.2.3. Executing PROC_PRUNE pass (remove redundant assignments in processes).
+Removed 0 redundant assignments.
+Promoted 1 assignment to connection.
+
+3.2.4. Executing PROC_INIT pass (extract init attributes).
+
+3.2.5. Executing PROC_ARST pass (detect async resets in processes).
+
+3.2.6. Executing PROC_ROM pass (convert switches to ROMs).
+Converted 0 switches.
+<suppressed ~1 debug messages>
+
+3.2.7. Executing PROC_MUX pass (convert decision trees to multiplexers).
+Creating decoders for process `\lat.$proc$src/latch.sv:2$1'.
+     1/1: $1\q[0:0]
+
+3.2.8. Executing PROC_DLATCH pass (convert process syncs to latches).
+ERROR: Latch inferred for signal `\lat.\q' from always_comb process `\lat.$proc$src/latch.sv:2$1'.

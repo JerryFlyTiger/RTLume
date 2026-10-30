@@ -1,0 +1,19 @@
+
+-- Running command `read_verilog -sv "src/missingsub.sv"' --
+
+1. Executing Verilog-2005 frontend: src/missingsub.sv
+Parsing SystemVerilog input from `src/missingsub.sv' to AST representation.
+Generating RTLIL representation for module `\parent'.
+Successfully finished Verilog frontend.
+
+-- Running command `hierarchy -check -auto-top' --
+
+2. Executing HIERARCHY pass (managing design hierarchy).
+
+2.1. Finding top of design hierarchy..
+root of   0 design levels: parent              
+Automatically selected parent as design top module.
+
+2.2. Analyzing design hierarchy..
+ERROR: Module `\child' referenced in module `\parent' in cell `\u' is not part of the design.
+Top module:  \parent

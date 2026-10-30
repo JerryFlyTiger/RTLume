@@ -22,7 +22,11 @@ the IntelliJ Platform's built-in LSP client; formatting and lint come from
 - Formatting (`verible-verilog-format`) and optional lint (`verible-verilog-lint`, off by default)
 - Optional Verilator lint over the whole build file (`verilator --lint-only`, off by default; needs a `.f` build file)
 - Design hierarchy tool window (slang-server custom commands)
-- Icarus Verilog and Verilator run configurations
+- Icarus Verilog and Verilator run configurations, plus a Yosys synth check
+  (`read_verilog -sv`, `synth`, `stat`; yosys reads only a subset of
+  SystemVerilog: classes, package imports inside modules and concurrent
+  assertions other than a plain `assert property (expr)` are syntax errors,
+  and interface/modport ports synthesize wrong with only a warning)
 - Waveforms: opens Surfer through slang-server (WCP), otherwise an external
   viewer — not yet verified end to end with a real Surfer
 
@@ -50,7 +54,7 @@ them up in its settings, then on `PATH`.
 ```
 
 Requires JDK 21 and these tools on `PATH`: `slang-server`,
-`verible-verilog-format`, `verible-verilog-lint`, `iverilog`, `vvp` and `verilator` (the
+`verible-verilog-format`, `verible-verilog-lint`, `iverilog`, `vvp`, `verilator` and `yosys` (the
 real-tool integration tests use them), plus `make` and `c++`
 (`verilator --binary` runs them), `bender` and `fusesoc` (the real
 Generate Build File tests run them), and `python3` (the stdio fake server
@@ -85,6 +89,7 @@ Not bundled. RTLume uses them when they are installed:
 - [Icarus Verilog](https://github.com/steveicarus/iverilog) — simulation
 - [Surfer](https://surfer-project.org/) — waveform viewer (launched by slang-server)
 - [Verilator](https://www.veripool.org/verilator/) — lint and simulation
+- [Yosys](https://yosyshq.net/yosys/) — synthesis check
 
 ## License
 

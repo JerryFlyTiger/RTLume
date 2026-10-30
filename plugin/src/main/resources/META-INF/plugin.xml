@@ -123,9 +123,12 @@
         <configurationType implementation="dev.rtlume.run.iverilog.RtlumeIverilogConfigurationType"/>
         <runConfigurationProducer implementation="dev.rtlume.run.iverilog.RtlumeIverilogRunConfigurationProducer"/>
 
-        <!-- PLAN.md M16: Verilator Run Configuration. Producer registered after iverilog's: the platform comparator ties, so registration order is the menu order in the editor right-click menu (iverilog first). In the gutter popup and its Alt+Enter the Verilator producer makes nothing unless a Verilator configuration for the same context is already saved, so the gutter defaults to the one-click iverilog Run and reuses a saved Verilator one. Editor right-click lists both when neither is saved; once one is saved only that one remains, and with both saved iverilog wins (registered first). -->
+        <!-- PLAN.md M16: Verilator Run Configuration. Producer registered after iverilog's: the platform comparator ties, so registration order is the menu order in the editor right-click menu (iverilog first). In the gutter popup and its Alt+Enter the Verilator producer makes nothing unless a Verilator configuration for the same context is already saved, so the gutter defaults to the one-click iverilog Run and reuses a saved Verilator one. Editor right-click lists all three (iverilog, Verilator, Yosys) when none is saved; once one is saved only that one remains, and with several saved the first registered wins. -->
         <configurationType implementation="dev.rtlume.run.verilator.RtlumeVerilatorConfigurationType"/>
         <runConfigurationProducer implementation="dev.rtlume.run.verilator.RtlumeVerilatorRunConfigurationProducer"/>
+        <!-- PLAN.md M20: Yosys Synth Check Run Configuration. Producer registered after Verilator's, so the editor right-click menu order is iverilog, Verilator, Yosys (the platform comparator ties). In the gutter popup and its Alt+Enter the Yosys producer makes nothing unless a Yosys configuration for the same context is already saved, so the gutter defaults to the one-click iverilog Run and reuses a saved Yosys one. Editor right-click lists all three when none is saved; once one is saved only that one remains, and with several saved the first registered wins. -->
+        <configurationType implementation="dev.rtlume.run.yosys.RtlumeYosysConfigurationType"/>
+        <runConfigurationProducer implementation="dev.rtlume.run.yosys.RtlumeYosysRunConfigurationProducer"/>
 
         <!-- PLAN.md §4 M13-3: gutter run icon on portless modules. -->
         <!-- language="" : lexer tokens are Language.ANY, and RunLineMarkerProvider looks contributors up by the leaf's language. -->

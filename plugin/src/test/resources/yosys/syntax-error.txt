@@ -1,0 +1,6 @@
+
+-- Running command `read_verilog -sv "src/syntax.sv"' --
+
+1. Executing Verilog-2005 frontend: src/syntax.sv
+src/syntax.sv:2: ERROR: syntax error, unexpected ';'
+Parsing SystemVerilog input from `src/syntax.sv' to AST representation.

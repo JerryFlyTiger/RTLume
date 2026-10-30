@@ -5,6 +5,7 @@ import dev.rtlume.lsp.RtlumeServerPathResolver
 import dev.rtlume.format.RtlumeVeribleFormatPathResolver
 import dev.rtlume.lint.RtlumeVeribleLintPathResolver
 import dev.rtlume.lint.RtlumeVerilatorPathResolver
+import dev.rtlume.run.yosys.RtlumeYosysPathResolver
 import dev.rtlume.project.generator.RtlumeBenderPathResolver
 import dev.rtlume.project.generator.RtlumeFusesocPathResolver
 import dev.rtlume.run.iverilog.RtlumeIverilogPathResolver
@@ -44,6 +45,7 @@ class RtlumeExecutablePathResolverTest : RtlumePlatformTestCase() {
             RtlumeSettings.getInstance().veribleFormatPath = ""
             RtlumeSettings.getInstance().veribleLintPath = ""
             RtlumeSettings.getInstance().verilatorPath = ""
+            RtlumeSettings.getInstance().yosysPath = ""
             RtlumeSettings.getInstance().benderPath = ""
             RtlumeSettings.getInstance().fusesocPath = ""
             realTempDir.deleteRecursively()
@@ -190,6 +192,32 @@ class RtlumeExecutablePathResolverTest : RtlumePlatformTestCase() {
         RtlumeSettings.getInstance().verilatorPath = missing
 
         assertEquals(RtlumeExecutablePathResolver.Resolution.NotFound(missing), RtlumeVerilatorPathResolver.resolve())
+    }
+
+    fun testYosysResolverOptsOutOfBundled() {
+        assertEquals("yosys", RtlumeYosysPathResolver.COMMAND)
+        val bundledFake = writeExecutable(bundledDir, RtlumeYosysPathResolver.COMMAND)
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+        RtlumeSettings.getInstance().yosysPath = ""
+
+        val resolution = RtlumeYosysPathResolver.resolve()
+        if (resolution is RtlumeExecutablePathResolver.Resolution.Found) {
+            assertTrue(File(resolution.path).canonicalFile != bundledFake.canonicalFile)
+        }
+    }
+
+    fun testYosysResolverUsesConfiguredYosysPath() {
+        val fake = writeExecutable(realTempDir, "fake-yosys")
+        RtlumeSettings.getInstance().yosysPath = fake.absolutePath
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.Found(fake.absolutePath), RtlumeYosysPathResolver.resolve())
+    }
+
+    fun testYosysResolverMissingConfiguredPathIsNotFound() {
+        val missing = File(realTempDir, "no-such-yosys").absolutePath
+        RtlumeSettings.getInstance().yosysPath = missing
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.NotFound(missing), RtlumeYosysPathResolver.resolve())
     }
 
     fun testBenderResolverUsesConfiguredBenderPath() {

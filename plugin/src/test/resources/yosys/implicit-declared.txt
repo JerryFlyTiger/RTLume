@@ -1,0 +1,8 @@
+
+-- Running command `read_verilog -sv "src/implicit.sv"' --
+
+1. Executing Verilog-2005 frontend: src/implicit.sv
+Parsing SystemVerilog input from `src/implicit.sv' to AST representation.
+Generating RTLIL representation for module `\impl'.
+src/implicit.sv:2: Warning: Identifier `\undeclared_sig' is implicitly declared.
+Successfully finished Verilog frontend.

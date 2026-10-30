@@ -17,7 +17,8 @@ import java.nio.file.Path
 import kotlin.coroutines.cancellation.CancellationException
 
 /**
- * Right-click "Create Run Configuration..." shared by the simulator types
+ * Right-click "Create Run Configuration..." shared by the iverilog, Verilator
+ * and Yosys (synthesis check, not a simulator) types
  * (PLAN.md §4 M5b spec 4, M16-C1): a `.f` file gets a filelist-mode
  * configuration, an RTLume source file (`.sv`/`.svh`/`.v`/`.vh`) gets a
  * single-source-file-mode one, a portless module's name token pins the top
@@ -93,7 +94,7 @@ abstract class RtlumeSimulationRunConfigurationProducer<T : RtlumeSimulationRunC
         return false
     }
 
-    /** Display name for a generated configuration; open so a simulator can tell itself apart from its siblings. */
+    /** Display name for a generated configuration; open so each tool can tell itself apart from its siblings. */
     protected open fun configurationName(base: String): String = base
 
     private fun moduleNameAt(context: ConfigurationContext): String? {

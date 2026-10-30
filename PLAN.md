@@ -6188,6 +6188,164 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 已知缺口（記錄，不修）：長註解折回欄位並保留 WORD_WRAP 時測試擋不住，只有 runIde 900×700 看得到；三個欄位的 accessibleDescription 對調觀測不到；App 頁 900 寬餘裕約 20–30 px；`-D ''` 給出空名稱 define（R2-7，另議）。
   - runIde 備註：scratchpad 冒煙專案這次也跳 Trust 對話框（沒有 `.slang/`）。按「Preview in Safe Mode」就能看設定頁。`screencapture -l` 要加 `-o`，否則陰影讓座標偏移。
 
+### M20 — Yosys 快速合成檢查（2026-10-29 開工）
+
+使用者 2026-10-29 /clear 後說「請繼續」，M19 接手點是「挑下一個里程碑」。主對話選這一項，理由：
+- 候選裡最小、前提都在：本機 `/opt/homebrew/bin/yosys`（0.70+post）。
+- M16 的 Verilator run configuration 是現成範本（路徑解析、filelist 組 argv、console 可點）。
+- 其他候選較大或缺前提：內嵌 Surfer 要 JCEF；schematic／FSM 圖要做繪圖；cocotb、測試結果樹範圍未定。
+
+預設範圍（測繪後再定案）：run configuration「Yosys synth check」，`read_verilog -sv`／`hierarchy -top`／`synth`／`stat`，輸出串流進 console，錯誤與警告的 `file:line` 可點。
+- 2026-10-29：surveyor 已派（測繪 M16 範本、yosys 實際訊息格式與 SV 支援程度、CI 安裝）。
+- surveyor 交件，摘要在 `logs/m20/survey.md`。要點：yosys SV 支援窄（interface 當 port 會靜默合成錯），沒有 `read_slang`，filelist 要自己展開；CI／`gate.sh`／`gate.test.sh`／`check-real-server-tests.sh` 都要加 yosys。決定：照做，console 開頭印一行支援範圍說明。
+- 拆刀：
+  - **A**（`logs/m20/spec-A.md`）：`RtlumeYosysArgs`（Filelist → argv）＋`RtlumeYosysConsoleFilter`＋fixture＋單元測試。
+  - **B1**（`logs/m20/spec-B1.md`）：`yosysPath` 設定、解析器、type／options／configuration／editor、`plugin.xml` 的 configurationType；`getState` 先回 null。
+  - **B2**：RunProfileState（console 開頭說明、notes、errors）、producer（照 verilator 的 `GUTTER_PLACES` 抑制）、`RtlumeRunMenuPresentationTest` 加第三個 producer、RunProfileState 假工具測試。
+  - **C**：`RealYosys…Test`、`gate.sh`／`gate.test.sh`／`check-real-server-tests.sh`／`gate.yml`、README（含 `product/README.md`）。runIde 看 App 頁 900×700。
+- 2026-10-29：A、B1 兩個 implementer 平行派出（背景，不准 `git add`，檔案不重疊）。
+- B1 交件：17 條測試綠，手動 mutation 7 條紅，verifyPlugin 兩平台 Compatible（experimental 4）。自加 editor 的 Top module 註解（留空＝auto-top），保留。副本 `logs/m20/B1-batch1.diff`（未 stage），冷讀第 1 輪已派（記錄 `logs/m20/B1-review-round1.md`）。
+- A 交件：Args 19 條＋Filter 14 條綠，手動 mutation 8 條紅。副本 `logs/m20/A-batch1.diff`（未 stage）。冷讀第 1 輪已派（記錄 `logs/m20/A-review-round1.md`）。實測結論（KDoc 有）：
+  - 檔名雙引號；`-I`／`-D` 不能加引號，含空白等字元 → errors。yosys 會在引用檔所在目錄找 include，不加父目錄 `-I`。
+  - 接受：連結範圍是整段 `path:L.C-L.C`；source 清單空 → errors。
+  - **決定（修復輪做）**：incdir 含空白在 macOS 常見，不能只報錯。`yosysInvocation` 多收工作目錄，incdir 在其底下時輸出相對路徑，仍不安全才報錯。冷讀時請 reviewer 一併評估。
+- B1 冷讀第 1 輪（`logs/m20/B1-review-round1.md`，mutation M1–M32 在裡面）：沒有正確性 bug。決定：
+  - 補測試：發現 3（`COMMAND == "yosys"`）、發現 1（通用測試：每個路徑列綁到自己的設定）、發現 2（yosys editor reset／apply）、發現 4（XML 驗名稱與值的對應）。
+  - 不修：發現 5、6、9、10（範本相同，繼承來的缺口）。
+  - 給 B2：發現 7（`getState` null，B1 不單獨 commit）、發現 8（`plugin.xml` 的 `(no producer yet)` 註解、`RtlumeSimulationRunConfiguration` KDoc 補 yosys）。
+  - B1 第 1 批已 `git add`（只 add B1 的 10 個檔，內容和冷讀的 diff 一致）。修復輪 1 已派（規格 `logs/m20/spec-B1-fix1.md`，只動測試，不准 `git add`）。
+- B1 修復輪 1 交件：四項都補（含 `testEveryPathRowIsBoundToItsOwnSetting`、新檔 `RtlumeYosysRunConfigurationEditorTest`），11 條 mutation 全紅（`logs/m20/B1-fix1-mut.log`），main 檔 `cmp` 還原。副本 `logs/m20/B1-fix1.diff`（unstaged，= B1 第 2 批）。冷讀第 2 輪已派（記錄 `logs/m20/B1-review-round2.md`）。
+- A 冷讀第 1 輪（`logs/m20/A-review-round1.md`，mutation A1–A29、B1–B17 在裡面）：沒有 blocker，九個 fixture 重跑逐位元組相同。決定：
+  - 修：F1（`"` 後接空白會讀錯）、F2（`*?[` 會 glob 展開，靜默讀錯檔）、F3（files／libfiles 去重）、incdir 相對工作目錄（照 reviewer 列的 5 個坑）、F4（不擋 NBSP、只擋結尾 `\`）、F8（CAPTURE.md 字面指令）。補測試 T1–T3。
+  - 不修，記錄：F5（整個 `read_verilog` 是單一 argv，Linux 單一元素上限 128 KiB，約 1300 個長路徑）、F6（`-DA` 是空字串，和 verilator 一致）、F7（`|` 合併的 src 只連第一個，推論）、T4。
+  - 給 C：T5（真 yosys 吃 `yosysInvocation` 產生的指令，寫成 Real 測試）。
+  - A 第 1 批已 `git add`（只 add A 的檔，內容和冷讀的 diff 一致）。修復輪 1 規格已寫好：`logs/m20/spec-A-fix1.md`，**還沒派**（context 過 150K）。
+- B1 冷讀第 2 輪（`logs/m20/B1-review-round2.md`，mutation R1–R12、S1–S7 在裡面）：沒有恆真或自比的斷言。決定：
+  - 修（只補測試）：發現 1（中：editor 測試沒碰 UI 元件，`panel?.apply()` 或 `bindText` 接錯都看不到）、發現 2（含空白的路徑不被切開）、發現 3（照列順序斷言，抓兩列綁定互換）、發現 6（KDoc）。
+  - 不修：發現 4（新測試首次走到 daemon／LSP restart，靠最後整套閘門驗證）、發現 5（XML 斷言綁格式，升級時會直接紅，不會漏報）。
+  - B1 第 2 批已 `git add`（內容和冷讀的 diff 一致）。修復輪 2 規格 `logs/m20/spec-B1-fix2.md`，**還沒派**。
+- **接手點（2026-10-29，context 過 150K，第三版）**：
+  - git 狀態：A 第 1 批、B1 第 1–2 批全部 staged，工作樹沒有 unstaged 的程式碼。沒有背景任務在跑。
+  1. 同時派兩個 implementer（背景，檔案不重疊）：A 修復輪 1（`logs/m20/spec-A-fix1.md`）、B1 修復輪 2（`logs/m20/spec-B1-fix2.md`）。兩者都是 unstaged，交件後 diff 用各自的檔案清單分開存（`A-fix1.diff`、`B1-fix2.diff`），分別交冷讀。收斂後用路徑 `git add`，不要 `-A`。
+  - 2026-10-29（/clear 後）：第 1 步兩個 implementer 已派出（背景）。
+  - A 修復輪 1 交件：Args 39 條、Filter 14 條綠，18 條 mutation 紅（`logs/m20/A-fix1-mut.log`）。I3（`startsWith`→字串前綴）單獨是綠，實作者說是 `..` 守衛擋住的等價突變。端到端：含空白的工作目錄 + `-Iinc` 真 yosys exit 0。`logs/m20/A-fix1.diff` 與工作樹 `cmp` 相同（unstaged）。冷讀第 2 輪已派（記錄 `logs/m20/A-review-round2.md`）。
+    - B 端接上時：`workingDirectory` 用 `effectiveWorkingDirectory()` 並設成行程 cwd；`canonicalize` 傳 `Path::toRealPath`。
+  - B1 修復輪 2 交件：發現 1、2、3、6 都補，R1、S1–S6 全紅（`logs/m20/B1-fix2-mut.log`），main 檔 `cmp` 還原。`logs/m20/B1-fix2.diff` 與工作樹 `cmp` 相同（unstaged）。冷讀第 3 輪已派（記錄 `logs/m20/B1-review-round3.md`）。主對話另跑一次乾淨的合併測試（`logs/m20/fix-combined-test.log`），排除 A 回報裡那條平行干擾造成的紅。結果 `BUILD SUCCESSFUL`，沒有 FAILED。
+  - B1 冷讀第 3 輪（`logs/m20/B1-review-round3.md`，mutation M1–M20 在裡面）：沒有必修項。主對話跑了 M14（訊息是 `field 4 must show verilatorPath`，不是 count 那條）與 M7（`panel?.reset()` 移到前面），兩條都紅（`logs/m20/B1-round3-mut.log`），main 檔 `cmp` 還原。**B1 收斂**，第 3 批已用路徑 `git add`。決定不修，記錄：
+    - 發現 1（低）：只互換列標籤字串、綁定不動時全綠。範本繼承來的缺口，verilator 等列一樣。可用 `JLabel.labelFor` 補，留給之後。
+    - 發現 2（極低）：順序相依讓兩種失敗訊息混在一起，失敗仍是大聲的。
+    - 發現 3（極低）：沒有測試在 `panel == null` 時呼叫，`panel?.`→`panel!!.` 會倖存。非本輪引入。
+    - 發現 4：baseline 由上面的合併測試補上；第 2 輪發現 4（LSP／daemon restart 順序相依）照舊靠最後整套閘門。
+  - A 冷讀第 2 輪（`logs/m20/A-review-round2.md`，mutation M1–M34 在裡面）：沒有 blocker。A 修復輪 1 已用路徑 `git add`（`cmp` 與 `A-fix1.diff` 相同後才 add）。決定：
+    - 修：R2-1（source 路徑中間的 `\` 被 yosys glob 展開，真 yosys 實測讀到同層別的檔，exit 0）→ source 含任何 `\` 就 error。R2-2（`relativize` 詞法消掉 `..`，symlink 時 `-I` 指錯）→ 含 `.`/`..` 元素只走 canonicalize，改用 `subpath`；新測試順便殺 I3。另補 NUL incdir、`$x` top、NBSP 測試加強、CAPTURE.md 兩處。
+    - 不修，記錄：`catch (e: Exception)` 會吞 `ProcessCanceledException`（注入的是 `toRealPath`，不會丟）、錯誤訊息沒提示放到工作目錄底下、`isAbsolute` 守衛不可觀測、`relativeWorkingDirectoryIsNotUsedToRelativize` 只有一項有分辨力。
+    - 修復輪 2 已派（規格 `logs/m20/spec-A-fix2.md`，unstaged，不准 `git add`）。交件後存 `A-fix2.diff`，派冷讀第 3 輪。
+  - A 修復輪 2 交件：R2-1、R2-2 都修，`$x` 本來就被擋（未改程式）。測試綠，baseline 綠，mutation 全紅（`logs/m20/A-fix2-mut.log`）；「只拿掉 wd 的 normalize 檢查」綠，實作者說是等價突變。`A-fix2.diff` 與工作樹 `cmp` 相同（unstaged），main 檔與備份 `cmp` 相同。冷讀第 3 輪已派（記錄 `logs/m20/A-review-round3.md`）。
+  - A 冷讀第 3 輪（`logs/m20/A-review-round3.md`，N1–N19）：沒有 blocker。主對話在真工作樹跑 N5、N10、N13、N14 全紅（`logs/m20/A-round3-mut.log`）。**A 收斂**，修復輪 2 已用路徑 `git add`。決定：
+    - 併進 B2a（不另開一輪）：F3（libfiles 沒有驗證測試，突變 U1 倖存）、F4（CAPTURE.md 註明 fixture 用 `-I inc` 擷取）。
+    - 不修，記錄：F1（wd 的 normalize 檢查是多餘的縱深，等價突變；對應測試鎖的是保守不是正確）、F2（`subpath` 換回 `relativize` 黑箱不可觀測，兩層防線互蓋）、F5（KDoc 小問題）、F6（空字串 incdir 輸出裸 `-I`，Filelist 到不了；錯誤訊息帶 NUL／換行原字元）。
+  - B2 拆兩刀，平行派出（背景，檔案不重疊，不准 `git add`）：
+    - **B2a**（`logs/m20/spec-B2a.md`）：`RtlumeYosysRunProfileState`、`getState`、`RtlumeSimulationRunConfiguration` KDoc、RunProfileState 假工具測試、F3、F4。console 開頭固定一行支援範圍說明（字句在規格裡）。
+    - **B2b**（`logs/m20/spec-B2b.md`）：`RtlumeYosysRunConfigurationProducer`（`(Yosys)` 後綴、`GUTTER_PLACES` 抑制）、`plugin.xml` producer 與註解、ProducerTest、`RtlumeRunMenuPresentationTest` 加第三個 producer。
+    - producer 的取捨：照 verilator 範本，portless module 的 context 也會產生 top = 該模組的 Yosys configuration（通常是 testbench，合成沒意義，但使用者自己選；不另做特例）。
+  - B2b 交件：測試綠（`logs/m20/B2b-test.log`），verifyPlugin 兩平台 Compatible、experimental 4。mutation M1–M4 全紅，baseline 綠（`logs/m20/B2b-mut.log`）。`RtlumeRunMenuPresentationTest`：9 條原樣、3 條改斷言（含改名 `testEditorPopupRunOffersAllThreeIverilogVerilatorYosysInOrder`）、新增 4 條。`logs/m20/B2b.diff` 與工作樹 `cmp` 相同。冷讀第 1 輪已派（記錄 `logs/m20/B2b-review-round1.md`）。
+- **接手點（2026-10-29，context 過 150K，第四版）**：
+  - git 狀態：A、B1 全部收斂並 staged。B2a、B2b 的檔都是 unstaged／untracked，**都還沒冷讀完**。
+    - B2b 的檔：`RtlumeYosysRunConfigurationProducer.kt`、`RtlumeYosysRunConfigurationProducerTest.kt`、`plugin.xml`、`run/verilator/RtlumeRunMenuPresentationTest.kt`。
+    - B2a 的檔：`RtlumeYosysRunProfileState.kt`、`RtlumeYosysRunProfileStateTest.kt`、`RtlumeYosysRunConfiguration.kt`、`RtlumeSimulationRunConfiguration.kt`、`RtlumeYosysArgsTest.kt`、`CAPTURE.md`（以 `logs/m20/B2a.diff` 為準）。
+  - 若 /clear 時背景還有 B2a implementer 或 B2b reviewer 在跑：先看 `logs/m20/B2a.diff` 與 `logs/m20/B2b-review-round1.md` 是否已存在。不存在就用 `ps` 和 tasks 帳面確認它們還活著；死了就重派（規格與派工條款都在檔案裡）。
+  1. B2b 冷讀第 1 輪（`logs/m20/B2b-review-round1.md`，mutation R1–R11）：沒有擋 commit 的 bug。B2b 第 1 批已用路徑 `git add`（`cmp` 與 `B2b.diff` 相同後才 add）。更正：`RtlumeRunMenuPresentationTest` 實際是 7 條原樣、3 條改（都變強）、4 條新增（上面「9 條原樣」是實作者算錯）。決定：
+     - 修（規格 `logs/m20/spec-B2b-fix1.md`，**還沒派**，context 過 150K）：F1（三處註解仍寫兩個 producer）、F2（Yosys 重用測試補 `assertSame`）、F3 挑三條（右鍵只存 Yosys、右鍵與邊欄 Verilator＋Yosys 都存）、F7 的 `save()` 兩個 boolean 同時 true。mutation R1、R2、R4、R8、R9 寫進規格由 implementer 跑。
+     - 不修，記錄：F4（邊欄抑制只在 RunMenu 測試，ProducerTest 沒有；覆蓋足夠）、F6（已存 Yosys 會佔住邊欄 ▶；只要 iverilog 存過，右鍵就選不到 Yosys，要走 Run Configurations 對話框——平台既有行為，和 Verilator 相同）、F7 其他（KDoc 長行、三個 type 共用 icon）。
+  2. B2a 已交件：6 條 RunProfileState 測試＋F3 測試綠；mutation baseline 綠，cwd／errors 仍執行／拿掉說明行／libfiles 跳過檢查 全紅，`canonicalize`→`{ it }` 綠（測試沒有 symlink）（`logs/m20/B2a-mut.log`）。argv 形狀 `-Q -T -p "read_verilog …" -p "hierarchy …" -p synth -p stat`。`B2a.diff` 逐檔 `cmp` 相同。冷讀第 1 輪已派（記錄 `logs/m20/B2a-review-round1.md`）。
+     - B2a 冷讀第 1 輪（`logs/m20/B2a-review-round1.md`，mutation #1–#14、附錄是副本驗證過的測試碼）：沒有必修的正確性 bug，cwd／`yosysInvocation`／parser 用同一個 `Path`。真工作樹連跑 6 次全綠。B2a 第 1 批已用路徑 `git add`（逐檔 `cmp` 與 `B2a.diff` 相同後才 add）。決定：
+       - 修（規格 `logs/m20/spec-B2a-fix1.md`，**還沒派**，context 過 150K）：F1（`createConsole` 沒測試）、F2（canonicalize 接線測不到，`{ it }`／`normalize()`／`toAbsolutePath()` 都倖存；macOS `/tmp` 與 Bender／FuseSoC 的物理絕對路徑會走到）、F3（notes 與順序沒測）、F4（diagnostics 測試只在沒檔案時有分辨力）、F5（不可讀 filelist）、F6（說明行自比）、F7（相對工作目錄讓來源路徑重複解析 → `toAbsolutePath()`，Verilator 範本同款，這次只修 yosys）。
+       - 不修：F8（preamble 走 STDERR 紅字，和 iverilog 一致）、F9（`getState` 型別測試多餘，無害）。
+       - reviewer 清理時對 scratchpad 頂層下了萬用字元刪除；被刪的只有主對話兩個 mutation 腳本，結果已在 `logs/m20/`，沒有損失。
+  3. **下一步（/clear 後）**：同時派兩個 implementer（背景，檔案不重疊）：`spec-B2a-fix1.md`、`spec-B2b-fix1.md`。交件後各自 `cmp` diff、各自派冷讀第 2 輪。
+     - 2026-10-30（/clear 後）：第 3 步兩個 implementer 已派出（背景）。
+     - B2a 修復輪 1 交件：F1–F7 都做，`yosys.*` 綠。mutation #1–#8、#14、#17 全紅（`logs/m20/B2a-fix1-mut.log`，標籤 `RED (script mislabeled…)` 是實作者事後改的字）。`B2a-fix1.diff` 與工作樹 `cmp` 相同（unstaged）。冷讀第 2 輪已派（記錄 `logs/m20/B2a-review-round2.md`）。
+       - 平行跑撞到共用 `plugin/build`（EOFException／NoSuchFileException），不是測試紅。主對話收齊後要跑一次乾淨的合併測試。
+     - B2b 修復輪 1 階段回報：F1、F2、F3、`save()` 的 `require` 都做，第一輪 mutation 全紅。實作者留了背景 `timeout 3000 bash mut.sh` 重跑 baseline＋6 條（scratchpad `MUTATING` 標記存在＝還沒還原）。還沒存 `B2b-fix1.diff`。
+     - B2b 背景 mutation 跑完：baseline 綠，R1、R2、R4、R8、N1、R9 全紅（`logs/m20/B2b-fix1-mut.log`）。三個被 mutate 的檔與備份 `cmp` 相同、`MUTATING` 已刪、沒有殘留程序。`B2b-fix1.diff` 與工作樹 `cmp` 相同（unstaged）。冷讀第 2 輪已派（記錄 `logs/m20/B2b-review-round2.md`）。
+     - 主對話合併測試（`run.*`、`settings.*`、`exec.*`）在背景跑，log `logs/m20/fix1-combined-test.log`。結果 `BUILD SUCCESSFUL`，沒有 FAILED。
+     - B2a 冷讀第 2 輪（`logs/m20/B2a-review-round2.md`，mutation M1–M20）：沒有必修 bug，F1–F7 都修到。主對話跑 M11（只紅 `testNotesThenErrorsOrder`，順序有釘住）與 M6（倖存，如預期）（`logs/m20/B2a-round2-mut.log`）。B2a 修復輪 1 已用路徑 `git add`（`cmp` 相同後才 add）。決定：
+       - 修（規格 `logs/m20/spec-B2a-fix2.md`，只動測試）：R2-1（console filter 拿到絕對化工作目錄沒有測試，M6 倖存）、R2-4（說明行斷言改完整相等）、R2-7（yosys 的 ConsoleFilterTest／RunConfigurationTest 每次跑都在 `$TMPDIR` 留暫存目錄，tearDown 要刪並檢查回傳值）。
+       - 不修，記錄：R2-3（root 下 000 權限測試會失敗，CI 非 root，與範本一致）、R2-5（不加 `normalize()`，symlink 語意）、R2-6、R2-8（Verilator 同款相對工作目錄 bug，第 1 輪已記）、R2-9（空白設定路徑訊息，環境相依）。
+       - 另案（M20 之後）：其他測試類別也漏刪暫存目錄。2026-10-30 本機 `$TMPDIR` 累積：`rtlume-vl-filter-test` 690、`rtlume-real-run-test` 253、`rtlume-vcheck` 230、`rtlume-filter-test` 207、`rtlume-check-test` 161、`rtlume-fp` 138、`rtlume-shim` 92 等。要修全 repo 的 tearDown，並清掉既有殘留（清殘留前先問使用者）。
+       - B2a 修復輪 2 已派（背景，unstaged，不准 `git add`）。
+     - B2a 修復輪 2 交件：R2-4、R2-7 完成；R2-1 做不到。
+       - R2-1：實驗後 descriptor 不是 null。filter 的 `Files.isRegularFile` 與 VFS 都以 JVM cwd 解相對路徑，`toAbsolutePath()` 也是，所以 M6 在連結層級是等價突變。`LazyFileHyperlinkInfo` 沒有存路徑字串。**決定：不加測試縫，記錄為等價突變。**
+       - M17 紅（`testArgvCwdAndScopeNote`）。R2-7：修後 `$TMPDIR` 計數前後相同；拿掉刪除時多 14／10 個（mutation 自己多留的目錄沒刪，現為 799／450）（`logs/m20/B2a-fix2-mut.log`）。
+       - `B2a-fix2.diff`（三個測試檔）與工作樹 `cmp` 相同，unstaged，**還沒冷讀**。探針 log `logs/m20/B2a-fix2-probe.log` 可刪。
+     - B2b 冷讀第 2 輪（`logs/m20/B2b-review-round2.md`，G1–G9、N2–N8）：沒有擋 commit 的 bug。B2b 修復輪 1 已用路徑 `git add`（`cmp` 相同後才 add）。決定：
+       - 主對話直接改（B2b 第 2 批，unstaged，**還沒冷讀**）：G1（Verilator producer KDoc `two`→`several`）、G2（iverilog line marker KDoc 補 Yosys）、G3（兩條 Verilator＋Yosys 測試加 `assertEquals(2, saved.map { it.type.id }.toSet().size)`）、G9 的 `RtlumeSimulationRunConfiguration.kt:6`（不再稱 Yosys 為 simulator）。N4 由主對話跑（`logs/m20/B2b-fix2-mut.log`）。
+       - 給 C：G9 的 `README.md:25` 功能列表補 Yosys。
+       - 不修，記錄：G4（其他多存組合未測，規格只要三條）、G5（`existingOf` 與 Verilator 內嵌重複）、G6（`assertSame` 被文字斷言遮住）、G7（`B2b-fix1-test.log` 是平行撞車紅，綠證據在 mut log baseline 與合併測試）、G8（`require` 無法觀測）。
+     - N4 紅（兩條 Verilator＋Yosys 測試都紅），baseline `run.*` 綠，測試檔 `cmp` 還原（`logs/m20/B2b-fix2-mut.log`）。`B2b-fix2.diff`、`B2a-fix2.diff` 與工作樹 `cmp` 相同。
+     - B2a 第 3 批＋B2b 第 2 批一起交冷讀第 3 輪（記錄 `logs/m20/B2-review-round3.md`）。unstaged 的 `git diff` 就是這兩批。
+     - 冷讀第 3 輪（`logs/m20/B2-review-round3.md`，F1–F9、mutation A1–A8、C1–C4）：沒有擋 commit 的 bug，**B2 收斂**。C1 的紅確認在 G3 斷言上（`expected:<2> but was:<1>`）。主對話跑 A5、A7、C2（`logs/m20/B2-round3-mut.log`）。決定：
+       - 給 C（順手一行）：F7（`RtlumeSimulationRunConfigurationProducer.kt:97` 仍寫 "so a simulator can tell itself apart"）、F8（`README.md:25`）、F1（`RtlumeYosysRunConfigurationProducerTest.kt:26-35` 的 `deleteRecursively()` 沒檢查回傳值、排在設定還原之後）。
+       - 不修，記錄：F2（多目錄刪除失敗只留最後一個，目前每測試最多一個）、F3（三個 tearDown 例外型別風格不一）、F4（本體失敗時刪除失敗看不到，JUnit3 行為）、F5（`assertEquals(2, …)` 比的是測試清單不是 RunManager，有文字斷言與 N1 補）、F6（＝第 2 輪 G4）、F9（措辭）。
+     - 主對話 mutation（`logs/m20/B2-round3-mut.log`）：baseline 綠；A5 → Filter 14 條在 tearDown 紅（`couldn't delete`），計數不變；A7 → ProfileState 12 條紅；C2 → 兩條 Verilator＋Yosys（`expected:<2> but was:<1>`）＋三條 Yosys 重用／只存 Yosys 紅。檔案 `cmp` 還原。B2a 第 3 批＋B2b 第 2 批已用路徑 `git add`（排序後 md5 與兩份副本相同）。
+- **接手點（2026-10-30，context 過 150K，第五版）**：
+  - git 狀態：A、B1、B2 全部收斂並 staged。工作樹只有 PLAN.md 是 unstaged。沒有背景任務在跑，沒有未冷讀的程式碼。
+  - 還沒 commit。下一個 session 可以先跑 `gate.sh` 再 commit「M20-A/B」，也可以等 C 做完一起 commit。
+  1. **下一步**：寫 C 的規格（`logs/m20/spec-C.md`），派 implementer。範圍：
+     - `RealYosys…Test`，包含 A 冷讀的 T5：真 yosys 吃 `yosysInvocation` 產生的指令。
+     - `gate.sh`、`gate.test.sh`、`check-real-server-tests.sh`、`.github/workflows/gate.yml` 加 yosys。CI 安裝方式見 `logs/m20/survey.md`。
+     - README 與 `product/README.md`，`README.md:25` 功能列表補 Yosys（F8）。
+     - 順手一行：F7（`RtlumeSimulationRunConfigurationProducer.kt:97`）、F1（`RtlumeYosysRunConfigurationProducerTest.kt:26-35` 的刪除檢查）。
+     - runIde 看 App 頁 900×700（主對話做，見 memory 的 IDE smoke test recipe）。
+     - C 的範圍可能超過 60 次工具呼叫，派工前先拆成 C1（Real 測試＋腳本＋CI）和 C2（README＋順手項）。
+     - 2026-10-30（/clear 後）：拆成 C1（`logs/m20/spec-C1.md`）、C2（`logs/m20/spec-C2.md`），兩個 implementer 平行派出（背景，檔案不重疊，unstaged，不准 `git add`）。交件後各存 `C1.diff`、`C2.diff`，各自冷讀。
+       - CI 是 Ubuntu 24.04 apt 的 yosys（約 0.33），本機 0.70。Real 測試只斷言兩版都成立的東西，push 後要看 CI。
+       - C2 交件：README 三處、Producer KDoc、ProducerTest tearDown（刪除失敗丟 `AssertionError`）。`product/README.md` 沒提 Verilator，不改。測試綠（`logs/m20/C2-test.log`），mutation 紅（`logs/m20/C2-mut.log`）。`C2.diff` 與工作樹 `cmp` 相同（unstaged）。冷讀第 1 輪已派（記錄 `logs/m20/C2-review-round1.md`）。
+       - C2 冷讀第 1 輪：沒有必修 bug。決定：
+         - 修（規格 `logs/m20/spec-C2-fix1.md`，**等 C1 交件後才派**，因為 C1 正在 mutate `RtlumeYosysRunProfileState.kt`）：F1–F3（README 與 console 說明行的限制措辭：漏了 interface 靜默錯、assertion 範圍過寬、import 不只標頭）、F4（還原區塊丟例外會吞掉後面的失敗）、F6（`tempDir` 先賦值）。
+         - 不修，記錄：F5（還原在刪除前只能靜態確認，JUnit3 順序不保證）、F7（C1、C2 一起 commit 就沒問題）、F8（0.33 的子集差異，push 後看 CI）、F9（其他 producer 測試的未檢查刪除，併入 M20 之後的暫存目錄另案）。
+         - C2 第 1 批已用路徑 `git add`（`cmp` 與 `C2.diff` 相同後才 add）。
+       - C1 交件：`RealYosysRunConfigurationTest` 5 條（全走 `RtlumeYosysRunProfileState.execute`），`gate.sh`／`gate.test.sh`（含逐工具案例）／`check-real-server-tests.sh`／`gate.yml` 加 yosys。測試綠（`logs/m20/C1-test.log`），真測試 3 次綠（`logs/m20/C1-real-x3.log`），gate.test 43／0、crst.test 43／0。mutation M1–M4 全紅（`logs/m20/C1-mut.log`），main 檔還原乾淨。依賴字樣：`Printing statistics`、`=== top ===`、`path:line: ERROR:`（0.70 的 `Number of cells` 已改，沒用）。`C1.diff` 與工作樹 `cmp` 相同（unstaged）。
+       - 2026-10-30：C1 冷讀第 1 輪（記錄 `logs/m20/C1-review-round1.md`）與 C2 修復輪 1（`spec-C2-fix1.md`）平行派出。
+       - C2 修復輪 1 交件：F1–F4、F6 都改（README、`SCOPE_NOTE`、ProfileStateTest 寫死字串、ProducerTest tearDown）。probe `logs/m20/C2-fix1-probe.log` 與規格一致，class 沒重驗。`yosys.*` 綠（`logs/m20/C2-fix1-test.log`），mutation 三條紅（`logs/m20/C2-fix1-mut.log`）。`C2-fix1.diff` 與工作樹 `cmp` 相同（unstaged，**還沒冷讀**）。冷讀第 2 輪已派（記錄 `logs/m20/C2-review-round2.md`）。
+       - C2 冷讀第 2 輪（`logs/m20/C2-review-round2.md`，mutation 1–10）：tearDown 沒有吞例外或跳步的路徑。C2 修復輪 1 已用路徑 `git add`（`cmp` 相同後才 add）。決定：
+         - 主對話直接改（C2 第 3 批，unstaged，**還沒冷讀**）：N1（file scope 的 `import p::*;` 可以過，只有模組內的會錯）、N2（只有單純 `assert property (expr)` 能過，`|=>`、`##`、`default clocking` 也錯）。README、`SCOPE_NOTE`、ProfileStateTest 寫死字串三處統一成「package imports inside modules」「concurrent assertions other than a plain assert property (expr)」。主對話 probe 附輸入（`logs/m20/C2-r3-probe.log`）。mutation #2：baseline 綠，只改寫死字串一字 → 只有 `testArgvCwdAndScopeNote` 紅，`cmp` 還原（`logs/m20/C2-r3-mut.log`）。副本 `logs/m20/C2-fix2.diff`，冷讀第 3 輪已派（記錄 `logs/m20/C2-review-round3.md`）。
+       - C2 冷讀第 3 輪（`logs/m20/C2-review-round3.md`，M1–M8）：三處逐字一致，串接無黏字，核心事實與 0.70 相符。**C2 收斂**，第 3 批已用路徑 `git add`（`cmp` 相同後才 add）。不修，記錄：
+         - R3-1：說法暗示 plain `assume`／`cover property (expr)` 也錯，實際能過。方向保守。
+         - R3-2：package 內、interface 內的 import 也是語法錯，字面沒涵蓋。失敗是大聲的語法錯，有 `file:line` 可點。
+         - R3-3：`assert property (a) else $error(...)` 也是語法錯，「plain」可涵蓋。
+         - R3-4：plain `assert property ($rose(a))` 在無時脈處是 AST 錯。範圍窄。
+         - R3-5～R3-8：措辭相近、0.33 沒驗、probe log 沒記旗標、README 無測試。
+       - C1 冷讀第 1 輪（`logs/m20/C1-review-round1.md`，P1–P11、T1–T6、G1–G6）：沒有會讓 CI 紅的 bug。reviewer 讀 0.33 原始碼確認 `-Q`／`-T`／多個 `-p`／`hierarchy -check -auto-top`／stat 標頭／`path:line: ERROR:` 都在。C1 第 1 批已用路徑 `git add`（`cmp` 相同後才 add）。決定：
+         - 修（`logs/m20/spec-C1-fix1.md`，已派，背景）：F1（拿掉 `-p stat` 照綠）、F2（分不出 `-auto-top`）、F3（`-D` 的值沒驗）、F4（缺 top 分不出原因）、F7 的 `gate.test.sh` 開頭註解。
+         - 不修，記錄：F5（洩漏檢查只在逾時路徑觸發；名字過濾抓不到 Ubuntu 外部 abc）、F6（沒暖 `yosys-abc`，有 120 秒上限）、F7 的順序不一致（無害）、`check-real-server-tests.test.sh` 拼錯類別不會紅（既有設計）。
+- **接手點（2026-10-30，context 過 150K，第六版）**：
+  - git 狀態：A、B1、B2、C2 全部收斂並 staged。C1 第 1 批 staged（已冷讀）。工作樹 unstaged 只有 PLAN.md，加上 C1 修復輪 1 進行中的改動。
+  - 背景：C1 修復輪 1 implementer（`logs/m20/spec-C1-fix1.md`），只改 `RealYosysRunConfigurationTest.kt` 與 `dev/gate.test.sh`，會暫改產品碼做 mutation（備份含 staged 內容）。
+  - /clear 後先看 `logs/m20/C1-fix1.diff` 是否存在：
+    - 存在：`cmp` 與 `git --no-pager diff -- plugin/src/test/kotlin/dev/rtlume/run/yosys/RealYosysRunConfigurationTest.kt dev/gate.test.sh` 相同、`git diff --quiet -- plugin/src/main` 確認產品碼沒殘留 mutation，然後派冷讀第 2 輪（記錄 `logs/m20/C1-review-round2.md`）。
+    - 不存在：`ps -eo pid,etime,command | grep -E 'gradle|yosys|mut'` 與 tasks 帳面確認它還活著；死了就先查 `git diff -- plugin/src/main`（有 mutation 殘留就用 implementer 在 scratchpad 的備份還原，不准 `git checkout --`），再重派新的 implementer。
+  - C1 修復輪 1 交件：F1–F4、F7 都做（``Running command `stat'``、`=== design hierarchy ===`、`Executing HIERARCHY pass`、T5 用 ``module `TOPNAME``＋`-D TOPNAME=top`）。真測試 2 次綠、gate.test 43／0。P6、P8、P9、P10 全紅（`logs/m20/C1-fix1-mut.log`），產品碼 `git diff --quiet` 乾淨。`C1-fix1.diff` 與工作樹 `cmp` 相同（unstaged，**還沒冷讀**）。冷讀第 2 輪已派（記錄 `logs/m20/C1-review-round2.md`）。中途因 API 網路錯誤停過一次，用 SendMessage 接續完成。
+  - C1 冷讀第 2 輪（`logs/m20/C1-review-round2.md`，M1–M7）：沒有會讓 CI 紅的問題。三個新字樣與 `` `TOPNAME `` 在 0.33 原始碼都有依據，沒有被命令回顯誤配。C1 修復輪 1 已用路徑 `git add`（`cmp` 相同後才 add）。決定：
+    - 修（規格 `logs/m20/spec-C1-fix2.md`，**還沒派**，context 過 150K）：F1（`TWO_MODULES` 只有一個根，指定 top 那條分不出 `-top`／`-auto-top` → 加 `Automatically selected` 負向＋金絲雀正向斷言，改掉不成立的註解）、F2（類別 KDoc 字樣清單過期）、F4（`gate.test.sh:3` 補 M20）。
+    - 不修，記錄：F3（缺 top 那條只證明 hierarchy 跑到，失敗在別處時其他四條會紅）。
+- **接手點（2026-10-30，第七版，取代第六版）**：
+  - git 狀態：A、B1、B2、C2 收斂並 staged。C1 第 1 批與修復輪 1 已冷讀並 staged。工作樹 unstaged 只有 PLAN.md。沒有背景任務。
+  1. 派 implementer 做 `logs/m20/spec-C1-fix2.md`（背景）。2026-10-30 /clear 後已派（不准 `git add`；交件後 unstaged diff = C1 第 3 批，未冷讀）。
+     - 修復輪 2 交件：F1、F2、F4 做了。0.70 實測 `-top` 時 `Automatically selected` 0 次、`-auto-top` 1 次。baseline 綠，M4、M3、P10 紅（`logs/m20/C1-fix2-mut.log`），gate.test 43／0。主對話核對 `C1-fix2.diff` 與工作樹 `cmp` 相同、`plugin/src/main` 乾淨。冷讀第 3 輪已派（記錄 `logs/m20/C1-review-round3.md`）。
+     - 冷讀第 3 輪（`logs/m20/C1-review-round3.md`）：沒有要改的，**C1 收斂**。reviewer 讀 0.33 tag 原始碼確認 `Automatically selected` 只在 `hierarchy.cc:998`、只有 `-auto-top` 會印。主對話跑 mutation C（空 top 分支改 `-top top` → 只有金絲雀紅）、B（拿掉 `assertFalse` 再跑 M4 → 指定 top 那條變綠，只剩缺 top 那條紅），`logs/m20/C1-round3-mut.log`，`cmp` 還原。C1 第 3 批已用路徑 `git add`。不修：低嚴重度 1–4（見記錄）。reviewer 誤刪 scratchpad 的 `v/`（implementer 暫存，無引用）。
+     - 完整 `dev/gate.sh` 綠（`logs/m20/gate-final.log`，6 分 9 秒，verifyPlugin 兩平台 Compatible、experimental 4）。commit「M20: Yosys synth check」，push，看 CI。交件後 `cmp` `C1-fix2.diff`、確認 `git diff --quiet -- plugin/src/main`，派冷讀第 3 輪（記錄 `logs/m20/C1-review-round3.md`，只給這一批）。
+  2. C1 收斂後：跑完整 `dev/gate.sh`（log 放 `logs/m20/`），commit「M20: Yosys synth check」，push，看 CI（重點：apt yosys 0.33 下的 `RealYosysRunConfigurationTest`，失敗訊息要看 test-results XML artifact）。
+  3. runIde 看 App 頁 900×700（主對話做，memory 的 IDE smoke test recipe）。
+  4. M20 之後的另案：全 repo 測試 tearDown 漏刪 `$TMPDIR` 暫存目錄（清既有殘留前先問使用者）。
+  1. C1 收斂後：跑完整 `dev/gate.sh`（log 放 `logs/m20/`），commit「M20: Yosys synth check」，push，看 CI（重點：apt yosys 0.33 下的 `RealYosysRunConfigurationTest`）。
+  2. runIde 看 App 頁 900×700（主對話做，memory 的 IDE smoke test recipe）。
+  3. M20 之後的另案：全 repo 測試 tearDown 漏刪 `$TMPDIR` 暫存目錄（清既有殘留前先問使用者）。
+         - 不修，記錄：N3（舊 probe log 沒輸入，新的已補）、N4（＝F8，0.33 沒驗）、N5（刪除與 `super.tearDown()` 的 catch 沒 mutation 證據；判讀要看 `build/` 下的 XML，Read 被擋，結構與已證的還原 catch 相同）、N6（log 截斷）、N7（冗餘 finally，等價突變）、N8（F6 不可觀測）。
+  2. C 收斂後跑完整閘門，commit，push，確認 CI（memory：本機閘門綠不代表 Linux runner 綠）。
+  4. 都收斂後派 C（`RealYosys…Test` 含 A 冷讀 T5、`gate.sh`／`gate.test.sh`／`check-real-server-tests.sh`／`gate.yml`、README、`product/README.md`；runIde 看 App 頁 900×700）。
+  2. A、B1 都收斂後派 B2（RunProfileState 要用新簽章 `yosysInvocation(filelist, top, workDir, canonicalize)`，行程 cwd 必須是同一個 workDir；B1 冷讀第 1 輪發現 7、8 的待辦見上）。之後 C（含 A 冷讀的 T5）。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。

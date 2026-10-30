@@ -14,7 +14,7 @@ import dev.rtlume.run.RtlumeSimulationRunConfigurationProducer
  *
  * Gutter popup ([ActionPlaces.EDITOR_GUTTER_POPUP]) and the gutter's Alt+Enter
  * intention ([ActionPlaces.INTENTION_MENU]): the gutter icon belongs to
- * the iverilog line marker contributor, and with two producers answering, the
+ * the iverilog line marker contributor, and with several producers answering, the
  * platform turns its one-click `Run 'tb'` into a submenu
  * (`BaseRunConfigurationAction.update`: performGroup is false once there are
  * several configurations from context). So by default this producer makes
@@ -29,10 +29,10 @@ import dev.rtlume.run.RtlumeSimulationRunConfigurationProducer
  * (`ICON_NAVIGATION`, only when its group has a single child) is not, and needs
  * not be: with no saved configuration it runs the first producer, iverilog.
  *
- * Editor right-click: with neither simulator saved both are listed (registration
- * order, iverilog first); once one is saved only that one remains (platform
- * behaviour for an existing configuration); with both saved, they tie and
- * iverilog (registered first) wins.
+ * Editor right-click: with none of the three producers (iverilog, Verilator,
+ * Yosys) saved all are listed (registration order, iverilog first); once one is
+ * saved only that one remains (platform behaviour for an existing
+ * configuration); with several saved, they tie and the first registered wins.
  */
 open class RtlumeVerilatorRunConfigurationProducer : RtlumeSimulationRunConfigurationProducer<RtlumeVerilatorRunConfiguration>() {
 

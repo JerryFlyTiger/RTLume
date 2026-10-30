@@ -1,0 +1,6 @@
+
+-- Running command `read_verilog -sv "src/noinc.sv"' --
+
+1. Executing Verilog-2005 frontend: src/noinc.sv
+ERROR: Can't open include file `defs.svh'!
+Parsing SystemVerilog input from `src/noinc.sv' to AST representation.

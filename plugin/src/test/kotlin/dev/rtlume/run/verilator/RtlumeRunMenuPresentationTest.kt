@@ -26,11 +26,12 @@ import com.intellij.psi.PsiFile
 import com.intellij.psi.util.PsiTreeUtil
 import dev.rtlume.RtlumePlatformTestCase
 import dev.rtlume.run.iverilog.RtlumeIverilogRunConfigurationProducer
+import dev.rtlume.run.yosys.RtlumeYosysRunConfigurationProducer
 
 /**
- * PLAN.md M16-C2 (F1): with both simulators' producers registered, the gutter's Run stays the one-click
- * `Run 'tb'` (iverilog) unless a Verilator configuration for the context is already saved (then it reuses
- * that one, still one click), while the editor right-click Run offers both when nothing is saved. Presentation is read the way the
+ * PLAN.md M16-C2 (F1), M20: with the iverilog, Verilator and Yosys producers registered, the gutter's Run stays
+ * the one-click `Run 'tb'` (iverilog) unless a Verilator or Yosys configuration for the context is already saved
+ * (then it reuses that one, still one click), while the editor right-click Run offers all three when nothing is saved. Presentation is read the way the
  * platform shows it: `isPerformGroup` false turns the click into a submenu.
  */
 class RtlumeRunMenuPresentationTest : RtlumePlatformTestCase() {
@@ -56,10 +57,20 @@ class RtlumeRunMenuPresentationTest : RtlumePlatformTestCase() {
     }
 
     /** Saves a temporary configuration for module [module] of [file], like a past Run would. */
-    private fun save(file: PsiFile, verilator: Boolean, module: String = "tb"): RunnerAndConfigurationSettings {
+    private fun save(
+        file: PsiFile,
+        verilator: Boolean,
+        module: String = "tb",
+        yosys: Boolean = false,
+    ): RunnerAndConfigurationSettings {
+        require(!(verilator && yosys)) { "pick one producer per save()" }
         val context = ConfigurationContext(nameLeaf(file, module))
-        val settings = (if (verilator) RtlumeVerilatorRunConfigurationProducer() else RtlumeIverilogRunConfigurationProducer())
-            .createConfigurationFromContext(context)!!.configurationSettings
+        val producer = when {
+            yosys -> RtlumeYosysRunConfigurationProducer()
+            verilator -> RtlumeVerilatorRunConfigurationProducer()
+            else -> RtlumeIverilogRunConfigurationProducer()
+        }
+        val settings = producer.createConfigurationFromContext(context)!!.configurationSettings
         (RunManager.getInstance(project) as RunManagerImpl).setTemporaryConfiguration(settings)
         saved += settings
         return settings
@@ -129,6 +140,15 @@ class RtlumeRunMenuPresentationTest : RtlumePlatformTestCase() {
         val texts = altEnterGutterTexts(file)
         assertTrue("expected plain Run 'tb' in $texts", "Run 'tb'" in texts)
         assertTrue(texts.none { it?.contains("Verilator") == true })
+        assertTrue(texts.none { it?.contains("Yosys") == true })
+    }
+
+    fun testAltEnterGutterRunReusesSavedYosysConfiguration() {
+        val file = open()
+        save(file, verilator = false, yosys = true)
+        val texts = altEnterGutterTexts(file)
+        assertTrue("expected Run 'tb (Yosys)' in $texts", "Run 'tb (Yosys)'" in texts)
+        assertFalse("Run 'tb'" in texts)
     }
 
     fun testAltEnterGutterRunReusesSavedVerilatorConfiguration() {
@@ -165,6 +185,27 @@ class RtlumeRunMenuPresentationTest : RtlumePlatformTestCase() {
         assertTrue(run.performGroup)
         assertTrue(run.children.isEmpty())
         assertTrue(shown.none { it.text?.contains("Verilator") == true })
+        assertTrue(shown.none { it.text?.contains("Yosys") == true })
+    }
+
+    fun testGutterRunReusesSavedYosysConfiguration() {
+        val file = open()
+        val settings = save(file, verilator = false, yosys = true)
+        val run = gutterShown().runItem()
+        assertEquals("Run 'tb (Yosys)'", run.text)
+        assertSame(settings, existingOf("Run 'tb (Yosys)'"))
+        assertTrue(run.performGroup)
+        assertTrue(run.children.isEmpty())
+    }
+
+    fun testGutterIgnoresSavedYosysOfAnotherFile() {
+        val other = myFixture.addFileToProject("other.sv", "module tb;\nendmodule\n")
+        save(other, verilator = false, yosys = true)
+        open()
+        val run = gutterShown().runItem()
+        assertEquals("Run 'tb'", run.text)
+        assertTrue(run.performGroup)
+        assertTrue(run.children.isEmpty())
     }
 
     fun testGutterRunWithOnlyIverilogSavedStaysIverilog() {
@@ -193,6 +234,28 @@ class RtlumeRunMenuPresentationTest : RtlumePlatformTestCase() {
         assertTrue(run.children.isEmpty())
     }
 
+    /** The configuration the gutter item with [text] would run (platform `findExisting`). */
+    private fun existingOf(text: String): RunnerAndConfigurationSettings? {
+        val gutter = myFixture.findAllGutters().single { it.icon == AllIcons.RunConfigurations.TestState.Run } as GutterIconRenderer
+        val wrapper = (gutter.popupMenuActions as ActionGroup).getChildren(null).filterIsInstance<DataSnapshotProvider>().first { w ->
+            val c = CustomizedDataContext.withSnapshot(SimpleDataContext.getProjectContext(project), w)
+            show(w as AnAction, c, ActionPlaces.EDITOR_GUTTER_POPUP).text == text
+        }
+        val dataContext = CustomizedDataContext.withSnapshot(SimpleDataContext.getProjectContext(project), wrapper)
+        return ConfigurationContext.getFromContext(dataContext, ActionPlaces.EDITOR_GUTTER_POPUP).findExisting()
+    }
+
+    fun testGutterRunWithVerilatorAndYosysSavedIsOneClickVerilator() {
+        val file = open()
+        save(file, verilator = true)
+        save(file, verilator = false, yosys = true)
+        assertEquals(2, saved.map { it.type.id }.toSet().size)
+        val run = gutterShown().runItem()
+        assertEquals("Run 'tb (Verilator)'", run.text)
+        assertTrue(run.performGroup)
+        assertTrue(run.children.isEmpty())
+    }
+
     fun testGutterRunWithBothSavedIsOneClickIverilog() {
         val file = open()
         save(file, verilator = false)
@@ -203,18 +266,49 @@ class RtlumeRunMenuPresentationTest : RtlumePlatformTestCase() {
         assertTrue(run.children.isEmpty())
     }
 
-    fun testEditorPopupRunOffersBothSimulatorsIverilogFirst() {
+    fun testEditorPopupRunOffersAllThreeIverilogVerilatorYosysInOrder() {
         val file = open()
         val run = rightClickRun(file)
         assertEquals("Run", run.text)
         assertFalse(run.performGroup)
-        assertEquals(listOf<String?>("tb", "tb (Verilator)"), run.children)
+        assertEquals(listOf<String?>("tb", "tb (Verilator)", "tb (Yosys)"), run.children)
+    }
+
+    fun testEditorPopupRunWithOnlyYosysSavedIsOneClickYosys() {
+        val file = open()
+        save(file, verilator = false, yosys = true)
+        val run = rightClickRun(file)
+        assertEquals("Run 'tb (Yosys)'", run.text)
+        assertTrue(run.performGroup)
+        assertTrue(run.children.isEmpty())
+    }
+
+    fun testEditorPopupRunWithVerilatorAndYosysSavedIsOneClickVerilator() {
+        val file = open()
+        save(file, verilator = true)
+        save(file, verilator = false, yosys = true)
+        assertEquals(2, saved.map { it.type.id }.toSet().size)
+        val run = rightClickRun(file)
+        assertEquals("Run 'tb (Verilator)'", run.text)
+        assertTrue(run.performGroup)
+        assertTrue(run.children.isEmpty())
     }
 
     fun testEditorPopupRunWithBothSavedIsOneClickIverilog() {
         val file = open()
         save(file, verilator = false)
         save(file, verilator = true)
+        val run = rightClickRun(file)
+        assertEquals("Run 'tb'", run.text)
+        assertTrue(run.performGroup)
+        assertTrue(run.children.isEmpty())
+    }
+
+    fun testEditorPopupRunWithAllThreeSavedIsOneClickIverilog() {
+        val file = open()
+        save(file, verilator = false)
+        save(file, verilator = true)
+        save(file, verilator = false, yosys = true)
         val run = rightClickRun(file)
         assertEquals("Run 'tb'", run.text)
         assertTrue(run.performGroup)

@@ -82,6 +82,12 @@ if ! command -v c++ >/dev/null 2>&1; then
     exit 1
 fi
 
+# The real yosys run configuration tests need yosys (PLAN.md M20).
+if ! command -v yosys >/dev/null 2>&1; then
+    echo "error: yosys not found on PATH (brew install yosys / apt-get install yosys)." >&2
+    exit 1
+fi
+
 # The real bender generate tests need bender (PLAN.md M18).
 if ! command -v bender >/dev/null 2>&1; then
     echo "error: bender not found on PATH (dev/fetch-bender.sh downloads it)." >&2

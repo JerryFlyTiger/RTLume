@@ -102,6 +102,19 @@ jobs:
           command -v verilator
           verilator --version
 
+      # Must run before the first ./gradlew call, same reasoning as iverilog above
+      # (PLAN.md M20). RealYosysRunConfigurationTest runs the real binary and fails if it is missing.
+      # The apt version is older than a developer machine's; the test asserts only version-stable output.
+      - name: Install yosys
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y yosys
+
+      - name: Check yosys runs
+        run: |
+          command -v yosys
+          yosys -V
+
       # verilator --binary runs make and c++ (PLAN.md M16 D10); the real run configuration
       # tests need them. The ubuntu-24.04 image ships g++ and make.
       - name: Check make and c++ run

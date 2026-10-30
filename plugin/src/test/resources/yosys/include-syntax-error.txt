@@ -1,0 +1,6 @@
+
+-- Running command `read_verilog -sv -I inc "src/incsyntax.sv"' --
+
+1. Executing Verilog-2005 frontend: src/incsyntax.sv
+inc/bad.svh:1: ERROR: syntax error, unexpected ';'
+Parsing SystemVerilog input from `src/incsyntax.sv' to AST representation.

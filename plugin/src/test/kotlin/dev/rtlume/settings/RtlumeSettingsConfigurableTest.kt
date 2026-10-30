@@ -1,6 +1,7 @@
 package dev.rtlume.settings
 
 import com.intellij.openapi.options.Configurable
+import com.intellij.openapi.ui.TextFieldWithBrowseButton
 import com.intellij.ui.dsl.builder.MAX_LINE_LENGTH_WORD_WRAP
 import com.intellij.ui.dsl.builder.components.DslLabel
 import com.intellij.ui.dsl.builder.components.DslLabelType
@@ -60,6 +61,57 @@ class RtlumeSettingsConfigurableTest : RtlumePlatformTestCase() {
             configurable.disposeUIResources()
             settings.benderPath = savedBender
             settings.fusesocPath = savedFusesoc
+        }
+    }
+
+    /**
+     * Every path row must be bound to its own setting. Lists every `*Path` property of [RtlumeSettings]
+     * in page row order; field i is expected to show property i. One of them, the Darkfield UVM source
+     * directory, is not an executable. The count assertion only counts [TextFieldWithBrowseButton] rows,
+     * so a new row built another way (e.g. `textField()`) is not counted.
+     */
+    fun testEveryPathRowIsBoundToItsOwnSetting() {
+        val settings = RtlumeSettings.getInstance()
+        val props: List<kotlin.reflect.KMutableProperty0<String>> = listOf(
+            settings::slangServerPath,
+            settings::veribleFormatPath,
+            settings::veribleLintPath,
+            settings::iverilogPath,
+            settings::verilatorPath,
+            settings::yosysPath,
+            settings::benderPath,
+            settings::fusesocPath,
+            settings::vvpPath,
+            settings::externalWaveformViewerPath,
+            settings::darkfieldLspPath,
+            settings::darkfieldUvmSrcPath, // a directory, not an executable
+        )
+        val saved = props.map { it.get() }
+        val configurable = RtlumeSettingsConfigurable()
+        try {
+            val root = configurable.createComponent()
+            val fields = ArrayList<TextFieldWithBrowseButton>()
+            fun walk(c: java.awt.Component) {
+                if (c is TextFieldWithBrowseButton) fields.add(c)
+                if (c is java.awt.Container) c.components.forEach(::walk)
+            }
+            walk(root)
+            assertEquals("one TextFieldWithBrowseButton per listed setting; update the list when adding a row", props.size, fields.size)
+
+            // reset direction: field i shows setting i (row order).
+            val resetValues = props.indices.map { "/reset/value-$it" }
+            props.forEachIndexed { i, p -> p.set(resetValues[i]) }
+            configurable.reset()
+            fields.forEachIndexed { i, f -> assertEquals("field $i must show ${props[i].name}", resetValues[i], f.text) }
+
+            // apply direction: edit field i, apply, expect setting i to get that value.
+            val applyValues = props.indices.map { "/apply/value-$it" }
+            fields.forEachIndexed { i, f -> f.text = applyValues[i] }
+            configurable.apply()
+            props.forEachIndexed { i, p -> assertEquals("${p.name} must get its own row's value", applyValues[i], p.get()) }
+        } finally {
+            configurable.disposeUIResources()
+            props.forEachIndexed { i, p -> p.set(saved[i]) }
         }
     }
 

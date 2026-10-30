@@ -1,0 +1,12 @@
+
+-- Running command `read_verilog -sv "src/top.sv"' --
+
+1. Executing Verilog-2005 frontend: src/top.sv
+Parsing SystemVerilog input from `src/top.sv' to AST representation.
+Generating RTLIL representation for module `\topm'.
+Successfully finished Verilog frontend.
+
+-- Running command `hierarchy -check -top nope' --
+
+2. Executing HIERARCHY pass (managing design hierarchy).
+ERROR: Module `nope' not found!
