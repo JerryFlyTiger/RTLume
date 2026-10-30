@@ -6334,7 +6334,9 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   1. 派 implementer 做 `logs/m20/spec-C1-fix2.md`（背景）。2026-10-30 /clear 後已派（不准 `git add`；交件後 unstaged diff = C1 第 3 批，未冷讀）。
      - 修復輪 2 交件：F1、F2、F4 做了。0.70 實測 `-top` 時 `Automatically selected` 0 次、`-auto-top` 1 次。baseline 綠，M4、M3、P10 紅（`logs/m20/C1-fix2-mut.log`），gate.test 43／0。主對話核對 `C1-fix2.diff` 與工作樹 `cmp` 相同、`plugin/src/main` 乾淨。冷讀第 3 輪已派（記錄 `logs/m20/C1-review-round3.md`）。
      - 冷讀第 3 輪（`logs/m20/C1-review-round3.md`）：沒有要改的，**C1 收斂**。reviewer 讀 0.33 tag 原始碼確認 `Automatically selected` 只在 `hierarchy.cc:998`、只有 `-auto-top` 會印。主對話跑 mutation C（空 top 分支改 `-top top` → 只有金絲雀紅）、B（拿掉 `assertFalse` 再跑 M4 → 指定 top 那條變綠，只剩缺 top 那條紅），`logs/m20/C1-round3-mut.log`，`cmp` 還原。C1 第 3 批已用路徑 `git add`。不修：低嚴重度 1–4（見記錄）。reviewer 誤刪 scratchpad 的 `v/`（implementer 暫存，無引用）。
-     - 完整 `dev/gate.sh` 綠（`logs/m20/gate-final.log`，6 分 9 秒，verifyPlugin 兩平台 Compatible、experimental 4）。commit「M20: Yosys synth check」，push，看 CI。交件後 `cmp` `C1-fix2.diff`、確認 `git diff --quiet -- plugin/src/main`，派冷讀第 3 輪（記錄 `logs/m20/C1-review-round3.md`，只給這一批）。
+     - 完整 `dev/gate.sh` 綠（`logs/m20/gate-final.log`，6 分 9 秒，verifyPlugin 兩平台 Compatible、experimental 4）。commit `21a312d`「M20: Yosys synth check」，push。CI run 41003870357 綠：Yosys 0.33，`RealYosysRunConfigurationTest` 5／5 有跑、0 失敗（`logs/m20/ci-run.log`）。
+     - ✅ runIde 冒煙（Safe Mode，Settings 900×700）：App 頁「yosys path」在 verilator 與 Bender 之間，說明「Leave empty to resolve yosys from PATH.」。捲到底看得到 Darkfield UVM，沒有水平捲軸。
+  - **M20 結案（2026-10-30）。** 接手點：挑下一個里程碑（候選：內嵌 Surfer、schematic／FSM 圖、cocotb、測試結果樹）。另案：全 repo 測試 tearDown 漏刪 `$TMPDIR` 暫存目錄（清既有殘留前先問使用者）。交件後 `cmp` `C1-fix2.diff`、確認 `git diff --quiet -- plugin/src/main`，派冷讀第 3 輪（記錄 `logs/m20/C1-review-round3.md`，只給這一批）。
   2. C1 收斂後：跑完整 `dev/gate.sh`（log 放 `logs/m20/`），commit「M20: Yosys synth check」，push，看 CI（重點：apt yosys 0.33 下的 `RealYosysRunConfigurationTest`，失敗訊息要看 test-results XML artifact）。
   3. runIde 看 App 頁 900×700（主對話做，memory 的 IDE smoke test recipe）。
   4. M20 之後的另案：全 repo 測試 tearDown 漏刪 `$TMPDIR` 暫存目錄（清既有殘留前先問使用者）。
