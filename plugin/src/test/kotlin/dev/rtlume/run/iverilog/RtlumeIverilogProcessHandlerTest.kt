@@ -4,6 +4,7 @@ import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.execution.process.KillableProcessHandler
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessListener
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -23,6 +24,19 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class RtlumeIverilogProcessHandlerTest {
 
+    private val tempDirs = mutableListOf<Path>()
+
+    @After
+    fun deleteTempDirs() {
+        var failure: Throwable? = null
+        for (dir in tempDirs) {
+            if (!dir.toFile().deleteRecursively() || Files.exists(dir)) {
+                failure = AssertionError("couldn't delete $dir")
+            }
+        }
+        failure?.let { throw it }
+    }
+
     fun executablePath(command: String): String {
         val direct = Path.of("/opt/homebrew/bin", command)
         if (Files.isExecutable(direct)) return direct.toString()
@@ -32,7 +46,7 @@ class RtlumeIverilogProcessHandlerTest {
 
     @Test
     fun `destroy landing between second stage spawning and becoming current does not leak it`() {
-        val dir = Files.createTempDirectory("rtlume-process-handler-race-test")
+        val dir = Files.createTempDirectory("rtlume-process-handler-race-test").also { tempDirs.add(it) }
         val tb = dir.resolve("tb.sv")
         Files.writeString(
             tb,

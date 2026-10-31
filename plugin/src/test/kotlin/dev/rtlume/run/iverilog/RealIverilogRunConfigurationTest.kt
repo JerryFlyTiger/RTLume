@@ -23,6 +23,25 @@ import java.util.concurrent.atomic.AtomicInteger
 class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
 
     private var preexistingChildPids: Set<Long> = emptySet()
+    private val tempDirs = mutableListOf<Path>()
+
+    override fun tearDown() {
+        var failure: Throwable? = null
+        try {
+            for (dir in tempDirs) {
+                if (!dir.toFile().deleteRecursively() || Files.exists(dir)) {
+                    failure = AssertionError("couldn't delete $dir")
+                }
+            }
+        } finally {
+            try {
+                super.tearDown()
+            } catch (t: Throwable) {
+                failure?.addSuppressed(t) ?: run { failure = t }
+            }
+        }
+        failure?.let { throw it }
+    }
 
     override fun setUp() {
         super.setUp()
@@ -417,7 +436,7 @@ class RealIverilogRunConfigurationTest : RtlumePlatformTestCase() {
         return condition()
     }
 
-    private fun newTempDir(): Path = Files.createTempDirectory("rtlume-real-run-test")
+    private fun newTempDir(): Path = Files.createTempDirectory("rtlume-real-run-test").also { tempDirs.add(it) }
 
     private fun newConfiguration(workingDirectory: Path): RtlumeIverilogRunConfiguration {
         val configuration = RtlumeIverilogRunConfiguration(project, RtlumeIverilogConfigurationType.getInstance(), "test")

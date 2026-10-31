@@ -2,6 +2,7 @@ package dev.rtlume.run.verilator
 
 import com.intellij.execution.ExecutionException
 import dev.rtlume.run.filelist.Filelist
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -14,6 +15,21 @@ import java.nio.file.attribute.FileTime
 
 /** Plain-JUnit tests for the build helpers (PLAN.md M16 D3/D4). */
 class RtlumeVerilatorBuildTest {
+
+    private val tempDirs = mutableListOf<Path>()
+
+    @After
+    fun deleteTempDirs() {
+        var failure: Throwable? = null
+        for (dir in tempDirs) {
+            if (!dir.toFile().deleteRecursively() || Files.exists(dir)) {
+                failure = AssertionError("couldn't delete $dir")
+            }
+        }
+        failure?.let { throw it }
+    }
+
+    private fun newTempDir(prefix: String): Path = Files.createTempDirectory(prefix).also { tempDirs.add(it) }
 
     private val buildDir = Path.of("/sys/rtlume/verilator/h/abc")
     private val shim = buildDir.resolve(LINEBUF_SHIM_NAME)
@@ -96,7 +112,7 @@ class RtlumeVerilatorBuildTest {
 
     @Test
     fun shimIsWrittenWithVerbatimContent() {
-        val dir = Files.createTempDirectory("rtlume-shim").resolve("nested")
+        val dir = newTempDir("rtlume-shim").resolve("nested")
         val written = writeLinebufShim(dir)
         assertEquals(dir.resolve("rtlume_linebuf.cpp"), written)
         assertEquals(
@@ -108,7 +124,7 @@ class RtlumeVerilatorBuildTest {
 
     @Test
     fun secondShimWriteKeepsMtime() {
-        val dir = Files.createTempDirectory("rtlume-shim")
+        val dir = newTempDir("rtlume-shim")
         val shimPath = writeLinebufShim(dir)
         val old = FileTime.fromMillis(1_000_000_000_000L)
         Files.setLastModifiedTime(shimPath, old)
@@ -118,7 +134,7 @@ class RtlumeVerilatorBuildTest {
 
     @Test
     fun differingShimContentIsRewritten() {
-        val dir = Files.createTempDirectory("rtlume-shim")
+        val dir = newTempDir("rtlume-shim")
         val shimPath = writeLinebufShim(dir)
         Files.writeString(shimPath, "stale")
         Files.setLastModifiedTime(shimPath, FileTime.fromMillis(1_000_000_000_000L))
@@ -129,7 +145,7 @@ class RtlumeVerilatorBuildTest {
 
     @Test
     fun nonUtf8ShimIsOverwritten() {
-        val dir = Files.createTempDirectory("rtlume-shim")
+        val dir = newTempDir("rtlume-shim")
         Files.write(dir.resolve(LINEBUF_SHIM_NAME), byteArrayOf(0xff.toByte(), 0xfe.toByte(), 0xc3.toByte()))
         val shimPath = writeLinebufShim(dir)
         assertEquals(LINEBUF_SHIM_SOURCE, Files.readString(shimPath))
@@ -138,7 +154,7 @@ class RtlumeVerilatorBuildTest {
     // ---- prepareBuildDir (fingerprint) ----
 
     private fun dirWithSentinel(fingerprint: String?): Pair<Path, Path> {
-        val dir = Files.createTempDirectory("rtlume-fp").resolve("b")
+        val dir = newTempDir("rtlume-fp").resolve("b")
         Files.createDirectories(dir)
         val sentinel = dir.resolve("sentinel.o")
         Files.writeString(sentinel, "x")
@@ -176,7 +192,7 @@ class RtlumeVerilatorBuildTest {
 
     @Test
     fun deleteRecursivelyNoFollowRemovesNestedDirectories() {
-        val dir = Files.createTempDirectory("rtlume-del").resolve("b")
+        val dir = newTempDir("rtlume-del").resolve("b")
         val deep = dir.resolve("a").resolve("b").resolve("c")
         Files.createDirectories(deep)
         Files.writeString(dir.resolve("top.o"), "x")
@@ -188,7 +204,7 @@ class RtlumeVerilatorBuildTest {
 
     @Test
     fun nonExistentDirectoryIsCreatedWithFingerprint() {
-        val dir = Files.createTempDirectory("rtlume-fp").resolve("a").resolve("b")
+        val dir = newTempDir("rtlume-fp").resolve("a").resolve("b")
         prepareBuildDir(dir, "/v")
         assertEquals("/v", Files.readString(dir.resolve(TOOLCHAIN_FINGERPRINT_NAME)))
     }
@@ -205,7 +221,7 @@ class RtlumeVerilatorBuildTest {
     @Test
     fun clearingDirectoryDoesNotFollowSymlinks() {
         val (dir, _) = dirWithSentinel("/old")
-        val outside = Files.createTempDirectory("rtlume-outside")
+        val outside = newTempDir("rtlume-outside")
         val precious = outside.resolve("precious.txt")
         Files.writeString(precious, "keep")
         Files.createSymbolicLink(dir.resolve("link"), outside)
@@ -218,7 +234,7 @@ class RtlumeVerilatorBuildTest {
 
     @Test
     fun realPathOrSelfResolvesSymlink() {
-        val dir = Files.createTempDirectory("rtlume-real").toRealPath()
+        val dir = newTempDir("rtlume-real").toRealPath()
         val target = dir.resolve("target.txt")
         Files.writeString(target, "x")
         val link = Files.createSymbolicLink(dir.resolve("link.txt"), target)

@@ -39,6 +39,7 @@ class RtlumeVerilatorRunProfileStateTest : RtlumePlatformTestCase() {
     private lateinit var savedVerilatorPath: String
     private val configNames = mutableListOf<String>()
     private val strayPids = mutableListOf<Long>()
+    private val consoleDirs = mutableListOf<Path>()
 
     override fun setUp() {
         super.setUp()
@@ -80,6 +81,11 @@ class RtlumeVerilatorRunProfileStateTest : RtlumePlatformTestCase() {
         }
         configNames.forEach { n -> step { deleteRecursivelyNoFollow(buildDirFor(n)) } }
         if (::work.isInitialized) step { work.toFile().deleteRecursively() }
+        consoleDirs.forEach { dir ->
+            step {
+                if (!dir.toFile().deleteRecursively() || Files.exists(dir)) throw AssertionError("couldn't delete $dir")
+            }
+        }
         try {
             super.tearDown()
         } catch (t: Throwable) {
@@ -445,7 +451,7 @@ class RtlumeVerilatorRunProfileStateTest : RtlumePlatformTestCase() {
     }
 
     fun testAbsolutePathLineGetsLink() {
-        val dir = Files.createTempDirectory("rtlume-vl-console-test")
+        val dir = newConsoleDir()
         val tb = dir.resolve("tb.sv")
         Files.writeString(tb, "module tb; endmodule\n")
         val console = consoleFor(dir.toString())
@@ -456,7 +462,7 @@ class RtlumeVerilatorRunProfileStateTest : RtlumePlatformTestCase() {
     }
 
     fun testRelativePathLineUsesConfigurationWorkingDirectory() {
-        val dir = Files.createTempDirectory("rtlume-vl-console-test")
+        val dir = newConsoleDir()
         Files.createDirectories(dir.resolve("sub"))
         Files.writeString(dir.resolve("sub/tb.sv"), "module tb; endmodule\n")
         val console = consoleFor(dir.toString())
@@ -465,6 +471,9 @@ class RtlumeVerilatorRunProfileStateTest : RtlumePlatformTestCase() {
             hasLinkOnFirstLine(console, "%Error: sub/tb.sv:1:1: msg"),
         )
     }
+
+    private fun newConsoleDir(): Path =
+        Files.createTempDirectory("rtlume-vl-console-test").also { consoleDirs.add(it) }
 
     /** `createConsole` is `protected` (CommandLineState), so call it reflectively. */
     private fun createConsole(state: RtlumeVerilatorRunProfileState, executor: Executor): ConsoleView {

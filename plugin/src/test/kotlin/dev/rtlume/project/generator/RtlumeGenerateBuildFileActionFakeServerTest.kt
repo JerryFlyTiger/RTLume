@@ -46,18 +46,32 @@ class RtlumeGenerateBuildFileActionFakeServerTest : RtlumeFakeServerLspTestCase(
     }
 
     override fun tearDown() {
-        try {
+        var failure: Throwable? = null
+        fun step(block: () -> Unit) {
+            try {
+                block()
+            } catch (t: Throwable) {
+                failure?.addSuppressed(t) ?: run { failure = t }
+            }
+        }
+        step {
             RtlumeSettings.getInstance().benderPath = ""
             RtlumeSettings.getInstance().fusesocPath = ""
-            RtlumeGenerateBuildFileState.getInstance(project).running.set(false)
-            File(RtlumeFilelistGenerationRunner.fusesocWorkRoot(project).toString()).deleteRecursively()
-            if (::root.isInitialized) File(root.toFile(), ".slang").let { if (it.isFile) it.delete() }
-            bender.install("exit 3\n")
-            fusesoc.install("exit 3\n")
-            base.deleteRecursively()
-        } finally {
-            super.tearDown()
         }
+        step { RtlumeGenerateBuildFileState.getInstance(project).running.set(false) }
+        step { File(RtlumeFilelistGenerationRunner.fusesocWorkRoot(project).toString()).deleteRecursively() }
+        if (::root.isInitialized) step { File(root.toFile(), ".slang").let { if (it.isFile) it.delete() } }
+        step { bender.install("exit 3\n") }
+        step { fusesoc.install("exit 3\n") }
+        if (::base.isInitialized) {
+            step { if (!base.deleteRecursively() || base.exists()) throw AssertionError("couldn't delete $base") }
+        }
+        try {
+            super.tearDown()
+        } catch (t: Throwable) {
+            failure?.addSuppressed(t) ?: run { failure = t }
+        }
+        failure?.let { throw it }
     }
 
     /** Opens a file so the project root exists and the fake-server client is running. */

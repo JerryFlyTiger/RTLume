@@ -2,6 +2,7 @@ package dev.rtlume.run.iverilog
 
 import dev.rtlume.RtlumePlatformTestCase
 import java.nio.file.Files
+import java.nio.file.Path
 
 /**
  * Pure-ish filter tests (PLAN.md §4 M5b spec 6's "filter 對上面每種格式、絕對與
@@ -11,10 +12,32 @@ import java.nio.file.Files
  */
 class RtlumeIverilogConsoleFilterTest : RtlumePlatformTestCase() {
 
+    private val tempDirs = mutableListOf<Path>()
+
+    override fun tearDown() {
+        var failure: Throwable? = null
+        try {
+            for (dir in tempDirs) {
+                if (!dir.toFile().deleteRecursively() || Files.exists(dir)) {
+                    failure = AssertionError("couldn't delete $dir")
+                }
+            }
+        } finally {
+            try {
+                super.tearDown()
+            } catch (t: Throwable) {
+                failure?.addSuppressed(t) ?: run { failure = t }
+            }
+        }
+        failure?.let { throw it }
+    }
+
+    private fun newTempDir(prefix: String): Path = Files.createTempDirectory(prefix).also { tempDirs.add(it) }
+
     private fun filter(workingDirectory: String) = RtlumeIverilogConsoleFilter(project, workingDirectory)
 
     private fun existingFile(name: String): String {
-        val dir = Files.createTempDirectory("rtlume-filter-test")
+        val dir = newTempDir("rtlume-filter-test")
         val file = dir.resolve(name)
         Files.writeString(file, "")
         return file.toString()
@@ -65,7 +88,7 @@ class RtlumeIverilogConsoleFilterTest : RtlumePlatformTestCase() {
     }
 
     fun testRelativePathResolvedAgainstWorkingDirectory() {
-        val dir = Files.createTempDirectory("rtlume-filter-relative-test")
+        val dir = newTempDir("rtlume-filter-relative-test")
         val file = dir.resolve("tb.sv")
         Files.writeString(file, "")
         val line = "tb.sv:12: error: something bad\n"
@@ -109,7 +132,7 @@ class RtlumeIverilogConsoleFilterTest : RtlumePlatformTestCase() {
         return null
     }
 
-    private fun realOutputDir() = Files.createTempDirectory("rtlume-filter-real").also { dir ->
+    private fun realOutputDir() = newTempDir("rtlume-filter-real").also { dir ->
         for (n in listOf("bad.sv", "bad2.sv", "sem.sv", "tb.sv")) Files.writeString(dir.resolve(n), "")
     }
 

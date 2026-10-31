@@ -4,9 +4,32 @@ import com.intellij.execution.configurations.RuntimeConfigurationError
 import dev.rtlume.RtlumePlatformTestCase
 import org.jdom.Element
 import java.nio.file.Files
+import java.nio.file.Path
 
 /** PLAN.md M16 D2: options round trip and [RtlumeVerilatorRunConfiguration.checkConfiguration]. */
 class RtlumeVerilatorRunConfigurationTest : RtlumePlatformTestCase() {
+
+    private val tempDirs = mutableListOf<Path>()
+
+    override fun tearDown() {
+        var failure: Throwable? = null
+        try {
+            for (dir in tempDirs) {
+                if (!dir.toFile().deleteRecursively() || Files.exists(dir)) {
+                    failure = AssertionError("couldn't delete $dir")
+                }
+            }
+        } finally {
+            try {
+                super.tearDown()
+            } catch (t: Throwable) {
+                failure?.addSuppressed(t) ?: run { failure = t }
+            }
+        }
+        failure?.let { throw it }
+    }
+
+    private fun newTempDir(): Path = Files.createTempDirectory("rtlume-vcheck").also { tempDirs.add(it) }
 
     private fun newConfiguration(): RtlumeVerilatorRunConfiguration =
         RtlumeVerilatorRunConfiguration(project, RtlumeVerilatorConfigurationType.getInstance(), "test")
@@ -93,13 +116,13 @@ class RtlumeVerilatorRunConfigurationTest : RtlumePlatformTestCase() {
 
     fun testCheckConfigurationRejectsNeitherFilelistNorSourceFiles() {
         val c = newConfiguration()
-        c.workingDirectory = Files.createTempDirectory("rtlume-vcheck").toString()
+        c.workingDirectory = newTempDir().toString()
         assertRejected(c)
     }
 
     fun testCheckConfigurationRejectsBoth() {
         val c = newConfiguration()
-        val dir = Files.createTempDirectory("rtlume-vcheck")
+        val dir = newTempDir()
         val f = dir.resolve("build.f")
         Files.writeString(f, "")
         c.filelistPath = f.toString()
@@ -110,7 +133,7 @@ class RtlumeVerilatorRunConfigurationTest : RtlumePlatformTestCase() {
 
     fun testCheckConfigurationAcceptsFilelistAlone() {
         val c = newConfiguration()
-        val dir = Files.createTempDirectory("rtlume-vcheck")
+        val dir = newTempDir()
         val f = dir.resolve("build.f")
         Files.writeString(f, "")
         c.filelistPath = f.toString()
@@ -120,7 +143,7 @@ class RtlumeVerilatorRunConfigurationTest : RtlumePlatformTestCase() {
 
     fun testCheckConfigurationAcceptsSourceFilesAlone() {
         val c = newConfiguration()
-        val dir = Files.createTempDirectory("rtlume-vcheck")
+        val dir = newTempDir()
         val f = dir.resolve("a.sv")
         Files.writeString(f, "")
         c.sourceFiles = mutableListOf(f.toString())
@@ -131,20 +154,20 @@ class RtlumeVerilatorRunConfigurationTest : RtlumePlatformTestCase() {
     fun testCheckConfigurationRejectsMissingFilelist() {
         val c = newConfiguration()
         c.filelistPath = "/no/such/build.f"
-        c.workingDirectory = Files.createTempDirectory("rtlume-vcheck").toString()
+        c.workingDirectory = newTempDir().toString()
         assertRejected(c)
     }
 
     fun testCheckConfigurationRejectsMissingSourceFile() {
         val c = newConfiguration()
         c.sourceFiles = mutableListOf("/no/such/a.sv")
-        c.workingDirectory = Files.createTempDirectory("rtlume-vcheck").toString()
+        c.workingDirectory = newTempDir().toString()
         assertRejected(c)
     }
 
     fun testCheckConfigurationRejectsMissingWorkingDirectory() {
         val c = newConfiguration()
-        val dir = Files.createTempDirectory("rtlume-vcheck")
+        val dir = newTempDir()
         val f = dir.resolve("a.sv")
         Files.writeString(f, "")
         c.sourceFiles = mutableListOf(f.toString())
@@ -180,7 +203,7 @@ class RtlumeVerilatorRunConfigurationTest : RtlumePlatformTestCase() {
 
     fun testCheckConfigurationResolvesRelativeSourceAgainstWorkingDirectory() {
         val c = newConfiguration()
-        val dir = Files.createTempDirectory("rtlume-vcheck")
+        val dir = newTempDir()
         Files.writeString(dir.resolve("rel_a.sv"), "")
         c.sourceFiles = mutableListOf("rel_a.sv")
         c.workingDirectory = dir.toString()
@@ -189,7 +212,7 @@ class RtlumeVerilatorRunConfigurationTest : RtlumePlatformTestCase() {
 
     fun testCheckConfigurationResolvesRelativeFilelistAgainstWorkingDirectory() {
         val c = newConfiguration()
-        val dir = Files.createTempDirectory("rtlume-vcheck")
+        val dir = newTempDir()
         Files.writeString(dir.resolve("rel_build.f"), "")
         c.filelistPath = "rel_build.f"
         c.workingDirectory = dir.toString()
@@ -203,7 +226,7 @@ class RtlumeVerilatorRunConfigurationTest : RtlumePlatformTestCase() {
         assertTrue("precondition: $jvmCwdFile exists", Files.isRegularFile(jvmCwdFile))
         val c = newConfiguration()
         c.sourceFiles = mutableListOf("build.gradle.kts")
-        c.workingDirectory = Files.createTempDirectory("rtlume-vcheck").toString()
+        c.workingDirectory = newTempDir().toString()
         assertRejected(c)
         val c2 = newConfiguration()
         c2.filelistPath = "build.gradle.kts"

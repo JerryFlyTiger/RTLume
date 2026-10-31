@@ -7,6 +7,7 @@ import com.intellij.execution.ui.ConsoleViewContentType
 import com.intellij.openapi.util.Disposer
 import dev.rtlume.RtlumePlatformTestCase
 import java.nio.file.Files
+import java.nio.file.Path
 
 /**
  * [RtlumeIverilogRunProfileState.createConsole] (PLAN.md §4 M5b 第 2 輪冷讀
@@ -22,8 +23,30 @@ import java.nio.file.Files
  */
 class RtlumeIverilogRunProfileStateTest : RtlumePlatformTestCase() {
 
+    private val tempDirs = mutableListOf<Path>()
+
+    override fun tearDown() {
+        var failure: Throwable? = null
+        try {
+            for (dir in tempDirs) {
+                if (!dir.toFile().deleteRecursively() || Files.exists(dir)) {
+                    failure = AssertionError("couldn't delete $dir")
+                }
+            }
+        } finally {
+            try {
+                super.tearDown()
+            } catch (t: Throwable) {
+                failure?.addSuppressed(t) ?: run { failure = t }
+            }
+        }
+        failure?.let { throw it }
+    }
+
+    private fun newTempDir(prefix: String): Path = Files.createTempDirectory(prefix).also { tempDirs.add(it) }
+
     fun testConsoleIsStandardConsoleWithRtlumeFilterAttached() {
-        val dir = Files.createTempDirectory("rtlume-console-test")
+        val dir = newTempDir("rtlume-console-test")
         val tbFile = dir.resolve("tb.sv")
         Files.writeString(tbFile, "module tb; endmodule\n")
 

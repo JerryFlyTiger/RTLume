@@ -11,10 +11,30 @@ import java.nio.file.Path
  */
 class RtlumeVerilatorConsoleFilterTest : RtlumePlatformTestCase() {
 
+    private val tempDirs = mutableListOf<Path>()
+
+    override fun tearDown() {
+        var failure: Throwable? = null
+        try {
+            for (dir in tempDirs) {
+                if (!dir.toFile().deleteRecursively() || Files.exists(dir)) {
+                    failure = AssertionError("couldn't delete $dir")
+                }
+            }
+        } finally {
+            try {
+                super.tearDown()
+            } catch (t: Throwable) {
+                failure?.addSuppressed(t) ?: run { failure = t }
+            }
+        }
+        failure?.let { throw it }
+    }
+
     private fun filter(workingDirectory: String, inputs: List<Path> = emptyList()) =
         RtlumeVerilatorConsoleFilter(project, workingDirectory) { inputs }
 
-    private fun newDir(): Path = Files.createTempDirectory("rtlume-vl-filter-test")
+    private fun newDir(): Path = Files.createTempDirectory("rtlume-vl-filter-test").also { tempDirs.add(it) }
 
     private fun touch(dir: Path, name: String): Path {
         val file = dir.resolve(name)

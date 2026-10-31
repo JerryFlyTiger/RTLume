@@ -6348,6 +6348,47 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   4. 都收斂後派 C（`RealYosys…Test` 含 A 冷讀 T5、`gate.sh`／`gate.test.sh`／`check-real-server-tests.sh`／`gate.yml`、README、`product/README.md`；runIde 看 App 頁 900×700）。
   2. A、B1 都收斂後派 B2（RunProfileState 要用新簽章 `yosysInvocation(filelist, top, workDir, canonicalize)`，行程 cwd 必須是同一個 workDir；B1 冷讀第 1 輪發現 7、8 的待辦見上）。之後 C（含 A 冷讀的 T5）。
 
+### M21 — 測試漏刪 `$TMPDIR` 暫存目錄（2026-10-31 開工）
+
+使用者 2026-10-31 /clear 後說「請繼續」，M20 接手點是「挑下一個里程碑」。主對話先做 M20 記下的另案，理由同 M19：已知問題先於新功能。全域規則（2026-10-25）也要求測試不得在磁碟留下巨量檔案。
+
+- 2026-10-31 起點：`$TMPDIR` 共 11,952 項。rtlume 相關前綴：`rtlume-vl-filter-test` 810、`rtlume-yosys-filter-test` 799（M20 mutation 留下的）、`rtlume` 747、`rtlume-real-run-test` 286、`rtlume-filter-test` 234、`rtlume-check-test` 182、`rtlume-fp` 162、`rtlume-shim` 108，其餘各數十。
+- 做法：跑完整 `:plugin:test --rerun` 前後各拍一次 `ls -A $TMPDIR`（`logs/m21/tmp-before.txt`、`tmp-after.txt`），差異就是漏刪的測試。再依前綴對回測試類別，分批修 tearDown（刪除並檢查回傳值，失敗要讓測試紅）。
+- 既有殘留：**清之前先問使用者**（會動到 `$TMPDIR`，不可逆）。
+- 2026-10-31 實測（`logs/m21/test-run1.log`，7 分 11 秒，綠）：一次完整測試新增 87 個 rtlume 目錄（`logs/m21/tmp-new.txt`），來自 9 個類別。`dev/` 腳本與 yosys 測試（M20 已修）沒有漏。舊殘留裡的 `rtlume-ycheck` 450、`rtlume-yosys-filter-test` 799 是 M20 mutation 留下的。
+- 拆刀（共用規格 `logs/m21/spec-common.md`，範本 `RtlumeYosysConsoleFilterTest.kt:15-35`）：
+  - **A**（`logs/m21/spec-A.md`）：iverilog 5 類別＋`RtlumeGenerateBuildFileActionFakeServerTest`（只在失敗路徑漏）。
+  - **B**（`logs/m21/spec-B.md`）：verilator 4 類別。
+  - 2026-10-31：A、B 平行派出（背景，不准 `git add`，檔案不重疊，gradle 撞 build 目錄要重跑）。交件後主對話跑一次乾淨的合併測試並重拍快照。
+  - B 交件：4 類別都改，單跑前後計數相同；mutation（`deleteRecursively()`→`true`）紅數 30／10／12／2，計數增加（A 同時在建目錄，增量偏大）。`RunProfileStateTest` 沿用既有 step/record 結構；`BuildTest` 是 JUnit4，用 `@After`。副本 `logs/m21/B.diff`（unstaged，`plugin/src/main` 乾淨），冷讀第 1 輪已派（記錄 `logs/m21/B-review-round1.md`，reviewer 不跑 gradle）。B 指出沒查：`RtlumeVerilatorRunConfigurationProducerTest`、`RealVerilatorRunConfigurationTest`（完整測試快照裡沒有它們的前綴）。
+  - A 交件：6 檔都改。各前綴單跑修前 +12／+7／+1／+2／+11／0，修後前後相同，mutation 都增加。generator 測試舊 tearDown 前面丟例外就跳過刪除（**可能**是 03:35 那 2 個殘留的原因；冷讀 F6 認為更像 JVM 被殺），改進 `finally`＋`::base.isInitialized`。過程意外：scratchpad 與 B 共用，誤跑 B 的同名腳本一次（沒改到檔）；備份曾取在修改前、修改被還原後重做。主對話核對：B 檔與 `B.diff` `cmp` 相同、`plugin/src/main` 乾淨、A 的 diff 沒有殘留 mutation。副本 `logs/m21/A.diff`（unstaged），冷讀第 1 輪已派（記錄 `logs/m21/A-review-round1.md`）。
+  - 2026-10-31：合併後的乾淨完整測試在背景跑（`logs/m21/test-run2.log`，快照 `tmp-before2.txt`／`tmp-after2.txt`／`tmp-new2.txt`）。
+  - 下次平行派工：每個 implementer 用自己的 scratchpad 子目錄（A、B 撞到同名 `mut.sh`）。
+  - B 冷讀第 1 輪（`logs/m21/B-review-round1.md`，mutation M1–M14 在裡面）：沒有阻擋項。B 第 1 批已用路徑 `git add`（`cmp` 與 `B.diff` 相同後才 add）。決定：
+    - 修：F1（`RtlumeVerilatorBuildTest.kt:9` 的 `import org.junit.After` 破壞字母序）。等合併測試跑完才改，併入 A 修復輪的尾段冷讀。
+    - 不修，記錄：F2（漏登記只有計數看得出來）、F3（`|| Files.exists` 冗餘，同範本）、F4（刪除迴圈丟例外時吞 `super.tearDown()` 例外，同範本）、F5（多目錄只報最後一個，仍紅）、F6（刪除失敗變紅是規格要求）、F7（`RtlumeVerilatorRunProfileStateTest.kt:83`、`RealVerilatorRunConfigurationTest.kt:71`、`RtlumeVerilatorRunConfigurationProducerTest.kt:28` 刪除沒檢查回傳值，目前沒漏，不在範圍）、F8（全域計數被 A 污染，以合併測試快照為準）。
+    - 主對話 mutation 待跑（合併測試之後）：M5–M7（拿掉 throw）、M12（登記子路徑）、M13（`toRealPath` 前沒登記）。M1–M4 等同 implementer 已做的。
+  - ✅ 合併後乾淨完整測試（`logs/m21/test-run2.log`，5 分 6 秒，綠）：新增 rtlume 目錄 **0**（修前 87），`tmp-new2.txt` 只剩 2 個非本專案項目。
+  - F1 已由主對話改（B 第 2 批，unstaged，**還沒冷讀**）。B mutation 電池在背景跑（腳本 `<scratchpad>/main/bmut.py`，結果 `logs/m21/B-main-mut.log`，marker `logs/m21/MUTATING-main.marker` 存在代表被中斷、要用 `<scratchpad>/main/bk/` 還原）。
+    - B mutation 結果（`logs/m21/B-main-mut.log`）與 reviewer 預測全符：baseline 綠 0；M5 綠 +30、M6 綠 +13、M7 綠 +2（拿掉 throw 就變綠，證明紅來自 throw）；M12 綠 fp +5；M13 綠 real +1。還原 `cmp` 相同，沒有 marker 殘留。
+  - A 冷讀第 1 輪（`logs/m21/A-review-round1.md`，mutation M1–M8 在裡面）：正常路徑沒有 bug。A 第 1 批已用路徑 `git add`（`cmp` 與 `A.diff` 相同後才 add）。決定：
+    - 修（主對話已改，unstaged，**還沒冷讀**）：F1（generator tearDown 外層 try 丟例外時刪除失敗與 `super.tearDown()` 例外直接丟失 → 改成 `step {}`，照 `RtlumeYosysRunProfileStateTest.kt:40-57`）、F8（`RtlumeIverilogProcessHandlerTest.kt` import 順序）。
+    - 補驗證：F2（A 只做了「拿掉刪除」，沒驗「刪除失敗 → 紅」）→ 主對話跑 M1 系列。
+    - 不修，記錄：F3、F4（失敗路徑上程序還活著就刪目錄；程序洩漏是既有的，測試照樣紅；不 mutation 以免留 vvp 孤兒）、F5（`canonicalFile` 丟例外才會漏，實務不會）、F7（只報最後一個，同範本）、F9（`RealIverilogRunLineMarkerTest.kt:52`、`RtlumeIverilogRunConfigurationProducerModuleTest.kt:23,184`、`RtlumeFilelistGenerationRunnerTest.kt:49` 沒檢查回傳值，不在漏刪快照裡，範圍外）。
+    - F6：上面「解釋 03:35 殘留」已改成「可能」。
+- **接手點（2026-10-31，context 過 150K）**：
+  - git 狀態：A 第 1 批、B 第 1 批已冷讀並 staged。unstaged 是**尾段第 1 批（還沒冷讀）**＝B 的 F1（`RtlumeVerilatorBuildTest.kt` import）＋A 的 F1（generator tearDown `step {}`）＋F8（ProcessHandler import），副本 `logs/m21/tail1.diff`。另有 PLAN.md。沒有背景任務。
+  1. 主對話跑 A 的 mutation（照 `logs/m21/bmut.py` 的寫法改：備份、SIGTERM／atexit 還原、marker、序列單跑、記前綴計數；結果 `logs/m21/A-main-mut.log`）：
+     - baseline：6 類別單跑綠、各前綴計數 0。
+     - M1 系列：各檔刪除迴圈 `deleteRecursively()`→`true`（保留 `|| exists`），預期紅數 Real 11、ConsoleFilter 12、RunConfig 7、ProcessHandler 1（同時證明 `@After` 有跑）、RunProfileState 1、generator 21，訊息 `couldn't delete`。
+     - M6（驗 F1）：generator 第一個 `step` 內插 `error("boom-body")`＋M1-Gen → 21 條紅，log 裡（`exceptionFormat = FULL`）主失敗 `boom-body`、`Suppressed:` 含 `couldn't delete`。
+     - 檔案 `cmp` 還原、`git diff --quiet -- plugin/src/main`。
+  2. 尾段第 1 批送 reviewer 冷讀第 2 輪（只給 `tail1.diff`，說明 A、B 第 1 批第 1 輪看過了；記錄 `logs/m21/tail-review-round1.md`）。有改就再一輪，直到尾段為空。
+  3. 收斂後 `git add`，跑完整 `dev/gate.sh`（log 放 `logs/m21/`），commit「M21: tests delete their temp dirs」，push，看 CI。
+  - ✅ 步驟 1 完成（`logs/m21/A-main-mut.log`，腳本 `logs/m21/amut.py`）：baseline 6 類別綠、計數 0。M1 紅數 Real 11、Filter 12、RunCfg 7、Handler 1（`@After` 有跑）、State 1、Gen 21，全符預測（log 的 `failed_tests` 多 1 是 task 那行）。Filter 計數只顯示 9 是腳本前綴寫錯（實際 `rtlume-filter-relative-test`、`rtlume-filter-real`），依 `couldn't delete` 路徑是 9+1+2。M6：console 截斷 stack，改看 test-results XML，21 條主失敗 `boom-body`、`Suppressed:` 含 `couldn't delete`。還原 `cmp` 相同、`plugin/src/main` 乾淨、無 marker。漏出的 75 個目錄已清，`rtlume` 開頭剩 0。
+  - ✅ 步驟 2：尾段冷讀第 2 輪（`logs/m21/tail-review-round1.md`）沒有要改的，尾段收斂。決定都不修：F1（設定還原兩行同一個 `step`，舊版也是，setter 不會丟）、F2（同一 Throwable 兩次 addSuppressed，範本同形）、F3（setUp 失敗時多一條 suppressed）、F4（`RealIverilogRunConfigurationTest`、`RtlumeIverilogRunProfileStateTest` 的 import 在 HEAD 就不是字母序，不屬 M21）、F5（PLAN 歷史描述）。N1（審查期間電池改了工作樹）：本 repo 沒有 `.claude/require-review`，審的是 diff 檔與 index，不影響結論。N2：M6 已用 XML 驗證。探針 I1–I4 不跑：I2 等同 M6，其餘驗範本既有行為。
+  4. ✅ 2026-10-31 使用者同意後已清：18 個前綴共 3,899 個目錄（3.9 MB），刪除 0 失敗，`$TMPDIR` 裡 `rtlume` 開頭剩 0。之後 mutation 會再留一些，跑完照同樣前綴名單清（先確認沒有 gradle 在跑）。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
