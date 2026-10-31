@@ -6350,6 +6350,9 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 
 ### M21 — 測試漏刪 `$TMPDIR` 暫存目錄（2026-10-31 開工）
 
+- ✅ **2026-10-31 結案**：`20a4200`，本機 `dev/gate.sh` 綠（`logs/m21/gate.log`，跑完 `$TMPDIR` 的 `rtlume` 目錄 0），CI run 41153197073 綠。
+- **接手點：挑下一個里程碑。** M21 留下的範圍外待辦（目前沒漏，只是刪除沒檢查回傳值）：B 冷讀 F7（`RtlumeVerilatorRunProfileStateTest.kt:83`、`RealVerilatorRunConfigurationTest.kt:71`、`RtlumeVerilatorRunConfigurationProducerTest.kt:28`）、A 冷讀 F9（`RealIverilogRunLineMarkerTest.kt:52`、`RtlumeIverilogRunConfigurationProducerModuleTest.kt:23,184`、`RtlumeFilelistGenerationRunnerTest.kt:49`）。
+
 使用者 2026-10-31 /clear 後說「請繼續」，M20 接手點是「挑下一個里程碑」。主對話先做 M20 記下的另案，理由同 M19：已知問題先於新功能。全域規則（2026-10-25）也要求測試不得在磁碟留下巨量檔案。
 
 - 2026-10-31 起點：`$TMPDIR` 共 11,952 項。rtlume 相關前綴：`rtlume-vl-filter-test` 810、`rtlume-yosys-filter-test` 799（M20 mutation 留下的）、`rtlume` 747、`rtlume-real-run-test` 286、`rtlume-filter-test` 234、`rtlume-check-test` 182、`rtlume-fp` 162、`rtlume-shim` 108，其餘各數十。
