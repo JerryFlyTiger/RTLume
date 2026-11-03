@@ -5,6 +5,8 @@ import dev.rtlume.lsp.RtlumeServerPathResolver
 import dev.rtlume.format.RtlumeVeribleFormatPathResolver
 import dev.rtlume.lint.RtlumeVeribleLintPathResolver
 import dev.rtlume.lint.RtlumeVerilatorPathResolver
+import dev.rtlume.run.cocotb.RtlumeCocotbConfigPathResolver
+import dev.rtlume.run.cocotb.RtlumeMakePathResolver
 import dev.rtlume.run.yosys.RtlumeYosysPathResolver
 import dev.rtlume.project.generator.RtlumeBenderPathResolver
 import dev.rtlume.project.generator.RtlumeFusesocPathResolver
@@ -46,6 +48,8 @@ class RtlumeExecutablePathResolverTest : RtlumePlatformTestCase() {
             RtlumeSettings.getInstance().veribleLintPath = ""
             RtlumeSettings.getInstance().verilatorPath = ""
             RtlumeSettings.getInstance().yosysPath = ""
+            RtlumeSettings.getInstance().makePath = ""
+            RtlumeSettings.getInstance().cocotbConfigPath = ""
             RtlumeSettings.getInstance().benderPath = ""
             RtlumeSettings.getInstance().fusesocPath = ""
             realTempDir.deleteRecursively()
@@ -218,6 +222,67 @@ class RtlumeExecutablePathResolverTest : RtlumePlatformTestCase() {
         RtlumeSettings.getInstance().yosysPath = missing
 
         assertEquals(RtlumeExecutablePathResolver.Resolution.NotFound(missing), RtlumeYosysPathResolver.resolve())
+    }
+
+    fun testMakeResolverOptsOutOfBundled() {
+        assertEquals("make", RtlumeMakePathResolver.COMMAND)
+        val bundledFake = writeExecutable(bundledDir, RtlumeMakePathResolver.COMMAND)
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+        RtlumeSettings.getInstance().makePath = ""
+
+        val resolution = RtlumeMakePathResolver.resolve()
+        if (resolution is RtlumeExecutablePathResolver.Resolution.Found) {
+            assertTrue(File(resolution.path).canonicalFile != bundledFake.canonicalFile)
+        }
+    }
+
+    fun testMakeResolverFindsMakeOnPathWhenSettingIsEmpty() {
+        RtlumeSettings.getInstance().makePath = ""
+
+        val resolution = RtlumeMakePathResolver.resolve()
+
+        assertTrue("make must be on PATH (dev/gate.sh requires it): $resolution", resolution is RtlumeExecutablePathResolver.Resolution.Found)
+        assertEquals("make", File((resolution as RtlumeExecutablePathResolver.Resolution.Found).path).name)
+    }
+
+    fun testMakeResolverUsesConfiguredMakePath() {
+        val fake = writeExecutable(realTempDir, "fake-make")
+        RtlumeSettings.getInstance().makePath = fake.absolutePath
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.Found(fake.absolutePath), RtlumeMakePathResolver.resolve())
+    }
+
+    fun testMakeResolverMissingConfiguredPathIsNotFound() {
+        val missing = File(realTempDir, "no-such-make").absolutePath
+        RtlumeSettings.getInstance().makePath = missing
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.NotFound(missing), RtlumeMakePathResolver.resolve())
+    }
+
+    fun testCocotbConfigResolverOptsOutOfBundled() {
+        assertEquals("cocotb-config", RtlumeCocotbConfigPathResolver.COMMAND)
+        val bundledFake = writeExecutable(bundledDir, RtlumeCocotbConfigPathResolver.COMMAND)
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+        RtlumeSettings.getInstance().cocotbConfigPath = ""
+
+        val resolution = RtlumeCocotbConfigPathResolver.resolve()
+        if (resolution is RtlumeExecutablePathResolver.Resolution.Found) {
+            assertTrue(File(resolution.path).canonicalFile != bundledFake.canonicalFile)
+        }
+    }
+
+    fun testCocotbConfigResolverUsesConfiguredPath() {
+        val fake = writeExecutable(realTempDir, "fake-cocotb-config")
+        RtlumeSettings.getInstance().cocotbConfigPath = fake.absolutePath
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.Found(fake.absolutePath), RtlumeCocotbConfigPathResolver.resolve())
+    }
+
+    fun testCocotbConfigResolverMissingConfiguredPathIsNotFound() {
+        val missing = File(realTempDir, "no-such-cocotb-config").absolutePath
+        RtlumeSettings.getInstance().cocotbConfigPath = missing
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.NotFound(missing), RtlumeCocotbConfigPathResolver.resolve())
     }
 
     fun testBenderResolverUsesConfiguredBenderPath() {

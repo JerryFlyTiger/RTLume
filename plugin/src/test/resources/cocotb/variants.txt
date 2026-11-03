@@ -1,0 +1,61 @@
+rm -f results.xml
+mkdir -p sim_build
+/opt/homebrew/bin/iverilog -o sim_build/sim.vvp -s dff -g2012 -g2012 -f sim_build/cmds.f  /private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/e940048d-bb7a-4da6-b05d-951825321da3/scratchpad/m22-A/dff.sv
+rm -f results.xml
+COCOTB_TEST_MODULES=test_dff COCOTB_TESTCASE=  COCOTB_TOPLEVEL=dff TOPLEVEL_LANG=verilog       \
+		 /opt/homebrew/bin/vvp -m /Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb/libs/libcocotbvpi_icarus.so   sim_build/sim.vvp   
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:242  in gpi_load_users                  Loaded entry library: '/Users/jerrychen/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/libpython3.12.dylib'
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:234  in gpi_load_users                  Running entry func 'initialize' from loaded library '/Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb/simulator.cpython-312-darwin.so'
+     -.--ns INFO     pygpi                              ..ib/pygpi/embed.cpp:115  in initialize                      Using Python 3.12.10 interpreter at /Users/jerrychen/.local/share/uv/tools/cocotb/bin/python
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:74   in gpi_print_registered_impl       GPI: VPI support registered
+     0.00ns INFO     cocotb.initialize                  Seeding Python random module with 1793411366
+     0.00ns INFO     cocotb.initialize                  Initialized cocotb v2.1.0 from /Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb
+     0.00ns INFO     cocotb.initialize                  Running on Icarus Verilog version 13.0 (stable)
+     0.00ns INFO     cocotb.regression                  Running tests
+     0.00ns INFO     cocotb.regression                  running test_dff.passes (1/7)
+     5.00ns INFO     cocotb.regression                  test_dff.passes passed
+     5.00ns INFO     cocotb.regression                  running test_dff.fails (2/7)
+    10.00ns WARNING  cocotb.regression                  test_dff.fails failed
+                                                        Traceback (most recent call last):
+                                                          File "/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/e940048d-bb7a-4da6-b05d-951825321da3/scratchpad/m22-A/test_dff.py", line 22, in fails
+                                                            assert dut.q.value == 1, "q should be 1"
+                                                        AssertionError: q should be 1
+                                                        assert Logic('0') == 1
+                                                         +  where Logic('0') = LogicObject(dff.q).value
+                                                         +    where LogicObject(dff.q) = HierarchyObject(dff with definition dff (at /private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/e940048d-bb7a-4da6-b05d-951825321da3/scratchpad/m22-A/dff.sv)).q
+    10.00ns INFO     cocotb.regression                  skipping test_dff.skipped (3/7)
+    10.00ns INFO     cocotb.regression                  running test_dff.xfail_ok (4/7)
+    15.00ns INFO     cocotb.regression                  test_dff.xfail_ok passed: failed as expected (result was AssertionError)
+                                                        Traceback (most recent call last):
+                                                          File "/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/e940048d-bb7a-4da6-b05d-951825321da3/scratchpad/m22-A/test_dff.py", line 33, in xfail_ok
+                                                            assert dut.q.value == 1
+                                                        AssertionError: assert Logic('0') == 1
+                                                         +  where Logic('0') = LogicObject(dff.q).value
+                                                         +    where LogicObject(dff.q) = HierarchyObject(dff with definition dff (at /private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/e940048d-bb7a-4da6-b05d-951825321da3/scratchpad/m22-A/dff.sv)).q
+    15.00ns INFO     cocotb.regression                  running test_dff.xfail_bad (5/7)
+    20.00ns WARNING  cocotb.regression                  test_dff.xfail_bad failed: passed but we expected a failure
+    20.00ns INFO     cocotb.regression                  running test_dff.chatty (6/7)
+plain print line
+    20.00ns INFO     cocotb.dff                         dut logger line
+another print after the clock
+    25.00ns INFO     cocotb.regression                  test_dff.chatty passed
+    25.00ns INFO     cocotb.regression                  running test_dff.errors (7/7)
+    30.00ns WARNING  cocotb.regression                  test_dff.errors failed
+                                                        Traceback (most recent call last):
+                                                          File "/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/e940048d-bb7a-4da6-b05d-951825321da3/scratchpad/m22-A/test_dff.py", line 54, in errors
+                                                            raise ValueError("boom")
+                                                        ValueError: boom
+    30.00ns INFO     cocotb.regression                  **************************************************************************************
+                                                        ** TEST                          STATUS  SIM TIME (ns)  REAL TIME (s)  RATIO (ns/s) **
+                                                        **************************************************************************************
+                                                        ** test_dff.passes                PASS           5.00           0.00       8508.83  **
+                                                        ** test_dff.fails                 FAIL           5.00           0.00      12609.00  **
+                                                        ** test_dff.skipped               SKIP           0.00           0.00          -.--  **
+                                                        ** test_dff.xfail_ok              PASS           5.00           0.00      12391.57  **
+                                                        ** test_dff.xfail_bad             FAIL           5.00           0.00      79522.88  **
+                                                        ** test_dff.chatty                PASS           5.00           0.00      27397.26  **
+                                                        ** test_dff.errors                FAIL           5.00           0.00     102040.77  **
+                                                        **************************************************************************************
+                                                        ** TESTS=7 PASS=3 FAIL=3 SKIP=1                 30.00           0.01       5557.64  **
+                                                        **************************************************************************************
+make: *** [results.xml] Error 3

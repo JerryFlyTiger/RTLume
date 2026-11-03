@@ -1,0 +1,32 @@
+rm -f results.xml
+mkdir -p sim_build
+/opt/homebrew/bin/iverilog -o sim_build/sim.vvp -s dff -g2012 -g2012 -f sim_build/cmds.f  /private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/93b753f5-b0de-498e-b23f-7a952c31c1e4/scratchpad/m22-A-fix1a/dff.sv
+rm -f results.xml
+COCOTB_TEST_MODULES=test_glue COCOTB_TESTCASE=  COCOTB_TOPLEVEL=dff TOPLEVEL_LANG=verilog       \
+		 /opt/homebrew/bin/vvp -m /Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb/libs/libcocotbvpi_icarus.so   sim_build/sim.vvp   
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:242  in gpi_load_users                  Loaded entry library: '/Users/jerrychen/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/libpython3.12.dylib'
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:234  in gpi_load_users                  Running entry func 'initialize' from loaded library '/Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb/simulator.cpython-312-darwin.so'
+     -.--ns INFO     pygpi                              ..ib/pygpi/embed.cpp:115  in initialize                      Using Python 3.12.10 interpreter at /Users/jerrychen/.local/share/uv/tools/cocotb/bin/python
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:74   in gpi_print_registered_impl       GPI: VPI support registered
+     0.00ns INFO     cocotb.initialize                  Seeding Python random module with 1793458929
+     0.00ns INFO     cocotb.initialize                  Initialized cocotb v2.1.0 from /Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb
+     0.00ns INFO     cocotb.initialize                  Running on Icarus Verilog version 13.0 (stable)
+     0.00ns INFO     cocotb.regression                  Running tests
+     0.00ns INFO     cocotb.regression                  running test_glue.dots (1/2)
+...     1.00ns INFO     cocotb.regression                  test_glue.dots passed
+     1.00ns INFO     cocotb.regression                  running test_glue.dots_fail (2/2)
+..     2.00ns WARNING  cocotb.regression                  test_glue.dots_fail failed
+                                                        Traceback (most recent call last):
+                                                          File "/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/93b753f5-b0de-498e-b23f-7a952c31c1e4/scratchpad/m22-A-fix1a/test_glue.py", line 16, in dots_fail
+                                                            assert False, "dots fail"
+                                                        AssertionError: dots fail
+                                                        assert False
+     2.00ns INFO     cocotb.regression                  **************************************************************************************
+                                                        ** TEST                          STATUS  SIM TIME (ns)  REAL TIME (s)  RATIO (ns/s) **
+                                                        **************************************************************************************
+                                                        ** test_glue.dots                 PASS           1.00           0.00       4192.13  **
+                                                        ** test_glue.dots_fail            FAIL           1.00           0.00      10152.28  **
+                                                        **************************************************************************************
+                                                        ** TESTS=2 PASS=1 FAIL=1 SKIP=0                  2.00           0.00       1201.44  **
+                                                        **************************************************************************************
+make: *** [results.xml] Error 1

@@ -1,0 +1,29 @@
+rm -f results.xml
+mkdir -p sim_build
+/opt/homebrew/bin/iverilog -o sim_build/sim.vvp -s dff -g2012 -g2012 -f sim_build/cmds.f  /private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/93b753f5-b0de-498e-b23f-7a952c31c1e4/scratchpad/m22-A-fix1a/dff.sv
+rm -f results.xml
+COCOTB_TEST_MODULES=test_skip COCOTB_TESTCASE=  COCOTB_TOPLEVEL=dff TOPLEVEL_LANG=verilog       \
+		 /opt/homebrew/bin/vvp -m /Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb/libs/libcocotbvpi_icarus.so   sim_build/sim.vvp   
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:242  in gpi_load_users                  Loaded entry library: '/Users/jerrychen/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/libpython3.12.dylib'
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:234  in gpi_load_users                  Running entry func 'initialize' from loaded library '/Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb/simulator.cpython-312-darwin.so'
+     -.--ns INFO     pygpi                              ..ib/pygpi/embed.cpp:115  in initialize                      Using Python 3.12.10 interpreter at /Users/jerrychen/.local/share/uv/tools/cocotb/bin/python
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:74   in gpi_print_registered_impl       GPI: VPI support registered
+     0.00ns INFO     cocotb.initialize                  Seeding Python random module with 1793458926
+     0.00ns INFO     cocotb.initialize                  Initialized cocotb v2.1.0 from /Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb
+     0.00ns INFO     cocotb.initialize                  Running on Icarus Verilog version 13.0 (stable)
+     0.00ns INFO     cocotb.regression                  Running tests
+     0.00ns INFO     cocotb.regression                  running test_skip.before (1/3)
+     1.00ns INFO     cocotb.regression                  test_skip.before passed
+     1.00ns INFO     cocotb.regression                  running test_skip.skips_midway (2/3)
+     2.00ns INFO     cocotb.regression                  skipping test_skip.skips_midway: not today
+     2.00ns INFO     cocotb.regression                  running test_skip.after (3/3)
+     3.00ns INFO     cocotb.regression                  test_skip.after passed
+     3.00ns INFO     cocotb.regression                  **************************************************************************************
+                                                        ** TEST                          STATUS  SIM TIME (ns)  REAL TIME (s)  RATIO (ns/s) **
+                                                        **************************************************************************************
+                                                        ** test_skip.before               PASS           1.00           0.00      18547.01  **
+                                                        ** test_skip.skips_midway         SKIP           1.00           0.00          -.--  **
+                                                        ** test_skip.after                PASS           1.00           0.00      78684.02  **
+                                                        **************************************************************************************
+                                                        ** TESTS=3 PASS=2 FAIL=0 SKIP=1                  3.00           0.00       2734.17  **
+                                                        **************************************************************************************

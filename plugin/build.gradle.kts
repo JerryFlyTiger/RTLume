@@ -62,6 +62,10 @@ dependencies {
     intellijPlatform {
         intellijIdea(providers.gradleProperty("platformVersion"))
 
+        // cocotb run configuration's test tree uses the platform SMTRunner (M22).
+        bundledModule("intellij.platform.smRunner")
+        bundledModule("intellij.platform.testRunner")
+
         testFramework(TestFrameworkType.Platform)
     }
 }

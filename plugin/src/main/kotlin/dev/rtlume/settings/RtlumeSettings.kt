@@ -34,6 +34,12 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         /** Empty means "resolve from PATH" (PLAN.md M20; see [dev.rtlume.run.yosys.RtlumeYosysPathResolver]). */
         var yosysPath: String = ""
 
+        /** Empty means "resolve from PATH" (PLAN.md M22; see [dev.rtlume.run.cocotb.RtlumeMakePathResolver]). */
+        var makePath: String = ""
+
+        /** Empty means "resolve from PATH" (PLAN.md M22; see [dev.rtlume.run.cocotb.RtlumeCocotbConfigPathResolver]). */
+        var cocotbConfigPath: String = ""
+
         /** Empty means "resolve from PATH" (PLAN.md §4 M18 G3; see [dev.rtlume.project.generator.RtlumeBenderPathResolver]). */
         var benderPath: String = ""
 
@@ -112,6 +118,18 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         get() = state.yosysPath
         set(value) {
             state.yosysPath = value
+        }
+
+    var makePath: String
+        get() = state.makePath
+        set(value) {
+            state.makePath = value
+        }
+
+    var cocotbConfigPath: String
+        get() = state.cocotbConfigPath
+        set(value) {
+            state.cocotbConfigPath = value
         }
 
     var benderPath: String

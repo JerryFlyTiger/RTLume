@@ -6392,6 +6392,183 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - ✅ 步驟 2：尾段冷讀第 2 輪（`logs/m21/tail-review-round1.md`）沒有要改的，尾段收斂。決定都不修：F1（設定還原兩行同一個 `step`，舊版也是，setter 不會丟）、F2（同一 Throwable 兩次 addSuppressed，範本同形）、F3（setUp 失敗時多一條 suppressed）、F4（`RealIverilogRunConfigurationTest`、`RtlumeIverilogRunProfileStateTest` 的 import 在 HEAD 就不是字母序，不屬 M21）、F5（PLAN 歷史描述）。N1（審查期間電池改了工作樹）：本 repo 沒有 `.claude/require-review`，審的是 diff 檔與 index，不影響結論。N2：M6 已用 XML 驗證。探針 I1–I4 不跑：I2 等同 M6，其餘驗範本既有行為。
   4. ✅ 2026-10-31 使用者同意後已清：18 個前綴共 3,899 個目錄（3.9 MB），刪除 0 失敗，`$TMPDIR` 裡 `rtlume` 開頭剩 0。之後 mutation 會再留一些，跑完照同樣前綴名單清（先確認沒有 gradle 在跑）。
 
+### M22 — cocotb 執行＋測試結果樹（2026-10-31 開工）
+
+使用者 2026-10-31 /clear 後說「請繼續」，M21 接手點是「挑下一個里程碑」。主對話選這一項，理由：
+- 一次涵蓋兩個候選（cocotb、測試結果樹）。cocotb 是開源 HDL 驗證最常用的框架。
+- 前提已確認：`uv tool install --python 3.12 cocotb` 裝好 cocotb 2.1.0（`~/.local/bin/cocotb-config`，python 在 `~/.local/share/uv/tools/cocotb/bin/python`）。scratchpad 冒煙（dff＋兩條測試，Makefile 流程，`SIM=icarus`）跑出 `results.xml`（JUnit 格式），每個 testcase 有 `file`／`line` property，失敗有 `failure message` 與 traceback。console 每條測試有 `cocotb.regression` 的開始／結束行，結尾有摘要表。
+- 其他候選缺前提：內嵌 Surfer 要 JCEF；schematic／FSM 要 graphviz 或 netlistsvg（本機都沒有）加繪圖。
+- 限制：獨立 IDE 沒有 Python PSI，Python 測試函式旁的邊欄執行圖示不做。
+
+預設範圍（測繪後再定案）：run configuration「cocotb」，在指定目錄跑 `make`（使用者既有的 cocotb Makefile），console 串流，測試結果樹（SMTRunner）每條測試一個節點、失敗訊息、點回 `file:line`、單條重跑（`COCOTB_TEST_FILTER`）。
+
+- 2026-10-31：surveyor 交件（`logs/m22/survey.md`）。要點：平台原始碼 clone 已不在本機（改讀 gradle 快取 jar）；SMTRunner 在 bundled `intellij.testRunner.plugin`，獨立 IDE 也有；`FileUrlProvider` 現成；`results.xml` 只在 regression 結束才寫；`line` 是裝飾器行；相依宣告方式未定（R1）。
+- 主對話決定（survey D1–D6）：
+  - D1：新增 `makePath`、`cocotbConfigPath` 設定；cocotb-config 的目錄加到子程序 PATH 最前面。
+  - D2：加環境變數欄位。
+  - D3：測試樹走 console 即時解析，不讀 `results.xml`。
+  - D4：只做單條重跑，放最後一刀，要 runIde 實測。從編輯器建立設定的 producer 不做。
+  - D5：跳轉落在 `def` 行（文字掃描）。
+  - D6：只支援 cocotb 2.x Makefile 流程，console 開頭印一行說明。pytest 整合不支援。
+- 2026-10-31 實測 R4（scratchpad 冒煙）：`COCOTB_TEST_FILTER` 被 `Makefile.inc:156` 不加引號嵌進 bash。`^test_dff\.passes$` 可用；含 `(`、`|`、空白、單引號 → bash syntax error；環境變數放 regex＋命令列清空 make 變數 → filter 被清掉。結論：只能用 bash assignment 安全字元，**「重跑失敗的測試」（多條）不做**。filter 欄位要擋不安全字元。
+- 拆刀（共用規格 `logs/m22/spec-common.md`）：
+  - **A**（`spec-A.md`）：`RtlumeCocotbLogParser`（純 Kotlin，真 cocotb log 當 fixture）、def 行定位、traceback console filter。
+  - **B1a**（`spec-B1a.md`）：SMTRunner 相依（R1，做不起來就停）、`makePath`／`cocotbConfigPath` 設定與解析器。
+  - **B1b**：type／options／configuration／editor（目錄、target、額外 make 參數、test filter、環境變數）、`plugin.xml` configurationType。`getState` 先回 null。
+  - **B2**：RunProfileState（SMTRunner console、converter 包 A 的 parser、locator 用 A 的定位、PATH 前置、開頭說明）、假 make 測試。
+  - **C**：真 cocotb 測試、`gate.sh`／`gate.test.sh`／`check-real-server-tests.sh`／`gate.yml`（venv 裝 cocotb，照 fusesoc）、README；單條重跑（樹節點右鍵）＋runIde 實測。
+- 2026-10-31：A、B1a 平行派出（背景，不准 `git add`，檔案不重疊，各自 scratchpad 子目錄 `m22-A/`、`m22-B1a/`）。
+- B1a 交件：`build.gradle.kts` 加 `bundledModule("intellij.platform.smRunner")`＋`plugin.xml` `<dependencies><module name="intellij.platform.smRunner"/>`，一次就編譯過；`RtlumeSmRunnerAvailabilityTest` 綠；verifyPlugin 兩平台 Compatible（當時 main 沒有 smRunner 用法，**B2 之後要再跑一次 verifyPlugin**）。設定 `makePath`、`cocotbConfigPath`＋兩個解析器＋測試（解析器測試放 `RtlumeExecutablePathResolverTest`，新增 `RtlumeSettingsSerializationTest`），mutation 5 條紅。獨立 IDE 實際載入 smRunner 還沒驗（C 刀 runIde／產品驗）。副本 `logs/m22/B1a-batch1.diff`（unstaged），冷讀第 1 輪已派（記錄 `logs/m22/B1a-review-round1.md`）。
+- A 交件：parser（三 token 辨識前綴、`REDUCED_LOG_FMT=0` 也支援）、`findDefLine`／`candidatePaths`、console filter；測試 18＋7＋6；6 份真 cocotb fixture＋`CAPTURE.md`；mutation 10 條紅。偏離規格：message 取最後一個 `Traceback` 之後第一個不縮排行（assertion rewriting 讓最後一行是 `+ where …`）；`$finish` 時 cocotb 仍記 failed，sim-exit fixture 用 `os._exit(0)`。副本 `logs/m22/A-batch1.diff`（unstaged），冷讀第 1 輪已派（記錄 `logs/m22/A-review-round1.md`）。
+- B1b 規格已寫（`logs/m22/spec-B1b.md`），**等 B1a 冷讀收斂並 stage 後才派**（兩者都動 `plugin.xml`）。
+- B1a 冷讀第 1 輪（`logs/m22/B1a-review-round1.md`，mutation M1–M16 在裡面）：沒有必修的 bug。B1a 第 1 批已用路徑 `git add`（`cmp` 與 `B1a-batch1.diff` 相同後才 add）。決定：
+  - 修：F1（只宣告 smRunner，沒宣告 testRunner；`TestConsoleProperties` 在 testRunner jar，外掛 classloader 不遞迴 → B2 執行期才會爆，`:plugin:test` 是單一 core classloader 看不到）、F2（`RtlumeSmRunnerAvailabilityTest` 守不住 plugin.xml 宣告 → 補 XML wiring 測試、改 KDoc）、F3（補舊設定缺 key 的反序列化測試）、F5（make 解析器補正向斷言）、F6（設定頁 KDoc）。規格 `logs/m22/spec-B1a-fix1.md`，**還沒派**。
+  - 不修，記錄：F4（獨立 IDE 帶 smRunner 只有建置 log 證據，且是硬相依 → C 刀產品驗證要看 RTLume 外掛狀態 loaded）、F7（`/usr/bin/make` 在沒有 Xcode CLT 的 macOS 是 shim → B2 錯誤訊息要涵蓋「找到但跑不起來」）。
+  - B2 規格要寫死：驗收含 runIde，cocotb run 真的建出測試樹一次（F1 只有執行期看得到）；B2 之後重跑 verifyPlugin。
+  - 主對話 mutation 待跑（修復輪收斂後）：B1a-review-round1.md 的 M1–M3、M5–M7、M9–M11、M13（M4、M8、M12、M15 implementer 已跑）。
+- **接手點（2026-10-31，context 過 150K）**：
+  - git 狀態：B1a 第 1 批、A 第 1 批都已冷讀並 staged（各自 `cmp` 與副本相同後才用路徑 add）。PLAN.md unstaged。沒有背景任務。
+  - ✅ 1. A 冷讀第 1 輪（`logs/m22/A-review-round1.md`，mutation P1–P26、L1–L8、C1–C10 在裡面）：事件序列主幹正確。決定：
+    - 修：F1（running 後中途 skip → 兩個結束事件）、F2（模擬時間 ≥ 1 ms，時間欄變寬、續行縮排固定 56 → traceback 整段丟失）、F3（參數化名稱 `func/arg=repr` 含點或空白 → 拆錯或沒事件；`findDefLine` 要截 `/…`）、F4（ExceptionGroup 沒有 `Traceback` 行、frame 前有 `|`）、F5（`print(end="")` 半行黏在 log 行前）、F6（多處防線沒測試：RUNNING／begin 補失敗、chained、單行例外、ANSI C1、filter 例外路徑；init failure 改真 fixture）。L 項：`findDefLine` 取最後一個、`candidatePaths` 擋 `..`／`/`、`Output` 帶原始行、`CAPTURE.md` 補 `dff.sv` 與 Makefile、一個測試改名。規格 `logs/m22/spec-A-fix1.md`，**還沒派**。
+    - 不修，記錄：L1 吞空白行；parser 非 thread-safe（**B2 要保證單執行緒餵**）；`COCOTB_RANDOM_TEST_ORDER` 同名 suite 重複；fixture 含本機絕對路徑。
+  2. 派 B1a 修復輪 1（`spec-B1a-fix1.md`）與 A 修復輪 1（`spec-A-fix1.md`）——兩者檔案不重疊，可平行，各自 scratchpad 子目錄；B1a fix1 動 `plugin.xml`、`build.gradle.kts`、settings 測試、`RtlumeSmRunnerAvailabilityTest`、`RtlumeExecutablePathResolverTest`。交件後各自存 diff（注意 `git diff` 會含 PLAN.md，送審時說明），交冷讀第 2 輪。
+  3. 收斂後跑主對話 mutation，再派 B1b（`spec-B1b.md`）。
+- 2026-10-31 /clear 後接手：`spec-A-fix1.md` 一刀塞不進 60 次呼叫，拆成 1a（F1、F2、F3、F5，`spec-A-fix1a.md`）與 1b（F4、F6、L 項、存活 mutation，規格沿用 `spec-A-fix1.md` 剩下部分）。1a 與 B1a fix1 平行派出（背景）。1b 等 1a 交件後再派（同檔案，不能平行）。
+- B1a fix1 交件（`logs/m22/B1a-fix1.diff`，157 行，主對話 `cmp` 與工作樹相同）：testRunner 相依、`RtlumePluginXmlDependenciesTest`（新檔）、F3／F5 測試、KDoc。verifyPlugin 兩平台 Compatible，experimental 4。mutation 4 條紅。冷讀第 2 輪已派。
+- A fix1a 交件（`logs/m22/A-fix1a.diff`，531 行，內容與工作樹相同）：F1、F2、F3、F5＋4 份真 fixture（`skip-midway`、`long-sim-time`、`parametrized`、`glued-output`）。mutation 5 條紅。冷讀第 2 輪已派。implementer 自報限制：F5 黏接文字以數字結尾＋12 字元以上時間欄分不出；名稱含 ` passed`／` failed` 會切錯；cocotb 一般字串參數不進名稱，空白名稱要用 `Param(name=…)`。1b 等這輪冷讀結果，把要修的併進 1b。
+- B1a 冷讀第 2 輪（`logs/m22/B1a-review-round2.md`）：沒有要修的，收斂。B1a fix1 已用路徑 `git add`。R1–R4 不修（記錄在檔）。
+- 主對話 B1a mutation（`logs/m22/main-mut/summary.txt`，還原後對照組綠）：M1、M2、V2b、M5、V3a、V3b、M7、M9、M10、M11、M13a、M13b 都紅。R2 撤回（V3 兩條都紅，implementer 那條 mutation 改的是測試輸入不是預設值）。M2（模組名拼錯）額外讓 ConfigurableTest 與 LigatureDefaults wiring 測試紅，代表測試沙箱會擋解不開的 content-module 相依。
+  - **M3、V5 存活**：刪任一 `bundledModule` 都照樣綠、照樣編譯。測試 classpath 本來就有這兩個 jar。`RtlumeSmRunnerAvailabilityTest` KDoc 歸功錯誤 → 併進 B1b 改 KDoc（`spec-B1b.md` 追加段）。gradle 宣告的真正守衛是 B2 產品碼 import 時的編譯，B2 之後主對話重跑 M3。
+- A 冷讀第 2 輪（`logs/m22/A-review-round2.md`）：修法正確。要修 R1（PREFIX 長數字 O(n²)，加 `(?<!\d)`）、R2、R3（測試缺口）、R4（KDoc）、L4 容忍、一個測試改名。A fix1a 已用路徑 `git add`。
+- A fix1b 已派（背景，`spec-A-fix1b.md`）：round 2 修項＋F4＋L 項＋F6＋存活 mutation。交件後冷讀，收斂後主對話跑 `A-review-round2.md` 標「主對話」的 mutation，再派 B1b。
+- A fix1b 交件（`logs/m22/A-fix1b.diff`，615 行，內容與工作樹相同）：全部 6 項做完，cocotb 測試 60 條全綠，mutation 16 條全紅（`logs/m22/A-fix1b-mutations.md`）。新 fixture `extra-failures.txt`（chained、ExceptionGroup、SimTimeoutError、init failure）。偏離：SKIPPING 加 `|:` 分支；Output 帶原始行時，黏接交界上的 ANSI 碼歸記錄側（B2 顯示顏色要知道）；`findDefLine` 取最後一個 → 兩個既有測試期待值改了。**未 stage，冷讀第 3 輪已派（背景）。**
+- B1b 已派（背景，`spec-B1b.md` 含追加段）。與 A 檔不重疊；B1a 已收斂，所以不必等 A。
+- **接手點（2026-10-31，context 過 150K）**：
+  1. ✅ A 冷讀第 3 輪交件（`logs/m22/A-review-round3.md`）：沒有 bug，低嚴重度修項 2 個＋測試缺口。修復輪規格 `logs/m22/spec-A-fix2.md`，**還沒派**（context 過 150K 不派新一輪）。A fix1b 的 8 個檔已比對相同並用路徑 `git add`。/clear 後直接派 A-fix2。
+  2. ✅ B1b 交件（摘要 `logs/m22/B1b-report.md`；`logs/m22/B1b.diff` 753 行，主對話已比對與工作樹相同，**未 stage、未冷讀**）。/clear 後：派 reviewer 冷讀 `B1b.diff`（與 A-fix2 檔案不重疊，可同時派 A-fix2 implementer；但 reviewer 讀工作樹時 A-fix2 在改 A 檔不影響 B1b 檔）。重點請它看：deprecated 建構子替換、`forSingleTest` 額外規則、`isShellSafe` 允許 `[]{}*?` 在 make recipe 裡是否安全（R4 只實測過 `(`、`|`、空白、單引號）、M8 換元件後沒重跑。
+  3. **主對話 A 刀 mutation**（`A-review-round2.md` 表裡標「主對話」的 M2、M3、M4、M7、M8、M9、M11、M16、M17、M18、M19，加 round 3 新設計的）要在**沒有其他 gradle 在跑**時才跑：mutation 會改 parser，B1b 同時跑測試會編到被改的檔。腳本範本：scratchpad `m22-main-mut/run.sh`＋`mutate.py`（/clear 後 scratchpad 路徑會變，範本要重寫；做法：備份 → 改 → `timeout 900 ./gradlew :plugin:test --rerun --tests …` → grep `> test… FAILED` → `cp` 還原，還原掛 trap）。
+  4. 然後 B2（規格還沒寫；要點見上面「B2 規格要寫死」與 F7、L7、L8、Output 原始行 ANSI 交界、B2 後重跑 M3＋verifyPlugin）。
+- 2026-11-01 /clear 後接手：A-fix2 implementer（`spec-A-fix2.md`）與 B1b 冷讀第 1 輪（記錄 `logs/m22/B1b-review-round1.md`，reviewer 不跑 gradle）平行派出（背景）。派之前確認 `B1b.diff` 與工作樹內容相同。
+- 2026-11-01 主對話實測（scratchpad `m22-main-shell/`，用 make＋`SHELL := bash` 模擬 `Makefile.inc` 的 `$(if …)` 寫法）：
+  - `*`、`?`、`[]`、`{a,b}`、`+` 在 assignment word 裡**不會**被 glob／brace 展開，cwd 有對應檔名也一樣。`SHELL := sh` 也一樣。`isShellSafe` 的字元集 OK。
+  - **結尾的 `$` 被 make 吃掉**：`^m.t$` → `^m.t`。命令列變數與環境變數都會。bash 本身不吃。`$$` 才會變成 `$`。R4 的 `^test_dff\.passes$` 能用，只是因為沒有別的測試以它為前綴，不代表錨點有效。
+  - 影響：`forSingleTest` 的 `$` 錨點失效，`test_a` 會連 `test_ab` 一起跑。**B2 組 make 參數時要把 `$` 轉成 `$$`**（或只在 B2 這一層轉）。`RtlumeCocotbTestFilter` 的 KDoc 要更正。等 B1b 冷讀結果一起決定放 B1b 修復輪還是 B2。
+- A-fix2 交件（`logs/m22/A-fix2.diff`，209 行，只動 parser＋測試，主對話比對與工作樹相同，**未 stage**）：群組結構辨識、ANSI 交界歸黏接側（另加 `stripped == 0` 保護）、7 條測試，mutation 11 條全紅（`logs/m22/A-fix2-mut-*.log`）。冷讀第 4 輪已派（背景，記錄 `logs/m22/A-review-round4.md`）。**主對話 A 刀 mutation 要等這輪冷讀交件才跑**：mutation 會暫時改 parser，reviewer 讀到的會是被改過的檔。
+- A 冷讀第 4 輪（`logs/m22/A-review-round4.md`）：發現 1 是 fix2 造成的退步（cocotb 自己的 `Multiple exceptions in test` 群組沒被 raise、沒有 header → message 變成最後一個子例外）。決定修 1、2、4，不修 3、5。A-fix2 兩檔比對相同後已用路徑 `git add`。A-fix3 已派（背景，`spec-A-fix3.md`），交件後冷讀第 5 輪。
+- B1b 冷讀第 1 輪（`logs/m22/B1b-review-round1.md`，含決定與 mutation 清單）：沒有 bug。B1b 第 1 批比對相同後已用路徑 `git add`。修復輪規格 `logs/m22/spec-B1b-fix1.md`（F1 名稱字元集、F6 死碼、`makeArgument` 把 `$` 轉 `$$`、F3 測試、F2 重複標題、F5 相對路徑以專案根解析、F8 測試）。**等 A-fix3 交件才派**：兩個 implementer 同時跑 gradle 會撞 build 目錄。
+  - 給 B2：F7（make 命令列永遠帶 `makeArgument(filter)`，空也帶）、F11（改 `testDefaults`；commit 前跑全套 `:plugin:test`）、`withWorkDirectory` 用 `resolvedWorkingDirectory()`、F4（regex 有效性）不做。
+- A-fix3 交件（`logs/m22/A-fix3.diff`，109 行，主對話比對與工作樹相同，**未 stage**）：無 header 群組從第 0 行找、群組標頭取最後一個、後備測試 2 條，另加多行群組訊息測試（殺 M10）。mutation M9、M10、M13、M14、M19 全紅。冷讀第 5 輪已派（背景，記錄 `logs/m22/A-review-round5.md`）。
+- B1b-fix1 已派（背景，`spec-B1b-fix1.md`，交件 `logs/m22/B1b-fix1.diff`）。
+- 主對話 A 刀 mutation：等 A 冷讀第 5 輪收斂、B1b-fix1 不再跑 gradle 之後才跑。
+- A 冷讀第 5 輪（`logs/m22/A-review-round5.md`，含 mutation 表 M1–M14）：沒有產品 bug。A-fix3 比對相同後已用路徑 `git add`。修 1（後備測試改深度 2 `"    | msg"`）、2（多行群組測試補 ` (1 sub-exception)`）、5（KDoc 斷行），主對話直接改＝**A 尾段第 1 批**（`logs/m22/A-tail1.diff`，只有 parser 與 parser 測試，unstaged，**還沒跑測試、還沒冷讀**）。不修 3、4。
+- **接手點（2026-11-01，context 過 150K）**：
+  - git 狀態：A 各批到 fix3、B1b 第 1 批都已冷讀並 staged。unstaged：PLAN.md、A 尾段第 1 批（parser 兩檔）、B1b-fix1 的改動（若已交件）。
+  - ✅ B1b-fix1 交件（`logs/m22/B1b-fix1.diff`，165 行，主對話比對與工作樹 5 個 B1b 檔相同，unstaged）：7 項都做。cocotb 測試綠、verifyPlugin 兩平台 Compatible（experimental 4），mutation 5 條紅（摘要 `logs/m22/B1b-fix1-results.md`）。限制：F5 沒構造「只在 IDE cwd 存在」的目錄，相對路徑 error 測試是條件式的、很弱；F2 畫面留給 C 刀 runIde。
+  - ✅ A 尾段第 1 批：cocotb 測試綠，M14 兩條（拿掉 `'|'`、拿掉 `' '`）都紅，`cmp` 還原（`logs/m22/main-mut/tail-*.log`）。
+  - 1. **/clear 後先做**：同時派兩個 reviewer（都不跑 gradle、檔案不重疊）：B1b 冷讀第 2 輪（只給 `B1b-fix1.diff`，記錄 `logs/m22/B1b-review-round2.md`；請它特別看 F5 測試的條件式斷言、`makeArgument` KDoc、F2 改法）與 A 尾段冷讀（只給 `A-tail1.diff` 三處，記錄 `logs/m22/A-review-tail1.md`）。交件後各自比對相同再用路徑 `git add`。
+  - 2. （已併入上一條）
+  - 3. A 尾段收斂後，主對話 A 刀 mutation：`A-review-round2.md` 標「主對話」的（M2、M3、M4、M7、M8、M9、M11、M16、M17、M18、M19），加 round 4／5 表（`A-review-round4.md`、`A-review-round5.md`）裡還沒有人跑過的。條件：沒有其他 gradle 在跑、沒有 reviewer 在讀 parser。做法：備份 → 改 → `timeout 900 ./gradlew :plugin:test --rerun --tests 'dev.rtlume.run.cocotb.*'` → grep `FAILED` → `cp` 還原，還原掛 trap；跑完 `cmp`。結果寫 `logs/m22/main-mut/A-summary.txt`。
+  - 4. 然後寫 B2 規格（要點：上面「B2 規格要寫死」、F7、L7、L8、Output 原始行 ANSI 交界、B1b 冷讀的 F7／F11、`makeArgument`、`resolvedWorkingDirectory()`、B2 後重跑 M3＋verifyPlugin）。
+- 2026-11-01 /clear 後接手：`B1b-fix1.diff`、`A-tail1.diff` 都比對與工作樹相同。兩個 reviewer 平行派出（背景，不跑 gradle）：B1b 冷讀第 2 輪（記錄 `logs/m22/B1b-review-round2.md`）、A 尾段冷讀（記錄 `logs/m22/A-review-tail1.md`）。
+- A 尾段冷讀交件：沒有要改的，A 尾段收斂。`A-tail1.diff` 比對相同後已用路徑 `git add`。不修：N1（測試註解，加了又要再審一輪）、N2（`^ {2}`→`^ +` 存活，真實輸出不可達）、N3（後備 `.trim()` 存活，cocotb 不輸出行尾空白）、N4（KDoc 既有小不精確）、N5（round 5 表行號偏 1，mutation 腳本用字串比對不受影響）。M-A（優先取含 `sub-exception` 的行）併進主對話 mutation。
+- 主對話 A 刀 mutation 腳本（scratchpad `m22-A-mut/`，session 專屬）：round 2 標主對話的 12 條（M19 拆 10／12）、round 4 ANSI 7 條、round 4／5 exceptionLine 還沒人跑的 9 條、tail M-A，加對照組。結果寫 `logs/m22/main-mut/A-summary.txt`、`A-<id>.log`。等 B1b 冷讀第 2 輪交件才跑。
+- B1b 冷讀第 2 輪（`logs/m22/B1b-review-round2.md`）：產品碼沒有 bug。B1b-fix1 比對相同後已用路徑 `git add`。決定：
+  - 修：R1（F5 的第二個測試空轉：gradle cwd 是 `plugin/`；`checkConfiguration` 接線沒人守 → 在 basePath 底下建子目錄的整合測試）、R2、R3（KDoc：Yosys 等是 `ifBlank`，cocotb 語意不同）、R5（大寫正向、逐字元負向）、R4（環境變數標籤數 = 1）。規格 `logs/m22/spec-B1b-fix2.md`。**等主對話 A 刀 mutation 跑完才派**（同時跑 gradle 會撞 build 目錄）。
+  - 給 C 刀：R6（真 cocotb 下 `test_a`／`test_ab` 用 `makeArgument(forSingleTest(..))` 只跑 1 條）、R4 備註（`LabeledComponent` 標籤在上方，runIde 看排版）。
+  - 給 B2：R7（`withWorkDirectory` 前先擋空白 `workingDirectory`，否則會悄悄在專案根跑 make；錯誤訊息考慮顯示解析後的路徑）。
+- ✅ 2026-11-01 主對話 A 刀 mutation（`logs/m22/main-mut/A-summary.txt`，腳本存 `A-mutate.py`／`A-run.sh`）：29 條全紅，對照組綠，紅的測試都與表上預期相符，parser 還原 `cmp` 相同。A 刀收斂。
+- B1b-fix2 已派（背景，`spec-B1b-fix2.md`）。交件後冷讀第 3 輪。下一步是寫 B2 規格（可以和 fix2 平行寫）。
+- **接手點（2026-11-01，context 過 150K）**：
+  - git 狀態：A 刀全部（到尾段第 1 批）、B1a 全部、B1b 第 1 批＋fix1 都已冷讀並 staged。unstaged：PLAN.md，以及 B1b-fix2 的改動（若已開始）。
+  - A 刀已收斂（冷讀＋主對話 mutation 都完成）。B1a 已收斂。
+  - ✅ B1b-fix2 交件（`logs/m22/B1b-fix2.diff`，128 行，主對話比對與工作樹 4 檔相同，unstaged；結果 `logs/m22/B1b-fix2-results.md`）。cocotb 測試綠。偏離：light fixture 的 `basePath` 不是真目錄，R1 改走純函式 `resolveWorkingDirectory(raw, basePath)`。mutation 6 條紅；**R1-a2（`checkConfiguration` 直接用 `Path.of(workingDirectory)`）存活**，接線沒人守，冷讀第 3 輪請 reviewer 評估要不要補（例如 heavy fixture）或記錄不修。
+  - 1. /clear 後派 reviewer 冷讀第 3 輪（只給 `B1b-fix2.diff`，記錄 `logs/m22/B1b-review-round3.md`，請它看：純函式測試是否守住 R1、R1-a2 存活的接線缺口怎麼處理、R4 標籤計數是否寫死字串、R5 逐字元迴圈）。
+  - 2. 寫 B2 規格：素材在 `logs/m22/B2-notes.md`（建議拆 B2a／B2b）。B2 動 `RtlumeCocotbRunConfiguration.kt`（getState）與 `RtlumeCocotbRunConfigurationTest`（testDefaults），所以要等 B1b-fix2 收斂並 staged 才派。
+- 2026-11-01 /clear 後接手：`B1b-fix2.diff` 比對與工作樹相同。B1b 冷讀第 3 輪已派（背景，不跑 gradle，記錄 `logs/m22/B1b-review-round3.md`）。
+- B2 規格已寫，拆兩刀：`logs/m22/spec-B2a.md`（RunProfileState、命令列、PATH、錯誤訊息、shim 提示，純文字 console）、`logs/m22/spec-B2b.md`（SMTRunner converter、locator、console properties、`execute` 接線，跑全套＋verifyPlugin）。B2a 等 B1b-fix2 收斂並 staged 才派（同檔 `RtlumeCocotbRunConfiguration.kt`／`...Test.kt`）；B2b 等 B2a 收斂。B2b 之後主對話：runIde 看測試樹（含 rc≠0 無測試事件的畫面、重跑失敗按鈕）、重跑 B1a 的 M3。
+- B1b 冷讀第 3 輪（`logs/m22/B1b-review-round3.md`）：沒有 bug。B1b-fix2 比對相同後已用路徑 `git add`。決定：修發現 1（R1-a2：從 cwd 動態挑子目錄名的負向 `checkConfiguration` 測試）、發現 2（`basePath == null` pin 測試＋兩段 KDoc 精確化）。不修：3（R5 範圍邊界／`ALLOWED` 外字元變異存活，可接受）、4（R4 只抓同字串重複，不同字串黑箱不可觀測）、5（兩行裝飾斷言，無害）。B1b-fix3 已派（背景，`spec-B1b-fix3.md`），交件後冷讀第 4 輪。
+- B1b-fix3 交件（`logs/m22/B1b-fix3.diff`，65 行，主對話比對與工作樹兩檔相同，unstaged）：負向 `checkConfiguration` 測試＋null pin 測試＋兩段 KDoc。cocotb 測試綠，mutation R1-a2、R1-a3、R2-null-a、R2-null-b 都紅（`logs/m22/B1b-fix3-results.md`）。冷讀第 4 輪已派（背景，記錄 `logs/m22/B1b-review-round4.md`）。收斂後 stage，派 B2a。
+- B1b 冷讀第 4 輪（`logs/m22/B1b-review-round4.md`）：沒有必修的。**B1b 收斂**，fix3 兩檔比對相同後已用路徑 `git add`。決定：發現 1（companion KDoc 一句沒限定 `raw` 相對）併進 B2a（`spec-B2a.md` 第 2 節已補）；發現 2（Makefile 偵測的 `workDir.resolve` 接線沒人守，M-95 預期存活）記為已知缺口；發現 3（`assertError` 不看訊息）、4（前提斷言沒訊息、多餘斷言）不修。reviewer 建議追加的 T-prem2／3／4、R1-b、M-95 是測試自身的 mutation，不跑（R1-b 已在 fix2 跑過紅）。
+- **接手點（2026-11-01，context 過 150K）**：
+  - git 狀態：A 刀、B1a、B1b（第 1 批＋fix1＋fix2＋fix3）全部冷讀收斂並 staged。unstaged 只有 PLAN.md。沒有背景任務。
+  - 1. /clear 後派 B2a implementer（背景，`logs/m22/spec-B2a.md`；scratchpad 子目錄 `<新 scratchpad>/m22-B2a/`，派之前建好、把路徑寫進派工訊息）。交件後比對 `B2a.diff` 與工作樹，派冷讀第 1 輪（記錄 `logs/m22/B2a-review-round1.md`）。
+  - 2. B2a 收斂後派 B2b（`logs/m22/spec-B2b.md`）。B2b 之後主對話：runIde 看測試樹、重跑 B1a 的 M3、全套閘門 `./dev/gate.sh`，然後 M22 A＋B 一起 commit。C 刀規格還沒寫（見 M22 拆刀說明＋R6、R4 備註）。
+- 2026-11-01 /clear 後接手：B2a implementer 已派（背景，`spec-B2a.md`，scratchpad `m22-B2a/`）。交件 `logs/m22/B2a.diff`、`logs/m22/B2a-results.md`。
+- B2a 交件（`logs/m22/B2a.diff`，627 行，主對話重新產生後 `cmp` 相同，unstaged）：測試綠，mutation M1–M10 全紅（`B2a-results.md`）。偏離：規格 M5 是等價 mutation（`withEnvironment(envs)` 已含 envs 的 PATH），改成基底換 `System.getenv("PATH")` 才紅。沒人守的接線：`cocotbConfigDir == null` → preamble 提示、`basePath` → 工作目錄。冷讀第 1 輪已派（背景，記錄 `logs/m22/B2a-review-round1.md`）。
+- B2a 冷讀第 1 輪（`logs/m22/B2a-review-round1.md`）：沒有 bug。B2a 第 1 批再比對相同後已用路徑 `git add`。決定：修 F1（basePath 接線測試）、F2（抽 internal fun 測 preamble 接線）、F3（console filter 接線測試）、F4（shim 涵蓋「從沒裝 CLT」訊息、提示不斷言是 make）、F6（偵測器同步）、F7、F8、F9（PATH 基底簡化）、S9／S10、F10（KDoc）、F13；重跑真正的 M2 對調。不修：F5（提示行在觸發行之前，外觀）、F11（`startProcess` 不重驗 filter → **B2b 重跑路徑要留意**）、F12（結果表多算 1）。修復輪 1 已派（背景，`spec-B2a-fix1.md`，交件 `B2a-fix1.diff`）。
+- B2a-fix1 交件（`logs/m22/B2a-fix1.diff`，371 行，主對話比對與工作樹相同，unstaged）：F1–F4、F6–F10、F13 都做。cocotb 測試 144 條 0 失敗。mutation 13 條全紅（含真 M2 對調、S1–S10、F4，`B2a-fix1-results.md`）。偏離：`resolveCocotbWorkDirectory(name, null)` 訊息含 `/./`，測試照實際行為斷言。冷讀第 2 輪已派（背景，記錄 `logs/m22/B2a-review-round2.md`）。
+- B2a 冷讀第 2 輪（`logs/m22/B2a-review-round2.md`）：沒有 bug。修復輪 1 比對相同後已用路徑 `git add`。決定：修 G3（測試不釘 `/./`，產品碼不加 `normalize`）、G1（第三個 shim 標記 `xcrun: error: active developer path ("`）、G4（hint 在鎖外的確定性測試）。不修：G2（舊版 macOS 小寫訊息）、G5（混串流尾巴）、G6（測試小項）。修復輪 2 已派（背景，`spec-B2a-fix2.md`，自跑 C1–C3、C2'）。**收斂後主對話跑記錄裡的 B1–B8**（B8 是等價 mutant，預期零紅），再派 B2b。
+- B2a-fix2 交件（`logs/m22/B2a-fix2.diff`，79 行，主對話比對與工作樹相同，unstaged）：G1、G3、G4 做完，cocotb 測試 146 條綠。C1、C2、C3 各紅 1，C2' 零紅（`B2a-fix2-results.md`）。C3 只紅 1 是因為常數迴圈測試迭代的就是標記清單。事故：第一版 C1 mutation 讓 G4 測試遞迴開執行緒，gradle 掛約 9 分鐘，implementer 用 kill 收掉；主對話事後 `ps` 只剩閒置的 GradleDaemon 與 KotlinCompileDaemon。冷讀第 3 輪已派（背景，記錄 `logs/m22/B2a-review-round3.md`），重點請它看 G4 測試在退步時會不會掛住而不是紅。
+- B2a 冷讀第 3 輪（`logs/m22/B2a-review-round3.md`）：沒有 bug，G4 測試不會掛住。修復輪 2 比對相同後已用路徑 `git add`。決定：修 H1＋H2＋H3（G4 測試改餵標記、計次、`AtomicBoolean` 保護、鎖內讀 `isAlive`；目前 C4「`hinted` 在 hint 之後才設」存活）、H4（join 5000）、H5（KDoc／測試名）。不修 H6（提示不加 `--switch`）。修復輪 3 已派（背景，`spec-B2a-fix3.md`，自跑 C1、M-C1b、M-C1c、M-C4、M-R，每條 `timeout 120`）。收斂後主對話跑 B1–B8（第 2 輪記錄）＋M-G1b、M-G1d、M-G3b、M-G3c（第 3 輪記錄），再派 B2b。
+- B2a-fix3 交件（`logs/m22/B2a-fix3.diff`，74 行，主對話比對與工作樹相同，**unstaged、未冷讀**）：G4 測試改寫（餵標記、計次、`AtomicBoolean` 保護、鎖內讀 `isAlive`、join 5000）、KDoc 列三種訊息、迴圈測試改名。cocotb 測試 146 條綠。C1、M-C1b、M-C4 紅 1，M-C1c 紅 6，M-R 20/20 紅，都沒逾時（`B2a-fix3-results.md`）。主對話 `ps` 查過沒有殘留程序。
+- **接手點（2026-11-01，context 過 150K）**：
+  - git 狀態：B2a 第 1 批＋fix1＋fix2 都已冷讀並 staged。unstaged：PLAN.md、B2a-fix3（兩檔）。沒有背景任務。
+  - 1. /clear 後先比對 `B2a-fix3.diff` 與 `git --no-pager diff -- plugin/src` 相同，再派 reviewer 冷讀第 4 輪（只給 `B2a-fix3.diff`，記錄 `logs/m22/B2a-review-round4.md`；重點：G4 測試在正確碼下是否 flaky、三種退步都有限時間、`finally` 收尾）。
+  - 2. 收斂後比對相同、用路徑 `git add`。然後主對話跑 mutation：第 2 輪記錄的 B1–B8（B8 預期零紅）、第 3 輪記錄的 M-G1b、M-G1d（預期零紅）、M-G3b、M-G3c（在 `plugin/` 建 `rtlume-no-such-dir`，trap 刪除）。每條 `timeout 120`～`900`，只跑 `dev.rtlume.run.cocotb.*`，還原掛 trap、跑完 `cmp`。結果寫 `logs/m22/main-mut/B2a-summary.txt`。範本：`logs/m22/main-mut/A-mutate.py`／`A-run.sh`。
+  - 3. 然後派 B2b（`logs/m22/spec-B2b.md`）。派之前補進規格：B2a 冷讀第 1 輪 F11（`startProcess` 不重驗 filter，重跑路徑要擋）、F5（巢狀提示行會當 STDERR 進 SMT converter）。
+- 2026-11-02 /clear 後接手：`B2a-fix3.diff` 比對與工作樹相同。B2a 冷讀第 4 輪已派（背景，不跑 gradle，記錄 `logs/m22/B2a-review-round4.md`）。主對話 mutation 等它交件才跑（會改產品碼）。
+- 主對話 B2a mutation 腳本已寫好（scratchpad `m22-B2a-mut/run.sh`＋`mutate.py`，session 專屬；12 條＋對照組，樣式比對都命中 1 次）。跑完把兩檔複製到 `logs/m22/main-mut/B2a-run.sh`／`B2a-mutate.py`，結果在 `logs/m22/main-mut/B2a-summary.txt`。
+- B2a 冷讀第 4 輪（`logs/m22/B2a-review-round4.md`）：沒有必改項。fix3 兩檔比對相同後已用路徑 `git add`，**B2a 冷讀收斂**。不修：F1（`:402` 斷言訊息說「同一臨界區」，實際只釘「`hinted` 在 hint 之前設」；C5／C6 拆臨界區不可觀測。改措辭又要多一輪審查）、F3（正確碼重跑數據 → 由 M-B 補）、F4、F5、F6。
+- 主對話 B2a mutation 電池已開跑（背景，外層 `timeout 5400`）：12 條＋round 4 的 M8、M10、M11、M12＋對照組，然後 M-B（正確碼單跑 G4 測試 30 次）。M1–M5 與 implementer 的 C1／C1b／C1c／C4 同形，不重跑；M-T1／M-T2 統計性，不跑；M9 不跑（會開無界執行緒鏈）。
+- B2b 拆兩刀（原規格一刀塞不進 60 次呼叫）：`spec-B2b1.md`（converter＋測試＋C1–C6、C9，加 F5 巢狀提示行測試）、`spec-B2b2.md`（locator、properties、`execute`、端到端、C7、C8、C10、verifyPlugin）。`spec-B2b.md` 留作總規格。F11（重跑路徑重驗 filter）留給 C 刀。B2b1 等電池跑完才派（同時跑 gradle 會撞 build 目錄）。
+- ✅ 2026-11-02 主對話 B2a mutation（`logs/m22/main-mut/B2a-summary.txt`，腳本存 `B2a-run.sh`／`B2a-mutate.py`）：對照組綠；B1–B7、M-G1b、M-G3b、M-G3c、M8、M10、M11、M12 都紅，紅的測試與預期相符（B2、B4、M-G3b 紅得比預期多，是多一層防線）；M-G3c 紅在 `the JVM cwd has the directory`；B8、M-G1d 等價 mutant 零紅。M-B 正確碼 30/30 綠。產品檔、測試檔還原 `cmp` 相同，`plugin/rtlume-no-such-dir` 已刪。**B2a 刀收斂。**
+- B2b1 已派（背景，`spec-B2b1.md`，scratchpad `m22-B2b1/`，交件 `logs/m22/B2b1.diff`、`B2b1-results.md`）。
+- B2b1 交件（`logs/m22/B2b1.diff`，497 行，兩個新檔 untracked，主對話重新產生後 `cmp` 相同）：converter 測試 17 條綠（`:plugin:test` 有執行，不是 UP-TO-DATE）。mutation C2–C6、C9 紅，**C1（拿掉鎖）存活**。偏離：4 參數建構子（converter 無參數）；`onStartTesting`／`onFinishTesting` 交給平台；掛 `process` 自己分緩衝。自報弱點：stdout／stderr 共用 parser、`Proxy` 假 Project、`TestFailedEvent` 參數順序從 bytecode 推。冷讀第 1 輪已派（背景，記錄 `logs/m22/B2b1-review-round1.md`，請它逐項判斷 10 個自報疑點）。
+- B2b1 冷讀第 1 輪（`logs/m22/B2b1-review-round1.md`）：產品碼沒有 bug，10 個自報疑點都成立或可接受。B2b1 第 1 批比對相同後已用路徑 `git add`。決定：
+  - 修：F1（Recorder 記 Key／stdout 旗標）、F2（`openTest = null`）、F3（`finished` 三處）、F4（`valid == false` 分支＋註解）、F5（確定性鎖測試）、F6（flush try/finally）、F10（拿掉 Proxy）、F12（KDoc 限定）、F14（`isStderr`）。規格 `logs/m22/spec-B2b1-fix1.md`，**還沒派**（context 過 150K，不派新一輪）。
+  - 不修，記錄：F8（stderr 打斷 traceback，機率低、只截斷 details）、F9（Stop 與崩潰同樣標 failed）、F11、F13。R10（CR）不殺；R5 等價。
+  - runIde 看：F7（沒呼叫 `onTestsReporterAttached`，零測試時根節點文字）、F15（traceback 顯示兩次）、顏色與 stderr 紅字。
+  - 給 B2b2：`startNotified` 要在 `startNotify()` 之前掛上，否則 `onStartTesting` 不送（已補進 `spec-B2b2.md`）。
+  - 主對話待跑：R11–R18（預期現有測試就紅），修復輪收斂後跑。
+- **接手點（2026-11-02，context 過 150K）**：
+  - git 狀態：A、B1a、B1b、B2a 全部收斂並 staged；B2b1 第 1 批（converter＋測試兩個新檔）已冷讀並 staged。unstaged 只有 PLAN.md 與 `logs/m22/spec-B2b2.md` 的補充（logs 不進 git）。沒有背景任務。
+  - B2a mutation 腳本存 `logs/m22/main-mut/B2a-run.sh`／`B2a-mutate.py`；B2b1 implementer 的 mutation 腳本存 `logs/m22/main-mut/B2b1-run-mut.sh`／`B2b1-mut.py`（範本）。
+  - 1. /clear 後派 B2b1-fix1 implementer（背景，`logs/m22/spec-B2b1-fix1.md`；scratchpad 子目錄 `<新 scratchpad>/m22-B2b1-fix1/`，派之前建好、路徑寫進派工訊息；派工訊息照 B2b1 那次：逐字抄 spec-common 的禁令與 60 次預算條款）。交件後重新產生 `git --no-pager diff -- plugin/src` 和 `B2b1-fix1.diff` 比對，派冷讀第 2 輪（記錄 `logs/m22/B2b1-review-round2.md`）。
+  - 2. 收斂後主對話跑 R11–R18（`B2b1-review-round1.md` mutation 表 B 段），結果寫 `logs/m22/main-mut/B2b1-summary.txt`，範本 `B2a-run.sh`。
+  - 3. 然後派 B2b2（`logs/m22/spec-B2b2.md`，已補 `startNotified` 與 F7 兩點）。B2b2 之後主對話：runIde 看測試樹（含 F7 零測試根節點、F15 traceback 重複、顏色／stderr 紅字、rc≠0 無測試事件、重跑失敗按鈕）、重跑 B1a 的 M3、`./dev/gate.sh`，然後 M22 A＋B 一起 commit。C 刀規格還沒寫（F11 重跑路徑重驗 filter、R6、R4 備註）。
+
+- 2026-11-02 /clear 後接手：`spec-B2b1-fix1.md` 一刀塞不進 60 次呼叫，拆成 1a（F1–F4、F6、F12、F14，`spec-B2b1-fix1a.md`）與 1b（F5 鎖測試、F10 拿掉 Proxy、C1＋20 次重跑，規格沿用 `spec-B2b1-fix1.md` 剩下部分）。同一個測試檔，依序跑。1a 已派（背景，scratchpad `m22-B2b1-fix1a/`，交件 `B2b1-fix1a.diff`、`B2b1-fix1a-results.md`）。1b 等 1a 交件後派；冷讀第 2 輪可等 1a＋1b 都交件後一起審，也可 1a 交件先審。
+- B2b1-fix1a 交件（`logs/m22/B2b1-fix1a.diff`，244 行，主對話比對與工作樹相同，**unstaged、未冷讀**）：F1–F4、F6、F12、F14 做完，converter 測試 22 條綠。R1–R4、R6–R9、F6 拿掉 finally 都紅（`B2b1-fix1a-results.md`）。偏離：報告 F4 的構造殺不了 R8（時間欄寬 11，要 4 個空格），已改。F6 的 `super` 進 `finally` 黑箱不可觀測。腳本存 `logs/m22/main-mut/B2b1-fix1a-run-mut.sh`／`-mut.py`。1b 已派（背景，`spec-B2b1-fix1b.md`，scratchpad `m22-B2b1-fix1b/`，交件 `B2b1-fix1.diff` 合併版＋`B2b1-fix1b-only.diff`）。交件後冷讀第 2 輪審合併版。
+- B2b1-fix1b 交件（合併版 `logs/m22/B2b1-fix1.diff` 357 行，主對話比對與工作樹相同；`B2b1-fix1b-only.diff` 166 行）：F5 新測試 `testTwoThreadsAreNeverInsideTheProcessorTogether`、F10 拿掉 Proxy 改用 `project`。converter 測試 23 條綠。C1 紅（只紅 F5 那條），F5 正確碼 20/20 綠；F10 後 R1、R2、R4、R6 仍紅（`B2b1-fix1b-results.md`）。冷讀第 2 輪已派（背景，不跑 gradle，只審 `B2b1-fix1.diff`，記錄 `logs/m22/B2b1-review-round2.md`，並請它重新確認 R11–R18 樣式）。
+- B2b1 冷讀第 2 輪（`logs/m22/B2b1-review-round2.md`，reviewer 無寫檔權限，主對話代存）：沒有 bug。修復輪 1 比對相同後已用路徑 `git add`。決定：修發現 1（F6 註解說錯平台行為：flush 丟例外時平台不會呼叫 finishTesting）、2（F14 補衍生 STDERR key 測試）、3（F5 暖機＋改等 BLOCKED／inFlight==2，上限 2 s，防 CI 慢機漏報）、4、5（KDoc 措辭）。不修：6（C1 只換 flush 那處存活，flush 不與 process 並行）、7（F4 構造說法不符，結論不受影響）。R11–R18 新行號在報告 B 段。修復輪 2 已派（背景，`spec-B2b1-fix2.md`，scratchpad `m22-B2b1-fix2/`，交件 `B2b1-fix2.diff`）。
+- B2b1-fix2 交件（`logs/m22/B2b1-fix2.diff`，145 行，主對話比對與工作樹相同，**unstaged、未冷讀**）：發現 1–5 做完，cocotb 測試全綠。F14、C1、R5 紅 1，C1p、R6 紅 2（`B2b1-fix2-results.md`）。F5 正確碼 20 次各自 log（`B2b1-fix2-f5-01..20.log`）全綠，主對話確認每份 `:plugin:test` 有執行。腳本存 `logs/m22/main-mut/B2b1-fix2-run-mut.sh`／`-mut.py`。冷讀第 3 輪已派（背景，不跑 gradle，只審 `B2b1-fix2.diff`，主對話代存 `logs/m22/B2b1-review-round3.md`）。
+- B2b1 冷讀第 3 輪（`logs/m22/B2b1-review-round3.md`）：沒有要改的。7 項 Info／措辭全部不修（不影響判決，修了要再審一輪），含 test `:288-289` 註解不精確（flush 後完整行仍送出，只丟半行）。修復輪 2 比對相同後已用路徑 `git add`，**B2b1 冷讀收斂**。主對話 mutation 電池已開跑（背景，外層 `timeout 1800`）：對照組＋R11–R18＋M-F14b、M-C1k、M-F5-d，結果 `logs/m22/main-mut/B2b1-summary.txt`，腳本跑完存 `B2b1-main-run.sh`／`B2b1-main-mutate.py`。下一步：電池跑完、確認全紅，派 B2b2（`logs/m22/spec-B2b2.md`）。
+- ✅ 2026-11-02 主對話 B2b1 mutation（`logs/m22/main-mut/B2b1-summary.txt`，腳本 `B2b1-main-run.sh`／`B2b1-main-mutate.py`）：對照組綠；R11–R18、M-F14b、M-C1k、M-F5-d 全紅，紅的測試與第 2、3 輪預期相符（R16、R17 紅得比預期多）。R11 多紅 `testStdoutAndStderrFromTwoThreads`（`expected:<9> but was:<8>`）是確定性的：`two-modules` fixture 有一條沒有 running 行的 skip。產品檔、測試檔還原 `cmp` 相同。**B2b1 刀收斂。**
+- **接手點（2026-11-02，context 過 150K）**：
+  - git 狀態：A、B1a、B1b、B2a、B2b1（第 1 批＋修復輪 1＋修復輪 2）全部冷讀收斂並 staged。unstaged 只有 PLAN.md（logs 不進 git）。沒有背景任務，沒有未冷讀的程式碼。
+  - 1. /clear 後派 B2b2 implementer（背景，`logs/m22/spec-B2b2.md`；scratchpad 子目錄 `<新 scratchpad>/m22-B2b2/`，派之前建好、路徑寫進派工訊息；派工訊息照 B2b1-fix1a 那次：逐字抄 spec-common 的禁令與 60 次預算條款）。**派工時減掉兩項**：總規格「驗證」的全套測試與 verifyPlugin 不給 implementer，主對話 commit 前跑 `./dev/gate.sh` 時一起做（耗時長、會撞 build 目錄）。implementer 只跑 `dev.rtlume.run.cocotb.*`。
+  - 2. 交件後重新產生 `git --no-pager diff -- plugin/src`（含新檔要 `git add -N` 或 `--no-index`，照 B2b1 做法）和 `B2b2.diff` 比對，派冷讀第 1 輪（記錄 `logs/m22/B2b2-review-round1.md`；reviewer 沒有寫檔權限，主對話代存）。
+  - 3. B2b2 收斂後主對話：runIde 看測試樹（F7 零測試根節點、F15 traceback 重複、顏色／stderr 紅字、rc≠0 無測試事件、重跑失敗按鈕）、重跑 B1a 的 M3、`./dev/gate.sh`，然後 M22 A＋B 一起 commit。C 刀規格還沒寫（F11 重跑路徑重驗 filter、R6、R4 備註）。
+- 2026-11-03 /clear 後接手（上兩個 session 沒更新 PLAN，以下從 `logs/m22/` 找回）：
+  - B2b2 已做完：第 1 批（`B2b2.diff`）、修復輪 1（`spec-B2b2-fix1.md`、`B2b2-fix1.diff`）、尾段（`B2b2-tail1.diff`），冷讀 3 輪（`B2b2-review-round1..3.md`），第 3 輪結論收斂。全部 staged，plugin 沒有 unstaged 改動。
+  - ✅ 主對話 B2b2 mutation（`logs/m22/main-mut/B2b2-summary.txt`）：對照組綠；M4、M6、M9、M11、M13、M14、N1、N2、N4、MT1 都紅，還原相同；F6 正確碼 10/10 綠。**N5 存活**（墊行 `repeat(5)`→`repeat(0)`）：失敗行號 16 寫死在 fixture traceback，不取決於 Python 檔行數，冷讀第 2 輪的預測錯。測試本身的 mutation，沒少防線，不修。
+  - ✅ 重跑 B1a 的 M3（`logs/m22/main-mut/B1a-M3-rerun.*`）：拿掉 `bundledModule("intellij.platform.smRunner")` → `compileKotlin FAILED`，現在紅了。`build.gradle.kts` 已還原。
+  - ✅ runIde（2026-11-03 上個 session，截圖在該 session scratchpad `gui/s1..s11.png`，專案副本 `logs/m22/runide/proj/`）：
+    - 測試樹建得起來，module 一個 suite，pass／fail／skip 圖示正確 → testRunner 相依執行期正常（B1a F1、F4）。
+    - rc≠0 無測試事件：根節點 `Test framework quit unexpectedly`，console 有 make 錯誤。可接受（F7）。
+    - 失敗節點 traceback 出現兩次：log 串流一次、紅字失敗詳情一次（F15）。SMTRunner 正常行為，不修。
+    - preamble 說明行是紅字（stderr）。沒有「重跑失敗」按鈕，符合設計。
+    - 選失敗節點時狀態列顯示 `sim > test_dff.py` → locator 執行期解析到檔案。精確行號由端到端測試守。
+    - 每條 0 ms：cocotb 自己的 REAL TIME 也是 0.00 s，是真的，不是緩衝。
+  - 下一步：`./dev/gate.sh`（log `logs/m22/gate.log`），綠了 commit M22 A＋B。然後寫 C 刀規格。
+  - C 刀規格已寫，拆三刀：`spec-C1a.md`（真 cocotb 整合測試，含 R6 `test_a`／`test_ab`）、`spec-C1b.md`（gate.sh／gate.test.sh／check-real-server-tests.sh／gate.yml＋constraints＋README）、C2（單條重跑＝樹節點右鍵＋F11 重驗 filter；**規格還沒寫**，要先查平台怎麼從 SMTestProxy 建 run configuration）。順序：閘門綠 → commit → C1a → C1b（都跑 gradle 或閘門，不平行）。
+  - C2 runIde 時順便看：B1b R4 備註（環境變數列 `LabeledComponent` 標籤在上方，排版與其他列不同）。
+- ❌ 2026-11-03 `./dev/gate.sh`（`logs/m22/gate.log`，rc=1）：測試全過，**`verifyPlugin` 對 PyCharm `PY-262.10315.174` 報 19 個 compatibility problems**，IU `262.10968.63` Compatible。19 個都是 cocotb 套件引用 `com.intellij.execution.testframework.*`（smRunner／testRunner）unresolved。B1a 當時兩平台 Compatible 是因為還沒有產品碼引用。
+  - 主對話查過：兩個 IDE 的 `plugins/platform-testRunner-plugin/lib/modules/intellij.platform.{smRunner,testRunner}.jar` 位置相同（外掛 id `intellij.testRunner.plugin`，`loading="required"`），`product-info.json` 都有列 → 差別在 verifier 怎麼解析我們的相依，不在 IDE 內容。`plugin.xml` 混用 v1 `<depends>` 與 v2 `<dependencies><module>`。`plugin/build/reports/` 被 deny 擋，讀不到報告。
+  - architect 已派（背景，worktree 隔離，套 staged diff 實驗）：root cause、PyCharm 執行期會不會真的 `NoSuchClassError`、一個建議修法（驗證 PY／IU 都 Compatible）。**若 /clear 時它還沒交件，結果會遺失，要重派**（派工內容照上面事實）。
+  - 修法定案後：改相依宣告是產品碼改動 → 交 reviewer 冷讀 → 重跑 `./dev/gate.sh` → 綠了 commit M22 A＋B → C1a。
+  - ✅ architect 交件：**verifier 誤報，PyCharm 執行期不會壞**（信心高：PY 自帶的 Karma、NodeJS 用同樣的 v1＋`<dependencies><module>` 混用；python-ce、restClient 也依賴 smRunner）。root cause：verifier 只有在擁有 content module 的**外掛節點**進了相依圖時才解得到類別；IU 是經 Go 外掛的可選相依鏈碰巧帶進 `intellij.testRunner.plugin`，PY 沒有。內部機制（`CachingPluginDependencyResolverProvider`）是 javap 推論，中等信心；實驗結果高信心。
+    - 試過：必要 `<depends>`（PY 綠）、`<dependencies><plugin id>`（兩邊綠，但都是必要相依，外掛 id 不存在時 RTLume 會被停用）、**可選 `<depends optional config-file>`（兩邊綠，採用）**。不採用：verifier ignored-problems（會遮住真問題）、拆 content module（太大）。
+    - 主對話已套用（**尾段第 1 批，未冷讀**）：`plugin.xml` 加可選 `<depends>` 與註解、新檔 `META-INF/rtlume-testrunner.xml`（空）、`RtlumePluginXmlDependenciesTest` 加 `testPluginXmlHasOptionalTestRunnerPluginDependency`。驗證中：測試＋2 條 mutation（拿掉該行、拿掉 `optional`）＋verifyPlugin，log `logs/m22/verifyfix-*.log`。
+    - 補資訊（不擋）：自建 RTLume IDE 的 bundledPlugins 有沒有 `intellij.testRunner.plugin`。用可選相依的話沒有也不會出事。
+    - architect 的 worktree 已移除（內容只是 M22 副本）。
+    - ✅ 驗證（`logs/m22/verifyfix-{base,mut1,mut2,verify}.log`）：對照組綠；拿掉該行、拿掉 `optional` 都讓新測試紅；還原 `cmp` 相同；verifyPlugin PY、IU 都 Compatible。
+    - 冷讀第 1 輪已派（背景，只審 `logs/m22/verifyfix.diff` 57 行，reviewer 無寫檔權限，主對話代存 `logs/m22/verifyfix-review-round1.md`）。收斂後用路徑 `git add` 三檔 → 重跑 `./dev/gate.sh` → commit M22 A＋B。
+    - 冷讀第 1 輪（`logs/m22/verifyfix-review-round1.md`）：沒有行為問題。第 1 批三檔 `cmp` 相同後已用路徑 `git add`（含新檔 `rtlume-testrunner.xml`）。修 F1、F2、F3、F4、F6，加 F8 一句「升級平台時重審」＝**尾段第 2 批**（`logs/m22/verifyfix-tail2.diff` 54 行，unstaged）。測試綠；M9（xml 清空、`<foo/>`）、M10（`<depends>` 移進 `<extensions>`）都紅（`logs/m22/verifyfix2-*.log`），還原相同。F5（空描述檔沒被平台真載入過）由全套閘門＋C 刀 runIde 看 `idea.log` 涵蓋。冷讀第 2 輪已派（背景，代存 `verifyfix-review-round2.md`）。
+    - 冷讀第 2 輪（`logs/m22/verifyfix-review-round2.md`）：沒有行為問題，**收斂**。N1–N3 純註解措辭不修（N1：註解寫「19 unresolved classes」，實為 19 個 problems／15 個類別）。尾段第 2 批 `cmp` 相同後已用路徑 `git add`。沒有未冷讀的程式碼。
+    - ✅ 最終樹的全套閘門綠（`logs/m22/gate2.log`，rc=0，verifyPlugin PY／IU 都 Compatible）。M22 A＋B 已 commit。綠了就 commit M22 A＋B（訊息含 verifier 修法），然後 push 並確認 CI（memory：本機綠不代表 Linux runner 綠），再派 C1a。
+    - C 刀 runIde 時 grep `idea.log`：`misses optional descriptor`、`PluginException`、`Unexpected root`（空描述檔沒被真平台載入過）。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
@@ -6470,3 +6647,43 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - Verible：https://github.com/chipsalliance/verible
 - Surfer：https://surfer-project.org/
 - TerosHDL（功能對照參考）：https://github.com/TerosTechnology/vscode-terosHDL
+- 2026-11-02 /clear 後接手：B2b2 implementer 已派（背景，`spec-B2b2.md`，scratchpad `m22-B2b2/`；只跑 cocotb 套件，全套與 verifyPlugin 留給主對話 `./dev/gate.sh`）。交件 `logs/m22/B2b2.diff`、`logs/m22/B2b2-results.md`。
+- B2b2 交件（`logs/m22/B2b2.diff`，457 行，主對話比對與工作樹內容相同，**unstaged、未冷讀**）：locator（自訂 `RtlumeCocotbLineLocation`，沒用 `FileUrlProvider`：`.py` 在獨立 IDE 是 TextMate，line→offset 全落 0）、console properties、`execute` 接線、端到端。cocotb 套件 182 條綠。C7 紅 1、C8 ±1 各紅 5、C10 紅 2（`B2b2-results.md`，腳本 `B2b2-run-mut.sh`）。未驗證、留給 runIde：節點跳轉落在 def 行、stacktrace 面板連結、零測試根節點文字、畫面上沒有重跑按鈕。冷讀第 1 輪已派（背景，不跑 gradle，主對話代存 `logs/m22/B2b2-review-round1.md`）。
+- B2b2 冷讀第 1 輪（`logs/m22/B2b2-review-round1.md`，主對話代存）：沒有會讓功能壞掉的 bug。第 1 批比對相同後已用路徑 `git add`。決定：
+  - F1 選 (a)：失敗節點跳 traceback 失敗行（平台 `OPEN_FAILURE_LINE` 預設行為，JUnit 也一樣，使用者可關），其餘節點跳 def 行。**修改 spec-common「跳轉落點 def 行」的決定**：只適用於非失敗節點。改註解、補測試。情境 B（module 不在 workDir，失敗節點也沒反應）只在 KDoc 記錄。
+  - 修：F2＋F3（端到端 location 測試、斷言改 `navigatable`）、F4（`DumbAware`）、F5（先讀編輯器 document）、F8（`__init__.py` 測試）、import 順序。
+  - 不修：F6（主對話 commit 前連跑 10 次 `RtlumeCocotbRunProfileStateTest`）、F7（部分不可驗證）、F9（runIde 看有沒有 "synchronous refresh under read lock"）、NUL 字元、`x.py` 與 `x/__init__.py` 並存順序。
+  - 主對話 mutation（修復輪收斂後跑）：報告的 M4、M6、M9、M11、M13、M14。
+  - runIde 清單追加：雙擊失敗／通過節點落點、module 不在 workDir、工具列重跑按鈕與「Include non-started」、索引中雙擊。
+  - 修復輪 1 已派（背景，`spec-B2b2-fix1.md`，scratchpad `m22-B2b2-fix1/`，交件 `B2b2-fix1.diff`、`B2b2-fix1-results.md`）。
+- B2b2-fix1 交件（`logs/m22/B2b2-fix1.diff`，244 行，主對話比對與工作樹相同，**unstaged、未冷讀**）：F1 註解、F2 端到端 location 測試（`fails` 經 `getDescriptor` 落 traceback 行，fixture 路徑用 regex 換成 `work/test_dff.py`）、F3、F4、F5、F8、import。cocotb 測試 186 條綠。M7a、M7b、M8、M12、M-F4、M-F5 各紅 1（`B2b2-fix1-results.md`）。冷讀第 2 輪已派（背景，不跑 gradle，只審 `B2b2-fix1.diff`，主對話代存 `logs/m22/B2b2-review-round2.md`）。
+- B2b2 冷讀第 2 輪（`logs/m22/B2b2-review-round2.md`）：沒有正確性 bug。修復輪 1 比對相同後已用路徑 `git add`。主對話自己改尾段（3 行）：R2-1 註解改成齒輪選單實際標籤「Open Source at Exception」、R2-2 dumb 區塊內加 `getLocation` 斷言、R2-5 KDoc「the loaded document」。不修：R2-3（平台 CachedValue 延遲、traceback 行號本質是歷史）、R2-4（綁平台類別，可接受）、R2-5 其餘（FQN、`.toString()`、字串內 import）。尾段 unstaged、**未冷讀**，跑完 locator 測試後交冷讀第 3 輪（`B2b2-tail1.diff`）。主對話 mutation 追加 N1、N2、N4、N5（N3 抓不到，記錄）。
+- B2b2 冷讀第 3 輪（`logs/m22/B2b2-review-round3.md`）：沒有要修的。R3-1（註解一行 150 字元）不修：無 line-length 閘門，同目錄有 152 字元先例。尾段比對相同後已用路徑 `git add`，**B2b2 冷讀收斂**。
+- 主對話 mutation 電池已開跑（背景，外層 `timeout 5400`，**執行中會暫改產品碼與測試碼，trap 還原**）：BASE＋M4、M6、M9、M11、M13、M14（第 1 輪）、N1、N2、N4、N5（第 2 輪）、MT1（第 3 輪），每條跑全部 cocotb 測試；之後 F6 連跑 10 次 `RtlumeCocotbRunProfileStateTest`。結果 `logs/m22/main-mut/B2b2-summary.txt`，腳本跑完存 `B2b2-main-run.sh`／`B2b2-main-mutate.py`。若中斷：備份在 scratchpad `m22-B2b2-mainmut/bk/`，先 `cmp` 再還原。
+- 下一步：電池全紅、F6 10/10 綠後，runIde 看測試樹（清單見上面各輪），`./dev/gate.sh`（含全套與 verifyPlugin），M22 A＋B commit。C 刀規格還沒寫。
+- ✅ 2026-11-02 主對話 B2b2 mutation（`logs/m22/main-mut/B2b2-summary.txt`，腳本 `B2b2-main-run.sh`／`B2b2-main-mutate.py`）：BASE 綠，產品碼、測試碼還原 `cmp` 相同。M4 紅 7、M6 紅 2、M9 紅 1、M11 紅 8、M13 紅 1、M14 紅 1、N1 紅 1、N2 紅 2、N4 紅 1、MT1 紅 1，紅的測試都對得上各輪預期。**N5 存活**（`repeat(5)` → `repeat(0)`）：平台的 descriptor 直接帶 traceback 行號 16，不看檔案實際長度，所以墊行不承重；斷言仍能分辨 def 行（9）與失敗行（16），不修。F6：`RtlumeCocotbRunProfileStateTest` 連跑 10 次全綠。**B2b2 刀收斂。**
+- **接手點（2026-11-02，context 過 150K）**：
+  - git 狀態：A、B1a、B1b、B2a、B2b1、B2b2（第 1 批＋修復輪 1＋主對話尾段）全部冷讀收斂並 staged。unstaged 只有 PLAN.md。沒有背景任務，沒有未冷讀的程式碼。
+  - 1. runIde 看測試樹：失敗節點雙擊落 traceback 行、通過節點落 def 行；module 不在 workDir 的節點；零測試根節點文字（B2b1 F7）；F15 traceback 重複；顏色／stderr 紅字；rc≠0 無測試事件；工具列沒有重跑失敗按鈕與「Include non-started」；索引中雙擊；有沒有 "synchronous refresh under read lock" 錯誤通知；RTLume 外掛狀態 loaded（B1a F4）。runIde 做法見 memory「IDE smoke test recipe」。
+  - 2. 重跑 B1a 的 M3、`./dev/gate.sh`（含全套與 verifyPlugin 兩平台，B1a 要求 B2 之後重跑）。
+  - 3. M22 A＋B 一起 commit，推上去看 CI。
+  - 4. C 刀規格還沒寫（真 cocotb 測試、gate／CI 裝 cocotb、README、單條重跑＋F11 重跑路徑重驗 filter、R6、R4 備註）。
+- 2026-11-03 /clear 後接手（主對話）：
+  - ✅ B1a M3 重跑（`logs/m22/main-mut/B1a-M3-rerun.log`，腳本 `B1a-M3-rerun.sh`）：刪掉 `bundledModule("intellij.platform.smRunner")` 後 `compileKotlin` rc=1、35 個 `Unresolved reference`（`RtlumeCocotbConsoleProperties.kt` 等）。`build.gradle.kts` trap 還原，`cmp` 相同。**M3 現在紅了**（上次存活是因為當時還沒有程式碼用到 smRunner）。
+  - runIde 冒煙進行到一半（專案與工具存在 `logs/m22/runide/`：`proj/` 是冒煙專案，`proj/.idea/workspace.xml` 有四個 cocotb 設定，**路徑寫死在舊 scratchpad，重用前先改路徑**；`mouse.swift`／`winlist.swift` 要 `swiftc -O` 編譯；`cap.sh` 的 pid 寫死要改）。帶既有 `.idea` 的專案**沒有跳 Trust 對話框**。操作心得：工具列下拉選單要先 hover 列、再點該列右邊的播放鍵；Ctrl+Option+R 沒打開 Run 選單，字會打進專案樹。
+  - 已看到的結果：
+    - ✅ 測試樹：`cocotb main`（test_dff＋tests.test_sub）顯示「2 tests failed, 2 passed, 1 ignored, 5 tests total」，每個 module 一個 suite，skip 是 ignored 圖示。
+    - ✅ 工具列：rerun、stop、show passed、show ignored、sort、import、history。**沒有「重跑失敗測試」按鈕**。「⋮」裡的「Include non-started」還沒看。
+    - ✅ rc≠0 無測試事件（`cocotb broken`，make 找不到 target）：console 有 make 錯誤，根節點寫「Test framework quit unexpectedly」。可以接受。
+    - ❌ **F7 成立（要修）**：`cocotb zero`（filter `nomatch`）cocotb 正常結束、印「No tests left after filtering with: nomatch」，根節點卻寫「Test framework quit unexpectedly」。修法：parser 看到 cocotb regression 開始（或第一個 cocotb 事件）時呼叫 `processor.onTestsReporterAttached()`，這樣零測試顯示「No tests were found」，make 在 cocotb 之前失敗則維持「quit unexpectedly」。改 converter＋測試兩檔，派 implementer，之後冷讀。
+    - ⚠️ F15 成立，**決定不修**：失敗節點輸出有兩份 traceback（cocotb 原始 log 白字＋平台印的 stacktrace 紅字）。拿掉 stacktrace 會讓「Open Source at Exception」失去失敗行（B2b2 F1 的決定靠它），規格也要求原始行都要出現。檔案路徑在兩份裡都是可點連結。
+    - ✅ 顏色：說明行與命令列是紅字，因為共用 handler 把 preamble 以 STDERR 送（`RtlumeIverilogProcessHandler.kt:72`，iverilog／verilator／yosys 一樣），屬既有設計。
+    - ✅ idea.log 沒有 ERROR，也沒有「synchronous refresh under read lock」。右上角通知鈴有紅點，沒點開看（log 沒錯誤，可能是一般通知）。
+    - 選失敗節點時底部 breadcrumb 顯示 `sim > test_dff.py`。
+  - 還沒看：雙擊失敗節點落 traceback 行、通過節點落 def 行（CGEvent 雙擊沒打開編輯器，下次改用選節點後按 F4／Cmd+↓ Jump to Source）；`cocotb outside`（module 在 workDir 外）；stderr 使用者輸出（`passes` 有 `print(file=sys.stderr)`，要開 show passed）；「⋮」的 Include non-started；索引中雙擊；通知鈴內容；RTLume 外掛狀態 loaded（B1a F4，log 有 `Loaded custom plugins: RTLume (0.1.0)`）。
+- **接手點（2026-11-03，context 過 150K）**：
+  - git 狀態：A＋B 全部冷讀收斂並 staged。unstaged 只有 PLAN.md。沒有背景任務、沒有 IDE 在跑，沒有未冷讀的程式碼。
+  - 1. 派 implementer 修 F7（上面那條），交件後冷讀，主對話 mutation（拿掉 `onTestsReporterAttached` 呼叫要有測試紅）。
+  - 2. runIde 補看「還沒看」那幾項（含 F7 修完後 zero 的根節點文字）。
+  - 3. `./dev/gate.sh`（全套＋verifyPlugin 兩平台），M22 A＋B commit，推上去看 CI。
+  - 4. C 刀規格還沒寫（真 cocotb 測試、gate／CI 裝 cocotb、README、單條重跑＋F11 重跑路徑重驗 filter、R6、R4 備註）。

@@ -14,6 +14,23 @@
          part of com.intellij.modules.lang). PyCharm and independent IDEs built
          from intellij-community (M7) both have this platform language layer. -->
     <depends>com.intellij.modules.lang</depends>
+    <!-- M22: the cocotb run configuration's test tree uses the platform SMTRunner. It lives in the
+         intellij.platform.smRunner content module of the bundled intellij.testRunner.plugin.
+         Its base classes (TestConsoleProperties, AbstractTestProxy) are in intellij.platform.testRunner,
+         which a plugin class loader only sees if declared directly. -->
+    <dependencies>
+        <module name="intellij.platform.smRunner"/>
+        <module name="intellij.platform.testRunner"/>
+    </dependencies>
+    <!-- M22 verifyPlugin: the Plugin Verifier only resolves the two content modules' classes above when
+         their owning plugin (intellij.testRunner.plugin) is a node in its dependency graph. For IntelliJ
+         IDEA a plugin the verifier pulls in transitively adds that node; for PyCharm nothing does, and it
+         reports 19 unresolved classes. This optional dependency adds the node. It changes nothing at
+         runtime: a plugin-level dependency only parents the owning plugin's main class loader, which holds
+         none of the SMTRunner/testRunner classes; class visibility still comes from the <module> entries
+         above. Optional, so a product that ships the modules under another plugin id does not disable
+         RTLume. Recheck on platform upgrades (the plugin id may change). -->
+    <depends optional="true" config-file="rtlume-testrunner.xml">intellij.testRunner.plugin</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <fileType
@@ -129,6 +146,8 @@
         <!-- PLAN.md M20: Yosys Synth Check Run Configuration. Producer registered after Verilator's, so the editor right-click menu order is iverilog, Verilator, Yosys (the platform comparator ties). In the gutter popup and its Alt+Enter the Yosys producer makes nothing unless a Yosys configuration for the same context is already saved, so the gutter defaults to the one-click iverilog Run and reuses a saved Yosys one. Editor right-click lists all three when none is saved; once one is saved only that one remains, and with several saved the first registered wins. -->
         <configurationType implementation="dev.rtlume.run.yosys.RtlumeYosysConfigurationType"/>
         <runConfigurationProducer implementation="dev.rtlume.run.yosys.RtlumeYosysRunConfigurationProducer"/>
+        <!-- PLAN.md M22: cocotb Run Configuration (no producer yet). getState is implemented in M22-B2. -->
+        <configurationType implementation="dev.rtlume.run.cocotb.RtlumeCocotbConfigurationType"/>
 
         <!-- PLAN.md §4 M13-3: gutter run icon on portless modules. -->
         <!-- language="" : lexer tokens are Language.ANY, and RunLineMarkerProvider looks contributors up by the leaf's language. -->

@@ -1,0 +1,64 @@
+rm -f results.xml
+mkdir -p sim_build
+/opt/homebrew/bin/iverilog -o sim_build/sim.vvp -s dff -g2012 -g2012 -f sim_build/cmds.f  /private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/93b753f5-b0de-498e-b23f-7a952c31c1e4/scratchpad/m22-A-fix1b/proj/dff.sv
+rm -f results.xml
+COCOTB_TEST_MODULES=test_extra COCOTB_TESTCASE=  COCOTB_TOPLEVEL=dff TOPLEVEL_LANG=verilog       \
+		 /opt/homebrew/bin/vvp -m /Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb/libs/libcocotbvpi_icarus.so   sim_build/sim.vvp   
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:242  in gpi_load_users                  Loaded entry library: '/Users/jerrychen/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/libpython3.12.dylib'
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:234  in gpi_load_users                  Running entry func 'initialize' from loaded library '/Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb/simulator.cpython-312-darwin.so'
+     -.--ns INFO     pygpi                              ..ib/pygpi/embed.cpp:115  in initialize                      Using Python 3.12.10 interpreter at /Users/jerrychen/.local/share/uv/tools/cocotb/bin/python
+     -.--ns INFO     gpi                                ../gpi/GpiCommon.cpp:74   in gpi_print_registered_impl       GPI: VPI support registered
+     0.00ns INFO     cocotb.initialize                  Seeding Python random module with 1793459946
+     0.00ns INFO     cocotb.initialize                  Initialized cocotb v2.1.0 from /Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb
+     0.00ns INFO     cocotb.initialize                  Running on Icarus Verilog version 13.0 (stable)
+     0.00ns INFO     cocotb.regression                  Running tests
+     0.00ns INFO     cocotb.regression                  running test_extra.chained (1/5)
+     1.00ns WARNING  cocotb.regression                  test_extra.chained failed
+                                                        Traceback (most recent call last):
+                                                          File "/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/93b753f5-b0de-498e-b23f-7a952c31c1e4/scratchpad/m22-A-fix1b/proj/test_extra.py", line 9, in chained
+                                                            raise KeyError("inner")
+                                                        KeyError: 'inner'
+                                                        
+                                                        The above exception was the direct cause of the following exception:
+                                                        
+                                                        Traceback (most recent call last):
+                                                          File "/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/93b753f5-b0de-498e-b23f-7a952c31c1e4/scratchpad/m22-A-fix1b/proj/test_extra.py", line 11, in chained
+                                                            raise ValueError("outer") from e
+                                                        ValueError: outer
+     1.00ns INFO     cocotb.regression                  running test_extra.group (2/5)
+     2.00ns WARNING  cocotb.regression                  test_extra.group failed
+                                                          + Exception Group Traceback (most recent call last):
+                                                          |   File "/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/93b753f5-b0de-498e-b23f-7a952c31c1e4/scratchpad/m22-A-fix1b/proj/test_extra.py", line 17, in group
+                                                          |     raise ExceptionGroup("several", [ValueError("a"), TypeError("b")])
+                                                          | ExceptionGroup: several (2 sub-exceptions)
+                                                          +-+---------------- 1 ----------------
+                                                            | ValueError: a
+                                                            +---------------- 2 ----------------
+                                                            | TypeError: b
+                                                            +------------------------------------
+     2.00ns INFO     cocotb.regression                  running test_extra.hangs (3/5)
+     4.00ns WARNING  cocotb.regression                  test_extra.hangs failed
+                                                        cocotb.triggers.SimTimeoutError
+     4.00ns ERROR    cocotb.regression                  Failed to initialize test_extra.bad_init! (4/5)
+                                                        Traceback (most recent call last):
+                                                          File "/Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb/regression.py", line 410, in _execute
+                                                            self._running_test = self._init_test()
+                                                                                 ^^^^^^^^^^^^^^^^^
+                                                          File "/Users/jerrychen/.local/share/uv/tools/cocotb/lib/python3.12/site-packages/cocotb/regression.py", line 427, in _init_test
+                                                            coro = self._test.func(cocotb.top, *self._test.args, **self._test.kwargs)
+                                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                                                        TypeError: bad_init() takes 0 positional arguments but 1 was given
+     4.00ns INFO     cocotb.regression                  running test_extra.last_ok (5/5)
+     5.00ns INFO     cocotb.regression                  test_extra.last_ok passed
+     5.00ns INFO     cocotb.regression                  **************************************************************************************
+                                                        ** TEST                          STATUS  SIM TIME (ns)  REAL TIME (s)  RATIO (ns/s) **
+                                                        **************************************************************************************
+                                                        ** test_extra.chained             FAIL           1.00           0.00      18882.88  **
+                                                        ** test_extra.group               FAIL           1.00           0.00      50849.08  **
+                                                        ** test_extra.hangs               FAIL           2.00           0.00      97756.19  **
+                                                        ** test_extra.bad_init            FAIL           0.00           0.00           nan  **
+                                                        ** test_extra.last_ok             PASS           1.00           0.00      80541.71  **
+                                                        **************************************************************************************
+                                                        ** TESTS=5 PASS=1 FAIL=4 SKIP=0                  5.00           0.00       2274.44  **
+                                                        **************************************************************************************
+make: *** [results.xml] Error 4

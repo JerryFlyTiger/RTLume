@@ -79,6 +79,8 @@ class RtlumeSettingsConfigurableTest : RtlumePlatformTestCase() {
             settings::iverilogPath,
             settings::verilatorPath,
             settings::yosysPath,
+            settings::makePath,
+            settings::cocotbConfigPath,
             settings::benderPath,
             settings::fusesocPath,
             settings::vvpPath,

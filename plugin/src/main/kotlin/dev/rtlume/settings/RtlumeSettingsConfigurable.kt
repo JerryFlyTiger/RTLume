@@ -39,7 +39,7 @@ private fun plainAccessibleText(htmlComment: String): String = StringUtil.remove
  * slang-server, verible-verilog-format, and verible-verilog-lint, empty
  * means "use the copy bundled with this plugin, otherwise PATH" (PLAN.md §4
  * D10; see [dev.rtlume.lsp.RtlumeServerPathResolver]). iverilog/vvp/verilator/
- * yosys/bender/fusesoc are never bundled, so empty means "resolve from PATH" for
+ * yosys/bender/fusesoc/make/cocotb-config are never bundled, so empty means "resolve from PATH" for
  * those. The external waveform viewer field is different again: empty means
  * "open with the system's default program" (see its own comment below). The
  * two Darkfield fields (PLAN.md M12) are opt-in: empty means "don't use
@@ -94,6 +94,20 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume") {
             textFieldWithBrowseButton("Select yosys Executable")
                 .bindText(settings::yosysPath)
                 .comment("Leave empty to resolve <code>yosys</code> from PATH.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
+                .align(AlignX.FILL)
+                .resizableColumn()
+        }
+        row("make path:") {
+            textFieldWithBrowseButton("Select make Executable")
+                .bindText(settings::makePath)
+                .comment("Leave empty to resolve <code>make</code> from PATH.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
+                .align(AlignX.FILL)
+                .resizableColumn()
+        }
+        row("cocotb-config path:") {
+            textFieldWithBrowseButton("Select cocotb-config Executable")
+                .bindText(settings::cocotbConfigPath)
+                .comment("Leave empty to resolve <code>cocotb-config</code> from PATH.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
                 .align(AlignX.FILL)
                 .resizableColumn()
         }

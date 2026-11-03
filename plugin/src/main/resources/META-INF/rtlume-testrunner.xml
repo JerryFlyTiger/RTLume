@@ -1,0 +1,4 @@
+<!-- Empty on purpose: plugin.xml's optional dependency on intellij.testRunner.plugin exists only
+     so the Plugin Verifier resolves the smRunner/testRunner classes (M22). -->
+<idea-plugin>
+</idea-plugin>
