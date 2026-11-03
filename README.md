@@ -27,6 +27,14 @@ the IntelliJ Platform's built-in LSP client; formatting and lint come from
   SystemVerilog: classes, package imports inside modules and concurrent
   assertions other than a plain `assert property (expr)` are syntax errors,
   and interface/modport ports synthesize wrong with only a warning)
+- cocotb run configuration: runs `make` in a directory with your own cocotb
+  Makefile, streams the console, and shows a test tree (one node per cocotb
+  test, one suite per module, failure message and traceback; clicking a node
+  jumps to its `def`). cocotb 2.x Makefile flow only, the pytest runner is not
+  supported. The `make` and `cocotb-config` paths are settings (empty means
+  `PATH`). The Test filter field sets `COCOTB_TEST_FILTER` (a regex), which
+  cocotb pastes unquoted into a shell recipe, so it accepts only letters,
+  digits and `_ . ^ * + ? [ ] { } , -`, with `$` allowed only at the end
 - Waveforms: opens Surfer through slang-server (WCP), otherwise an external
   viewer — not yet verified end to end with a real Surfer
 
@@ -54,14 +62,16 @@ them up in its settings, then on `PATH`.
 ```
 
 Requires JDK 21 and these tools on `PATH`: `slang-server`,
-`verible-verilog-format`, `verible-verilog-lint`, `iverilog`, `vvp`, `verilator` and `yosys` (the
+`verible-verilog-format`, `verible-verilog-lint`, `iverilog`, `vvp`, `verilator`, `yosys` and `cocotb-config` (the
 real-tool integration tests use them), plus `make` and `c++`
-(`verilator --binary` runs them), `bender` and `fusesoc` (the real
+(`verilator --binary` runs them; the cocotb tests also run `make`), `bender` and `fusesoc` (the real
 Generate Build File tests run them), and `python3` (the stdio fake server
 tests run a Python script). `dev/fetch-slang-server.sh`,
 `dev/fetch-verible.sh` and `dev/fetch-bender.sh` download the pinned
 slang-server, Verible and Bender releases; FuseSoC is a pip package, pinned by
-`dev/fusesoc-constraints.txt` (`pip install -c dev/fusesoc-constraints.txt fusesoc==2.4.7`).
+`dev/fusesoc-constraints.txt` (`pip install -c dev/fusesoc-constraints.txt fusesoc==2.4.7`);
+cocotb 2.x likewise (Python 3.10 or newer), `dev/cocotb-constraints.txt`
+(`pip install -c dev/cocotb-constraints.txt cocotb==2.1.0`).
 The first run also downloads the IDE distributions `verifyPlugin` checks
 against.
 
@@ -90,6 +100,7 @@ Not bundled. RTLume uses them when they are installed:
 - [Surfer](https://surfer-project.org/) — waveform viewer (launched by slang-server)
 - [Verilator](https://www.veripool.org/verilator/) — lint and simulation
 - [Yosys](https://yosyshq.net/yosys/) — synthesis check
+- [cocotb](https://www.cocotb.org/) — Python testbenches (run configuration with a test tree)
 
 ## License
 

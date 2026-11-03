@@ -1,6 +1,6 @@
 #!/bin/bash
 # Self-test for the failure path of dev/gate.sh (PLAN.md M9): exit code pass-through, the
-# syspolicyd log saving and the make/c++/yosys/bender/fusesoc prerequisite checks (M16 D10, M18, M20). Runs a copy of gate.sh
+# syspolicyd log saving and the make/c++/yosys/cocotb-config/bender/fusesoc prerequisite checks (M16 D10, M18, M20, M22). Runs a copy of gate.sh
 # in a temp repo with a stub gradlew, stub tools on PATH and a stub `log`; never runs real gradle,
 # log show or the full gate.
 # RTLUME_GATE_SELFTEST=1 makes the copy skip its own self-tests (no recursion, no slow re-run).
@@ -26,7 +26,7 @@ DARWIN=0
 
 STUBS="$WORK/stubs"
 mkdir -p "$STUBS"
-for t in slang-server verible-verilog-format verible-verilog-lint iverilog vvp verilator yosys make c++ bender fusesoc; do
+for t in slang-server verible-verilog-format verible-verilog-lint iverilog vvp verilator yosys cocotb-config make c++ bender fusesoc; do
     printf '#!/bin/sh\nexit 0\n' > "$STUBS/$t"
     chmod +x "$STUBS/$t"
 done
@@ -181,8 +181,8 @@ check "7b no empty file left" "$([ "$(count_logs)" = 0 ]; echo $?)" "found files
 [ "$DARWIN" = 1 ] && check "7c 'nothing saved' message printed" "$(grep -q 'nothing saved' "$GATE_OUT"; echo $?)" "$(tail -3 "$GATE_OUT")"
 [ "$DARWIN" = 1 ] && check "7d no .err file left" "$(! ls "$GF"/*.err >/dev/null 2>&1; echo $?)" "$(ls "$GF")"
 
-# 8: make / c++ / bender / fusesoc / yosys missing from PATH -> gate fails with the matching message (PLAN.md M16 D10, M20)
-for t in make c++ bender fusesoc yosys; do
+# 8: make / c++ / bender / fusesoc / yosys / cocotb-config missing from PATH -> gate fails with the matching message (PLAN.md M16 D10, M20, M22)
+for t in make c++ bender fusesoc yosys cocotb-config; do
     new_repo "c8-$t" 0
     mkdir -p "$WORK/stubs-no-$t"
     for f in "$STUBS"/*; do [ "$(basename "$f")" = "$t" ] || ln -s "$f" "$WORK/stubs-no-$t/$(basename "$f")"; done

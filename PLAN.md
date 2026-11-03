@@ -6573,6 +6573,28 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - ✅ CI run `41618187606`（`16ac13e`）綠（`logs/m22/ci-16ac13e.log`）。
   - 1. /clear 後派 C1a implementer（背景，`logs/m22/spec-C1a.md`；scratchpad 子目錄 `<新 scratchpad>/m22-C1a/`，派之前建好、路徑寫進派工訊息；派工訊息逐字抄 spec-common 的禁令與 60 次預算條款）。交件後比對 `C1a.diff`，冷讀第 1 輪。
   - 2. C1a 收斂後派 C1b（`spec-C1b.md`）。3. 然後寫 C2 規格（單條重跑＝樹節點右鍵、F11 重驗 filter；先查平台怎麼從 SMTestProxy 建 run configuration）。
+- 2026-11-03：C1a implementer 已派（背景）。scratchpad `…/63ffd646-…/scratchpad/m22-C1a/`。派工時告知 A＋B 已 commit（規格寫 staged 是舊的）。交件物：`logs/m22/C1a.diff`、`C1a-results.md`、`C1a-cocotb.log`。
+- C1a 交件：新檔 `RealCocotbRunConfigurationTest.kt`（4 條，連跑 3 次綠，`logs/m22/C1a-cocotb-run{1,2,3}.log`）。`C1a.diff` 332 行，主對話重產 `cmp` 相同。mutation M1–M3 紅、M4 存活（PATH 已有 `~/.local/bin`；單元測試 `RtlumeCocotbRunProfileStateTest.kt:263` 涵蓋 PATH 前置）。規格不符：失敗時 make rc＝2；`isDefect` 對 skip 也是 true。冷讀第 1 輪已派（背景，代存 `logs/m22/C1a-review-round1.md`）。
+- C1a 冷讀第 1 輪（`logs/m22/C1a-review-round1.md`）：沒有誤判 bug。**F1：CI 沒裝 cocotb，C1a 不可單獨 push，與 C1b 同批。** 修 F2（`start_high=False`）、F3（註解＋getDescriptor＋`sub_raises` location）、F5（`=`）、F6（版本檢查）、F9；不修 F4、F7、F8（理由在報告末）。F2 的 `cocotb-config --libpython` 檢查寫進 C1b 派工。第 1 批已用路徑 `git add`。修復輪 1 implementer 已派（背景，unstaged，交件 `logs/m22/C1a-fix1.diff`、`C1a-fix1-results.md`）。
+- C1a 修復輪 1 交件：`C1a-fix1.diff` 118 行（unstaged，`cmp` 相同）。cocotb 套件全綠、新類連跑 3 次綠、`SIM=verilator` 洩漏測試綠。R5、R6、R11、R12 都紅。F9 的「staged 舊措辭」檔案裡不存在（reviewer 誤指），沒動。冷讀第 2 輪已派（背景，只審尾段，代存 `logs/m22/C1a-review-round2.md`）。
+- C1a 冷讀第 2 輪（`logs/m22/C1a-review-round2.md`）：沒有誤判 bug。修復輪 1 已用路徑 `git add`。N1（版本檢查的 60 秒上限不生效）＋N2（stderr 混入）由主對話自己改＝**尾段第 2 批，未冷讀**（unstaged，`setUp` 版本檢查那段）。主對話跑 mutation #1、#5、#7、#8、#9（腳本 scratchpad `m22-C1a-main/mut.sh`，結果 `logs/m22/C1a-tail2-results.md`）。之後送第 3 輪冷讀。
+- 尾段第 2 批 mutation 全部如預期：對照組綠；#1 紅 1 條、#5 紅 4 條、#7 紅 4 條（`did not finish within 60s`）、#8 紅 3 條、#9 紅 2 條；還原 `cmp` 相同、無殘留程序。`logs/m22/C1a-tail2.diff` 23 行。冷讀第 3 輪已派（背景，代存 `C1a-review-round3.md`）。
+- C1a 冷讀第 3 輪（`logs/m22/C1a-review-round3.md`）：沒有誤判 bug，不改碼，**C1a 收斂**。F1（訊息缺 exit code）不修：warmUp 已印進 test XML。補跑 N2 證據（`logs/m22/C1a-tail2b-results.md`）：stub＋DISCARD 綠、stub＋合併 stderr 4 條紅（`found: warning: x`）、env 對照組綠。尾段第 2 批已用路徑 `git add`。沒有未冷讀的程式碼。**C1a 不單獨 commit**，與 C1b 同批（CI 沒 cocotb）。
+- 2026-11-03：C1b implementer 已派（背景，scratchpad `m22-C1b/`）。派工追加：CI「Check cocotb runs」要跑 `cocotb-config --libpython` 並 `test -f`（C1a 第 1 輪 F2）。
+- C1b 交件：`dev/cocotb-constraints.txt`（新）、`dev/gate.sh`（cocotb-config 前置檢查）、`dev/gate.test.sh`（45 passed）、`dev/check-real-server-tests.sh`、`.github/workflows/gate.yml`（Install cocotb＋Check cocotb runs 含 `--libpython`；沒加 apt 套件）、`README.md`（`product/README.md` 沒動，M20 也沒動）。C1b-M1 紅 2 條。暫時 venv：`--python-bin` 是 venv python、`--libpython` 檔存在（macOS）。cocotb 2.1.0 沒有 Icarus 最低版本檢查。constraints 在 python 3.9 裝不起來（3.12 可以）。YAML 主對話用 ruby 驗過。
+  - 冷讀用主對話重產的 `logs/m22/C1b-code.diff`（152 行；implementer 的 `C1b.diff` 混了 gitignored 的 log）。冷讀第 1 輪已派（背景，代存 `logs/m22/C1b-review-round1.md`）。同時背景跑全套閘門 `logs/m22/gate-C1.log`。
+  - ✅ 全套閘門（C1a staged＋C1b unstaged 的樹）綠：`logs/m22/gate-C1.log`，rc=0，`BUILD SUCCESSFUL in 4m 14s`。C1b 冷讀若導致改動，最終樹要重跑。
+- **接手點（2026-11-03，context 過 150K）**：
+  - git：C1a 全部 staged（三輪冷讀收斂）。C1b unstaged（6 檔），**已冷讀第 1 輪，還沒修**。尚未 commit。
+  - ✅ C1b 冷讀第 1 輪報告：`logs/m22/C1b-review-round1.md`（沒有必修 bug；決定在報告末）。
+  - 1. ✅ C1b 6 檔已用路徑 `git add`（＝已冷讀的第 1 批）。派修復輪 implementer（unstaged）：F1 README filter 說明改寫、拿掉單條重跑；F2 註明 Python 3.10+；F3 gate.yml 拆 libpython 變數＋apt 加 `libpython3-dev`（**不要寫 `libpython3.12`**，noble 的套件名是 `libpython3.12t64`）；F5 三處措辭。尾段送冷讀直到收斂。
+  - 1b. 主對話做 F4 本機模擬：python3.12 暫時 venv（scratchpad，trap 刪）、`pip install -c dev/cocotb-constraints.txt cocotb==2.1.0`、symlink、PATH 排除 `~/.local/bin`、`--no-daemon` 跑 `RealCocotbRunConfigurationTest`。
+  - 2. `logs/m22/gate-C1.log` 綠（若 C1b 有改動，在最終樹重跑）→ commit「M22 C1: real cocotb tests, gate and CI」→ push → 看 CI（test-results XML 要有 `RealCocotbRunConfigurationTest` 4 條綠；若 `Check cocotb runs` 的 `--libpython` 紅，查 apt 是否真的裝了 `libpython3-dev`）。
+  - 3. 寫 C2 規格（單條重跑＝樹節點右鍵、F11 重驗 filter；先查平台怎麼從 SMTestProxy 建 run configuration）。
+- 2026-11-04 /clear 後接手：C1b 修復輪 1 由主對話自己改（純文件＋YAML，3 檔 6 處，派 implementer 不划算）：F1、F2、F3（拆變數＋apt `libpython3-dev`，步驟改名）、F5 三處。**尾段，unstaged、未冷讀**，`logs/m22/C1b-fix1.diff` 86 行。YAML 用 ruby 驗過。冷讀第 2 輪已派（背景，主對話代存 `logs/m22/C1b-review-round2.md`）。
+  - ✅ F4 本機模擬通過（`logs/m22/C1b-F4-results.md`）：venv＋symlink、PATH 排除 `~/.local/bin`，`RealCocotbRunConfigurationTest` 4 條綠。
+  - ✅ 冷讀第 2 輪（`logs/m22/C1b-review-round2.md`）：沒有必修項，G1–G5 全部不修（理由在報告末），**C1b 收斂**。修復輪已用路徑 `git add`。沒有未冷讀的程式碼。
+  - 冷讀收斂後：修復輪只動文件與 YAML，`gate-C1.log` 仍代表產品碼與測試（`dev/` 腳本若有改就重跑閘門）。然後 commit「M22 C1: real cocotb tests, gate and CI」→ push → 看 CI。
 
 ### M8 — 淺層 PSI（有證據才做）
 

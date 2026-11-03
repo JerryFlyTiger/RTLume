@@ -1,0 +1,11 @@
+# Pins cocotb and every transitive dependency to the versions installed locally
+# (uv environment, 2026-11-03), so CI runs the same cocotb as development (PLAN.md M22).
+# Used by .github/workflows/gate.yml: pip install -c dev/cocotb-constraints.txt cocotb==2.1.0
+# Needs Python 3.10 or newer (pytest, pluggy and iniconfig at these versions require it).
+cocotb==2.1.0
+find-libpython==0.5.1
+iniconfig==2.3.1
+packaging==26.3
+pluggy==1.7.0
+pygments==2.21.0
+pytest==9.2.0

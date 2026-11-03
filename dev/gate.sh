@@ -100,6 +100,12 @@ if ! command -v fusesoc >/dev/null 2>&1; then
     exit 1
 fi
 
+# The real cocotb run configuration tests need cocotb 2.x (PLAN.md M22); the test itself checks the version.
+if ! command -v cocotb-config >/dev/null 2>&1; then
+    echo "error: cocotb-config not found on PATH (uv tool install --python 3.12 cocotb==2.1.0, or pip install -c dev/cocotb-constraints.txt cocotb==2.1.0)." >&2
+    exit 1
+fi
+
 # The stdio fake-LSP-server tests need python3 (PLAN.md M12-3).
 if ! command -v python3 >/dev/null 2>&1; then
     echo "error: python3 not found on PATH (the stdio fake LSP server tests need it)." >&2

@@ -1,5 +1,5 @@
 # Runs the same gate as local development (PLAN.md §5) on Linux, against the real slang-server,
-# verible, bender (dev/fetch-bender.sh) and fusesoc (pinned pip venv), all version-pinned and fetched in this file.
+# verible, bender (dev/fetch-bender.sh), fusesoc and cocotb (pinned pip venvs), all version-pinned and fetched in this file.
 name: gate
 
 on:
@@ -73,12 +73,15 @@ jobs:
       # and verible above (PLAN.md §4 M5a spec 4).
       # libxml2-utils provides xmllint: dev/build-ide.test.sh counts a SKIP as a FAIL when CI is
       # set, and skips cases B/D/D2 without xmllint, so a missing xmllint turns the gate red.
-      # python3-venv: the "Install fusesoc" step below needs `python3 -m venv`; on Ubuntu the venv module
-      # ships in a separate package, so install it here with the other apt packages.
-      - name: Install iverilog, xmllint and python3-venv
+      # python3-venv: the "Install fusesoc" and "Install cocotb" steps below need `python3 -m venv`; on
+      # Ubuntu the venv module ships in a separate package, so install it here with the other apt packages.
+      # libpython3-dev: every cocotb make needs `cocotb-config --libpython` to name an existing libpython
+      # (cocotb's Debian install docs list it). The runner image already has it; listing it makes that
+      # explicit. Do not write libpython3.12: on noble the package is libpython3.12t64.
+      - name: Install iverilog, xmllint, python3-venv and libpython3-dev
         run: |
           sudo apt-get update
-          sudo apt-get install -y iverilog libxml2-utils python3-venv
+          sudo apt-get install -y iverilog libxml2-utils python3-venv libpython3-dev
 
       - name: Check iverilog runs
         run: |
@@ -154,6 +157,27 @@ jobs:
         run: |
           command -v fusesoc
           fusesoc --version
+
+      # Same reasoning as fusesoc above (PLAN.md M22). RealCocotbRunConfigurationTest runs the real
+      # cocotb-config and make and fails if either is missing. cocotb's Makefile finds python through
+      # `cocotb-config --python-bin`; the symlink target is the venv script, whose shebang is the
+      # venv python, so the simulation uses the venv that has cocotb installed.
+      - name: Install cocotb
+        run: |
+          python3 -m venv "$RUNNER_TEMP/cocotb-venv"
+          "$RUNNER_TEMP/cocotb-venv/bin/pip" install -c dev/cocotb-constraints.txt cocotb==2.1.0
+          mkdir -p "$RUNNER_TEMP/cocotb-bin"
+          ln -s "$RUNNER_TEMP/cocotb-venv/bin/cocotb-config" "$RUNNER_TEMP/cocotb-bin/cocotb-config"
+          echo "$RUNNER_TEMP/cocotb-bin" >> "$GITHUB_PATH"
+
+      - name: Check cocotb runs
+        timeout-minutes: 1
+        run: |
+          command -v cocotb-config
+          cocotb-config --version
+          libpython="$(cocotb-config --libpython)"
+          echo "libpython: $libpython"
+          test -f "$libpython"
 
       - name: Gate
         run: dev/gate.sh
