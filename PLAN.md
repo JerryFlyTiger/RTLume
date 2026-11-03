@@ -6568,6 +6568,11 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - 冷讀第 2 輪（`logs/m22/verifyfix-review-round2.md`）：沒有行為問題，**收斂**。N1–N3 純註解措辭不修（N1：註解寫「19 unresolved classes」，實為 19 個 problems／15 個類別）。尾段第 2 批 `cmp` 相同後已用路徑 `git add`。沒有未冷讀的程式碼。
     - ✅ 最終樹的全套閘門綠（`logs/m22/gate2.log`，rc=0，verifyPlugin PY／IU 都 Compatible）。M22 A＋B 已 commit。綠了就 commit M22 A＋B（訊息含 verifier 修法），然後 push 並確認 CI（memory：本機綠不代表 Linux runner 綠），再派 C1a。
     - C 刀 runIde 時 grep `idea.log`：`misses optional descriptor`、`PluginException`、`Unexpected root`（空描述檔沒被真平台載入過）。
+- **接手點（2026-11-03，context 過 150K）**：
+  - git：M22 A＋B 已 commit `16ac13e` 並 push。工作樹乾淨（PLAN.md 這段除外）。
+  - ✅ CI run `41618187606`（`16ac13e`）綠（`logs/m22/ci-16ac13e.log`）。
+  - 1. /clear 後派 C1a implementer（背景，`logs/m22/spec-C1a.md`；scratchpad 子目錄 `<新 scratchpad>/m22-C1a/`，派之前建好、路徑寫進派工訊息；派工訊息逐字抄 spec-common 的禁令與 60 次預算條款）。交件後比對 `C1a.diff`，冷讀第 1 輪。
+  - 2. C1a 收斂後派 C1b（`spec-C1b.md`）。3. 然後寫 C2 規格（單條重跑＝樹節點右鍵、F11 重驗 filter；先查平台怎麼從 SMTestProxy 建 run configuration）。
 
 ### M8 — 淺層 PSI（有證據才做）
 
