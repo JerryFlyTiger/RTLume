@@ -6595,6 +6595,21 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - ✅ F4 本機模擬通過（`logs/m22/C1b-F4-results.md`）：venv＋symlink、PATH 排除 `~/.local/bin`，`RealCocotbRunConfigurationTest` 4 條綠。
   - ✅ 冷讀第 2 輪（`logs/m22/C1b-review-round2.md`）：沒有必修項，G1–G5 全部不修（理由在報告末），**C1b 收斂**。修復輪已用路徑 `git add`。沒有未冷讀的程式碼。
   - 冷讀收斂後：修復輪只動文件與 YAML，`gate-C1.log` 仍代表產品碼與測試（`dev/` 腳本若有改就重跑閘門）。然後 commit「M22 C1: real cocotb tests, gate and CI」→ push → 看 CI。
+- ✅ M22 C1 已 commit `8b9ad08` 並 push。CI run `41741390689` 進行中（`logs/m22/ci-8b9ad08-watch.log`；要確認 test-results XML 有 `RealCocotbRunConfigurationTest` 4 條綠）。
+- C2 測繪已派 surveyor（背景，主對話代存 `logs/m22/survey-C2.md`）：測試樹節點右鍵單條重跑的平台路線（producer vs 自訂 action）、locationUrl、F11 重驗 filter、headless 測試寫法。
+- ✅ CI run `41741390689` 綠（`logs/m22/ci-8b9ad08.log`）：`libpython: /usr/lib/x86_64-linux-gnu/libpython3.12.so.1.0`；`RealCocotbRunConfigurationTest: ran 4 of 4 tests, 0 failures, 0 errors`。**M22 C1 結案。**
+- ✅ C2 測繪交件（`logs/m22/survey-C2.md`）。主對話決定：
+  - 路線 (b) 自訂 action 加進 `TestTreePopupMenu`，不寫 producer。理由：不依賴 Location（module 不在 workDir 也能跑）、不留 RunManager 暫存設定、不動工具列、避開 locator 讀鎖 refresh 與 PyCharm Python producer 干擾；自己呼叫 `checkConfiguration()` 擋 F11。
+  - D-b／D-c：parametrized（含 `/`）、`forSingleTest` 回 null、suite、root 一律不顯示。D-d：名稱 `<原名>: <module>.<name>`。原設定執行中停用（避免同目錄併跑 make）。D-e：(b) 不受影響。D-f：KDoc 改寫。
+  - survey 0-4（locator 讀鎖 refresh）拆成 C2b：先重現，重現了才修。
+- C2a（`logs/m22/spec-C2a.md`，scratchpad `m22-C2a/`）、C2b（`logs/m22/spec-C2b.md`，scratchpad `m22-C2b/`）平行派出（背景，檔案不重疊）。交件 `C2a.diff`／`C2a-results.md`、`C2b.diff`／`C2b-results.md`。之後冷讀、runIde（右鍵選單實際長相、重跑一條、Rerun 按鈕、internal error 圖示）、閘門、commit。
+- C2b 交件（`logs/m22/C2b-results.md`、`C2b.diff` 54 行）：**沒重現**，產品碼沒改。`RtlumeCocotbTestLocatorTest` 加 3 條（背景讀鎖下 VFS 已有／沒看過的檔、EDT 對照）。正向對照：locator 暫加「讀存取下 `Logger.error`」→ 新測試都紅（`C2b-control.log`），證明偵測機制有效，但沒證明平台 refresh 檢查在測試模式會觸發。EDT 上 `holdsReadLock()`＝false、`isReadAccessAllowed`＝true。只跑了 LocatorTest 類別。**unstaged、未冷讀**。正式 IDE 會不會報，留給 runIde。
+- **接手點（2026-11-04，context 過 150K）**：
+  - git：M22 C1 已 commit `8b9ad08`，CI 綠。工作樹：C2a implementer 正在改的檔案＋C2b 的測試檔（都 unstaged、未冷讀）。
+  - C2a implementer 在背景跑（舊 session 派的，/clear 後新 session 收不到完成通知）。接手時：
+    1. 看 `logs/m22/C2a-results.md` 有沒有出現；`ps -eo pid,etime,command | grep -i 'gradle\|RTLume'` 看還有沒有 gradle 在跑。沒有結果又沒有程序 → `git status` 看工作樹實況，派新 agent 稽核，不要重做。
+    2. C2a 交件後：主對話自己重產兩份 diff 再與 `C2a.diff`、`C2b.diff` `cmp`。派 reviewer 冷讀（背景，可一份派一個；主對話代存 `C2a-review-round1.md`、`C2b-review-round1.md`）。
+    3. 收斂後主對話 runIde：測試樹右鍵選單長相與位置、`Run cocotb Test 'x'` 真的只跑一條、新 run 分頁的 Rerun 按鈕、suite／root 右鍵沒有該項、右鍵後 IDE 右下角有沒有 internal error（C2b）。然後 `./dev/gate.sh`、commit、push、看 CI。
 
 ### M8 — 淺層 PSI（有證據才做）
 
