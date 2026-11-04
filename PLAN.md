@@ -6604,12 +6604,14 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - survey 0-4（locator 讀鎖 refresh）拆成 C2b：先重現，重現了才修。
 - C2a（`logs/m22/spec-C2a.md`，scratchpad `m22-C2a/`）、C2b（`logs/m22/spec-C2b.md`，scratchpad `m22-C2b/`）平行派出（背景，檔案不重疊）。交件 `C2a.diff`／`C2a-results.md`、`C2b.diff`／`C2b-results.md`。之後冷讀、runIde（右鍵選單實際長相、重跑一條、Rerun 按鈕、internal error 圖示）、閘門、commit。
 - C2b 交件（`logs/m22/C2b-results.md`、`C2b.diff` 54 行）：**沒重現**，產品碼沒改。`RtlumeCocotbTestLocatorTest` 加 3 條（背景讀鎖下 VFS 已有／沒看過的檔、EDT 對照）。正向對照：locator 暫加「讀存取下 `Logger.error`」→ 新測試都紅（`C2b-control.log`），證明偵測機制有效，但沒證明平台 refresh 檢查在測試模式會觸發。EDT 上 `holdsReadLock()`＝false、`isReadAccessAllowed`＝true。只跑了 LocatorTest 類別。**unstaged、未冷讀**。正式 IDE 會不會報，留給 runIde。
+- C2a 交件（`logs/m22/C2a-results.md`、`C2a.diff` 430 行，主對話重產 `cmp` 相同；`C2b.diff` 54 行同樣 `cmp` 相同）。新 `RtlumeCocotbRunSingleTestAction.kt`、`RtlumeCocotbRunSingleTestActionTest.kt`（18 條）；`plugin.xml` action `dev.rtlume.run.cocotb.RunSingleTest`（`before RunContextGroup`，測試確認在 `TestTreePopupMenu`）；ConsoleProperties 只改 KDoc。cocotb 套件與全套 `dev.rtlume.*` 綠。
+  - mutation：拿掉 `checkConfiguration` 原本存活 → 補 `testInvalidMakeTargetDoesNotRun`（target 含空白）後紅 1；不設 filter 紅 2；null 退回原名紅 2；拿掉進行中停用紅 1；改原設定不 clone 紅 2。`clone()` 本來就深拷貝 envs，多餘那行已刪。
+  - 規格不符：刪工作目錄那條沒鑑別力（RunProfileState 自己也擋）；`handleExecutionError` 在 unit test mode 是 `Logger.error`→測試 catch；`_` 被當 mnemonic → `setText(text, false)`；headless 要手動釋放 descriptor；進行中用 `Proxy` 假 model（沒有真樹）。
 - **接手點（2026-11-04，context 過 150K）**：
-  - git：M22 C1 已 commit `8b9ad08`，CI 綠。工作樹：C2a implementer 正在改的檔案＋C2b 的測試檔（都 unstaged、未冷讀）。
-  - C2a implementer 在背景跑（舊 session 派的，/clear 後新 session 收不到完成通知）。接手時：
-    1. 看 `logs/m22/C2a-results.md` 有沒有出現；`ps -eo pid,etime,command | grep -i 'gradle\|RTLume'` 看還有沒有 gradle 在跑。沒有結果又沒有程序 → `git status` 看工作樹實況，派新 agent 稽核，不要重做。
-    2. C2a 交件後：主對話自己重產兩份 diff 再與 `C2a.diff`、`C2b.diff` `cmp`。派 reviewer 冷讀（背景，可一份派一個；主對話代存 `C2a-review-round1.md`、`C2b-review-round1.md`）。
-    3. 收斂後主對話 runIde：測試樹右鍵選單長相與位置、`Run cocotb Test 'x'` 真的只跑一條、新 run 分頁的 Rerun 按鈕、suite／root 右鍵沒有該項、右鍵後 IDE 右下角有沒有 internal error（C2b）。然後 `./dev/gate.sh`、commit、push、看 CI。
+  - git：M22 C1 已 commit `8b9ad08`，CI 綠。工作樹：C2a（5 檔）＋C2b（`RtlumeCocotbTestLocatorTest.kt`），都 unstaged、**未冷讀**。沒有背景任務（只剩閒置的 Gradle／Kotlin daemon）。
+  - 1. 派 reviewer 冷讀第 1 輪（背景）：C2a 審 `logs/m22/C2a.diff`，C2b 審 `logs/m22/C2b.diff`，可各派一個；主對話代存 `C2a-review-round1.md`、`C2b-review-round1.md`。C2a 請它特別看：`checkConfiguration` 的例外分流、clone 名稱、BGT update 讀 model root、`Proxy` 假 model 是否測到真東西、descriptor 釋放。收斂後用路徑 `git add`。
+  - 2. 主對話 runIde：測試樹右鍵選單長相與位置、`Run cocotb Test 'x'` 真的只跑一條、新 run 分頁的 Rerun 按鈕、suite／root 右鍵沒有該項、執行中停用、右鍵後 IDE 右下角有沒有 internal error（C2b 讀鎖 refresh）。
+  - 3. `./dev/gate.sh` → commit「M22 C2: run one cocotb test from the test tree」→ push → 看 CI。之後 M22 整體結案。
 
 ### M8 — 淺層 PSI（有證據才做）
 
