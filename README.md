@@ -34,7 +34,10 @@ the IntelliJ Platform's built-in LSP client; formatting and lint come from
   supported. The `make` and `cocotb-config` paths are settings (empty means
   `PATH`). The Test filter field sets `COCOTB_TEST_FILTER` (a regex), which
   cocotb pastes unquoted into a shell recipe, so it accepts only letters,
-  digits and `_ . ^ * + ? [ ] { } , -`, with `$` allowed only at the end
+  digits and `_ . ^ * + ? [ ] { } , -`, with `$` allowed only at the end.
+  Right-clicking a test in the tree offers Run cocotb Test 'module.name', which
+  reruns just that test; it is disabled while a cocotb run is active in the
+  same directory
 - Waveforms: opens Surfer through slang-server (WCP), otherwise an external
   viewer — not yet verified end to end with a real Surfer
 
