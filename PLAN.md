@@ -6678,7 +6678,33 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - schematic：`read_verilog -sv; hierarchy -top top; proc; opt_clean; show -format svg -prefix top_sch -viewer none top` → `top_sch.dot`＋`top_sch.svg`，exit 0。
   - FSM：`proc; opt; fsm_detect` **找不到**；改 `opt -nosdff -nodffe`（fsm_detect 說明本身就這樣建議）才 `Found FSM state register fsm.st`。`fsm_export -o fsm.kiss2` → 3 狀態 7 轉移，重置態 `s0`。
   - KISS2 狀態名是 `s0..s2`，enum 名稱不在裡面，要另外對（wire 屬性或 `fsm_info`）。
+- 2026-11-05 冒煙第 2 輪（`logs/m23/smoke/top.json`、`fsm.json`）：
+  - `show` 的 `.dot` 沒有 `src`，節點 label 是縮短名（`$4`，JSON 裡是 `$and$top.sv:20$4`），對回 cell 不可靠。
+  - `write_json`（`proc; opt_clean` 後）每個 cell 與 net 都有 `attributes.src`（例：`u_leaf` → `top.sv:21.8-21.39`）。
+  - FSM：`opt -nosdff -nodffe; fsm_detect; fsm_extract; write_json` → `$fsm` cell 屬性有 `enum_value_00=\\IDLE`…與 `src`，參數有 `STATE_TABLE`、`TRANS_TABLE`、`STATE_RST`、`STATE_NUM`。
+  - 主對話決定（D1）：yosys 只產 `write_json`，dot 由我們自己生（節點 id＝cell 名、帶 `src`、配色跟主題）。不用 `show`，不用 KISS2。
+- ✅ RTLume 側測繪交件（`logs/m23/survey-rtlume.md`）。要點：`yosysInvocation` 尾段寫死 `synth; stat`，read 段要抽出；M23 照 M18 的 `Task.Backgroundable` 骨架（trust、重入、`RtlumeStdinProcessRunner`、通知）；面板節點拿不到 filelist；interface port 會靜默出錯圖；CI yosys 0.33 未驗。
 - 測繪（2026-11-05 派出，背景）：`logs/m23/survey-rtlume.md`（M20 yosys 接線可重用的部分、動作入口）、`logs/m23/survey-platform.md`（不用 JCEF 怎麼顯示圖、點節點跳原始碼）。reviewer／surveyor 不能寫檔，主對話代存。
+
+- ✅ 平台側測繪交件（`logs/m23/survey-platform.md`；實驗檔 `logs/m23/survey-platform-files/`，含 JSVG 單檔 Java `jt/T.java` 與亮／暗截圖）。要點：平台 SVG 檢視器點不了、有 JCEF 與否行為分歧；yFiles 圖元件 RTLume IDE 沒有；JSVG 在三個產品核心 `lib/` 都有；自訂 dot 屬性會原樣出現在 `-Tjson`。
+- 主對話決定（2026-11-05）：
+  - D2 顯示：路線 b1。自己的 `FileEditorProvider`＋`FileEditor`＋`LightVirtualFile` 子類，`JBScrollPane` 裡自訂元件用 JSVG 畫 `dot -Tsvg`，點擊判定用 `dot -Tjson` 座標（`svg_x = x+4`、`svg_y = H+4-y`）。不用平台圖片外掛、不用 JCEF、不用 yFiles。
+  - D3 dot 由我們從 `write_json` 生：節點 id＝cell 名，自訂屬性 `rtl_src` 帶 `file:L.C-L.C`，配色在產生時就套主題（`JBColor`），換主題（`LafManagerListener`）重產。
+  - D4 範圍：只畫選中的那個 module，不 flatten（子 instance 是方框）；FSM 只列該 module 內的 `$fsm` cell，一個 FSM 一張圖。
+  - D5 入口：階層面板節點右鍵「Show Schematic」「Show State Machines」（用 `declName`）。filelist 只認 BUILD_FILE（同 M20、Verilator lint），否則通知要先設 build file。編輯器右鍵、Tools 選單、codeLens 不做。
+  - D6 執行：照 M18 `Task.Backgroundable` 骨架（trust、每專案重入旗標、`RtlumeStdinProcessRunner`、找不到工具／失敗通知、取消）。暫存放 `PathManager.getSystemDir()/rtlume/schematic/<hash>`，讀完就刪。
+  - D7 提示：圖上方固定一行說明「module 預設參數，不是 instance 參數；interface port 等 SV 子集可能畫錯」（沿用 M20 `SCOPE_NOTE` 意思）。
+  - D8 `dotPath` 設定照 `survey-rtlume.md` 第 2 題清單。
+- 拆刀（每刀 60 次工具呼叫內，共用規格 `logs/m23/spec-common.md` 還沒寫）：
+  - **A1** 純 Kotlin：yosys JSON 模型解析（cells、ports、connections、netnames、`src`）＋ `src` 解析 ＋ schematic dot 產生器。fixture 用本機 yosys 0.70 擷取（`logs/m23/smoke/top.json` 起步，另加 mux／dff／多位元匯流排／常數）。
+  - **A2** 純 Kotlin：`$fsm` cell 解碼（`STATE_TABLE`、`TRANS_TABLE`、`STATE_RST`、`CTRL_IN` 連線對訊號名、enum 名稱）＋ FSM dot 產生器。可與 A1 平行（檔案不重疊，各自 package 檔）。
+  - **B** `dotPath` 設定＋解析器＋測試（可與 A1、A2 平行，只動 settings 檔）。
+  - **C** 抽出 `yosysInvocation` 的 read 段（`RtlumeYosysArgs.kt`，M20 字串輸出不能變、既有測試全綠）。
+  - **D** 檢視器：FileEditorProvider／FileEditor／虛擬檔、縮放平移、JSVG 渲染、點擊判定、導覽。**第一步先驗外掛 classloader 看得到 `com.github.weisj.jsvg`**（測試＋verifyPlugin；看不到改 `<dependencies><module name="intellij.libraries.jsvg"/>`）。也要先確認 `TestEditorManagerImpl` 會選到自訂 provider。
+  - **E** 執行核心＋入口＋通知（D5、D6）。
+  - **F** 真 yosys＋dot 測試、`check-real-server-tests.sh`、`gate.sh`、`gate.test.sh`、`gate.yml`（`apt-get install -y graphviz`）、README；runIde 冒煙。CI yosys 0.33 的 `write_json`／`fsm_*` 在這刀才驗得到。
+  - 順序：A1、A2、B 平行 → C → D → E → F。
+- **接手點（2026-11-05，context 過 150K）**：沒有背景任務、沒有 unstaged 產品碼。下一步：寫 `logs/m23/spec-common.md`（執行紀律沿用 `logs/m22/spec-common.md:39-54`）、`spec-A1.md`、`spec-A2.md`、`spec-B.md`，三個 implementer 平行派出（背景，各自 scratchpad 子目錄，不准 `git add`）。
 
 ### M8 — 淺層 PSI（有證據才做）
 
