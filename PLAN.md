@@ -6663,6 +6663,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - ❌ 閘門第 1 次（`logs/m22/C2-gate.log`）紅 1 條，與 M22 無關：`RtlumeHierarchyFakeServerTest.testSelectHierPathReentrantFromSelectionListenerKeepsItsOwnRequest`「LSP client shut down before opening top.sv」（fake server 在開檔前結束，**新症狀**，logs 以前沒出現過；syspolicyd log `logs/gate-failures/20261105-084730-syspolicyd.log`）。cocotb 227 條 0 失敗。該 class 單獨連跑 10 次全綠（53 條／次，`logs/m22/C2-hier-flake.log`）→ 當偶發記錄，閘門重跑。再出現就要查 fake server 為什麼提早結束。
   - ❌ 閘門第 2 次（`logs/m22/C2-gate2.log`）：測試 1614 條全綠；`verifyPlugin` 報 `ConfigurationException.getMessage()` deprecated（`Action.kt:69` 的 `?: ex.message` fallback）。主對話拿掉 fallback（`localizedMessage` 本來就呼叫 `getMessage()`，javap 確認沒覆寫）→ verifier 0 deprecated。冷讀（`logs/m22/C2-verifyfix-review.md`）通過，已 `git add`。閘門第 3 次背景跑中（`logs/m22/C2-gate3.log`）。
   - ✅ 閘門第 3 次綠（`logs/m22/C2-gate3.log`）：全部 1614 條、cocotb 227 條，0 失敗；verifyPlugin 沿用修正後那次（0 deprecated）。commit「M22 C2」→ push → 看 CI。
+  - ✅ **M22 C2 結案**：commit `97d6474`，CI run 41947940848 綠（含 C2b 在 Linux `/tmp` 的測試）。下一步：M22 剩下的部分照本節規劃。
 
 ### M8 — 淺層 PSI（有證據才做）
 
