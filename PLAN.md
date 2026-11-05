@@ -6664,6 +6664,21 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - ❌ 閘門第 2 次（`logs/m22/C2-gate2.log`）：測試 1614 條全綠；`verifyPlugin` 報 `ConfigurationException.getMessage()` deprecated（`Action.kt:69` 的 `?: ex.message` fallback）。主對話拿掉 fallback（`localizedMessage` 本來就呼叫 `getMessage()`，javap 確認沒覆寫）→ verifier 0 deprecated。冷讀（`logs/m22/C2-verifyfix-review.md`）通過，已 `git add`。閘門第 3 次背景跑中（`logs/m22/C2-gate3.log`）。
   - ✅ 閘門第 3 次綠（`logs/m22/C2-gate3.log`）：全部 1614 條、cocotb 227 條，0 失敗；verifyPlugin 沿用修正後那次（0 deprecated）。commit「M22 C2」→ push → 看 CI。
   - ✅ **M22 C2 結案**：commit `97d6474`，CI run 41947940848 綠（含 C2b 在 Linux `/tmp` 的測試）。下一步：M22 剩下的部分照本節規劃。
+- ✅ **M22 結案（2026-11-05）**：A、B、C1、C2 都已 commit，CI 綠，README 已補（`3a90214`）。runIde sandbox `idea.log`（11-03、11-04 三次啟動）：`Loaded custom plugins: RTLume`，沒有 `misses optional descriptor`／`PluginException`／`Unexpected root` → verifyfix F5（`rtlume-testrunner.xml` 真平台載入）涵蓋。
+  - 沒做、移到「公開發佈前」：B1a F4（RTLume.app 帶不帶 smRunner／testRunner）。intellij-community clone 已不在本機（`~/Developer/intellij-community` 不存在），也沒有建好的 `.app`，要驗得重 clone 加數小時建置。
+  - 接手點：M23。
+
+### M23 — Schematic 與 FSM 狀態圖（2026-11-05 開工）
+
+使用者 2026-11-05 /clear 後說「請繼續」，M22 接手點是 M22 結案後挑下一個。主對話選這一項，理由：
+- 剩下兩個候選裡，內嵌 Surfer 前提不足（產品 runtime 不含 JCEF、clone 不在本機驗不了、EUPL-1.2 隨附要評估）。
+- 這項只缺 graphviz：2026-11-05 主對話 `brew install graphviz`（16.1.0，EPL-1.0，外部程式，不隨附）。yosys 在 M20 已接好。
+
+- 2026-11-05 冒煙（`logs/m23/smoke/`，yosys 0.70+post、dot 16.1.0）：
+  - schematic：`read_verilog -sv; hierarchy -top top; proc; opt_clean; show -format svg -prefix top_sch -viewer none top` → `top_sch.dot`＋`top_sch.svg`，exit 0。
+  - FSM：`proc; opt; fsm_detect` **找不到**；改 `opt -nosdff -nodffe`（fsm_detect 說明本身就這樣建議）才 `Found FSM state register fsm.st`。`fsm_export -o fsm.kiss2` → 3 狀態 7 轉移，重置態 `s0`。
+  - KISS2 狀態名是 `s0..s2`，enum 名稱不在裡面，要另外對（wire 屬性或 `fsm_info`）。
+- 測繪（2026-11-05 派出，背景）：`logs/m23/survey-rtlume.md`（M20 yosys 接線可重用的部分、動作入口）、`logs/m23/survey-platform.md`（不用 JCEF 怎麼顯示圖、點節點跳原始碼）。reviewer／surveyor 不能寫檔，主對話代存。
 
 ### M8 — 淺層 PSI（有證據才做）
 
@@ -6674,15 +6689,15 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 
 - 🟡 macOS 簽章＋公證：需要使用者本人申請 Apple Developer Program（年費 99 美元）。沒簽章的 `.dmg` 在新版 macOS 上一般使用者裝不起來。
 - 🟡 商標查詢：USPTO、台灣智慧財產局商標檢索（都免費）。沒衝突就先不註冊，確定商業化再說。
+- 🟡 下次建 RTLume.app 時必驗（M22 B1a F4）：外掛對 `intellij.platform.smRunner` 是硬相依，產品若沒帶 smRunner／testRunner，整個 RTLume 外掛載不起來。開 `.app` 看外掛狀態 loaded、跑一次 cocotb 設定出測試樹。
 - 🟡 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。
 - ✅ portTypes 上游 issue：已送出 https://github.com/hudson-trading/slang-server/issues/555。2026-10-01 維護者回覆願意收 PR；2026-10-04 決定先不送（理由見 M2 inlay hint 那段）。2026-10-20 上游以 PR #556 修好並關閉 #555，尚未出版（v0.3.1 不含）。
 
 ### 之後的候選
 
-- 內嵌 Surfer（JCEF 載入 wasm 版）。
-- FSM 狀態圖、schematic 視圖。
-- FuseSoC `.core` / Bender 匯入。
-- cocotb 測試整合。
+- 內嵌 Surfer（JCEF 載入 wasm 版）。前提：產品 runtime 要改 `runtimeDistribution = JCEF`（見 M7 末尾，社群版建置抓不抓得到沒查證）、Surfer 是 EUPL-1.2，隨附前要評估。
+- ~~FSM 狀態圖、schematic 視圖~~ → M23。
+- ~~FuseSoC `.core` / Bender 匯入~~ → M18。~~cocotb 測試整合~~ → M22。
 
 ---
 
