@@ -18,6 +18,7 @@ import com.intellij.util.execution.ParametersListUtil
 import dev.rtlume.exec.RtlumeExecutablePathResolver
 import dev.rtlume.run.iverilog.RtlumeIverilogProcessHandler
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -76,6 +77,9 @@ class RtlumeCocotbRunProfileState(
     }
 }
 
+/** The [cocotbDirectoryKey] of the working directory a cocotb process handler runs make in. */
+internal val COCOTB_WORK_DIRECTORY: Key<Path> = Key.create("dev.rtlume.run.cocotb.workDirectory")
+
 /**
  * The part of starting a run that follows the cocotb-config lookup: the PATH directory from
  * [cocotbConfigResolution], the command line, the handler with its preamble and the shim detector.
@@ -92,11 +96,24 @@ internal fun createCocotbHandler(
         listOf(commandLine),
         preambleText = cocotbPreamble(cocotbConfigDir == null),
     )
+    // lets RtlumeCocotbRunSingleTestAction find a run that is still going in the same directory
+    handler.putUserData(COCOTB_WORK_DIRECTORY, cocotbDirectoryKey(workDir))
     handler.addProcessListener(
         RtlumeXcodeShimDetector { hint -> handler.notifyTextAvailable("$hint\n", ProcessOutputTypes.STDERR) },
     )
     return handler
 }
+
+/**
+ * The form in which two spellings of the same directory compare equal: the real path (symlinks, `/tmp` vs
+ * `/private/tmp`), or the lexical absolute path when the directory can't be resolved.
+ */
+internal fun cocotbDirectoryKey(dir: Path): Path =
+    try {
+        dir.toRealPath()
+    } catch (_: IOException) {
+        dir.toAbsolutePath().normalize()
+    }
 
 /** First line is [RtlumeCocotbRunProfileState.SCOPE_NOTE]; [cocotbConfigMissing] adds the cocotb-config hint. */
 internal fun cocotbPreamble(cocotbConfigMissing: Boolean): String {

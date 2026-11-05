@@ -3,6 +3,7 @@ package dev.rtlume.run.cocotb
 import com.intellij.execution.Location
 import com.intellij.execution.PsiLocation
 import com.intellij.execution.testframework.sm.runner.SMTestLocator
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.DumbAware
@@ -25,7 +26,9 @@ import java.nio.file.Path
  *
  * Limit: only [workDir] is searched. A module on `PYTHONPATH` or in another directory named by
  * `COCOTB_TEST_MODULES` is not found (no location, the node just isn't navigable). That holds for a failed
- * node too: its double click needs a location before it looks at the traceback.
+ * node too: its double click needs a location before it looks at the traceback. Under the read lock a
+ * path the VFS can't discover without an event is not found either: a new file or directory under a
+ * directory it has listed completely, or a name it has already looked up and missed.
  *
  * [DumbAware]: nothing here uses an index, and the platform asks for it before it calls a locator
  * while the project indexes.
@@ -40,12 +43,25 @@ class RtlumeCocotbTestLocator(private val workDir: Path) : SMTestLocator, DumbAw
         for (relative in RtlumeCocotbTestLocations.candidatePaths(module)) {
             val file = workDir.resolve(relative)
             if (!Files.isRegularFile(file)) continue
-            val virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(file) ?: continue
+            val virtualFile = findVirtualFile(file) ?: continue
             val psiFile = PsiManager.getInstance(project).findFile(virtualFile) ?: continue
             val line = if (name == null) 0 else defLine(virtualFile, file, name) ?: 0
             return listOf(RtlumeCocotbLineLocation(psiFile, line))
         }
         return emptyList()
+    }
+
+    /**
+     * Under the read lock the platform forbids a synchronous refresh (it logs an error), so there the
+     * file is only looked up. Only a path the VFS can't discover without an event is not found: a new
+     * file or directory under a directory it has listed completely, or a name it has already looked up
+     * and missed. The empty result is cached by `SMTestProxy` until the next PSI modification.
+     * Without the lock the file is refreshed first.
+     */
+    private fun findVirtualFile(file: Path): VirtualFile? {
+        val fileSystem = LocalFileSystem.getInstance()
+        return if (ApplicationManager.getApplication().holdsReadLock()) fileSystem.findFileByNioFile(file)
+        else fileSystem.refreshAndFindFileByNioFile(file)
     }
 
     /** The text of the loaded document, if any (it may hold unsaved edits), else the disk. */

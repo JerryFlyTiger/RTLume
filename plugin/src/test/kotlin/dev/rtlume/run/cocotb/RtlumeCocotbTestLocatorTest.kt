@@ -1,17 +1,24 @@
 package dev.rtlume.run.cocotb
 
 import com.intellij.execution.Location
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ReadAction
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.DumbService
 import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
+import com.intellij.openapi.vfs.newvfs.impl.VirtualDirectoryImpl
 import com.intellij.psi.search.GlobalSearchScope
 import com.intellij.testFramework.DumbModeTestUtils
 import dev.rtlume.RtlumePlatformTestCase
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * PLAN.md M22-B2b2: [RtlumeCocotbTestLocator] finds the file of a module under the working directory and
@@ -149,5 +156,87 @@ class RtlumeCocotbTestLocatorTest : RtlumePlatformTestCase() {
 
     fun testFileIsFoundThroughTheVirtualFileSystem() {
         assertNotNull(LocalFileSystem.getInstance().refreshAndFindFileByNioFile(work.resolve("plain.py")))
+    }
+
+    /** Runs [body] on a pooled thread inside a read action; [body] sees the read lock held. */
+    private fun <T> onPooledThreadUnderReadLock(body: () -> T): T {
+        val future = ApplicationManager.getApplication().executeOnPooledThread<T> {
+            ReadAction.compute<T, RuntimeException> {
+                assertTrue(ApplicationManager.getApplication().holdsReadLock())
+                body()
+            }
+        }
+        try {
+            return future.get(60, TimeUnit.SECONDS)
+        } catch (t: TimeoutException) {
+            future.cancel(true)
+            throw t
+        }
+    }
+
+    private fun locateInBackgroundReadAction(path: String): List<Location<*>> =
+        onPooledThreadUnderReadLock { locate("cocotb", path) }
+
+    /**
+     * A new Python file on disk inside a directory the VFS has listed completely, so the VFS has no
+     * entry for it and learns about it only through a refresh.
+     */
+    private fun newFileInFullyListedDirectory(name: String): Path {
+        val dir = work.resolve("listed")
+        Files.createDirectories(dir)
+        Files.writeString(dir.resolve("old.py"), "x = 1\n")
+        val virtualDir = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(dir)!!
+        assertTrue(virtualDir.children.isNotEmpty())
+        assertTrue((virtualDir as VirtualDirectoryImpl).allChildrenLoaded())
+        val fresh = dir.resolve(name)
+        Files.writeString(fresh, "import cocotb\n\n\nasync def brand_new(dut):\n    pass\n")
+        assertNull(LocalFileSystem.getInstance().findFileByPathIfCached(fresh.toString()))
+        return fresh
+    }
+
+    /** Canary: the platform reports a synchronous refresh under the read lock in this environment. */
+    fun testPlatformReportsSynchronousRefreshUnderReadLock() {
+        val file = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(work.resolve("plain.py"))!!
+        try {
+            onPooledThreadUnderReadLock { VfsUtil.markDirtyAndRefresh(false, false, false, file) }
+        } catch (e: ExecutionException) {
+            val chain = generateSequence<Throwable>(e) { it.cause }.mapNotNull { it.message }.joinToString("\n")
+            assertTrue(chain, chain.contains("synchronous refresh under read lock"))
+            return
+        }
+        fail("no error for a synchronous refresh under the read lock: the checks of this environment can't detect anything")
+    }
+
+    fun testUnderBackgroundReadActionForFileAlreadyInVfs() {
+        LocalFileSystem.getInstance().refreshAndFindFileByNioFile(work.resolve("tests/test_x.py"))!!
+        val found = locateInBackgroundReadAction("tests.test_x/first")
+        assertEquals(1, found.size)
+        assertEquals(3, openedLine(found.single()))
+    }
+
+    fun testUnderBackgroundReadActionForNewFileInFullyListedDirectory() {
+        newFileInFullyListedDirectory("test_fresh.py")
+        // No error, and no location: under the read lock a new file in a completely listed directory
+        // isn't found (accepted, see the locator); SMTestProxy caches the empty result.
+        assertTrue(locateInBackgroundReadAction("listed.test_fresh/brand_new").isEmpty())
+    }
+
+    fun testUnderBackgroundReadActionForNewFileWhoseParentsTheVfsHasNotListed() {
+        // Own precondition: `work` isn't listed completely, so a name under it isn't answered by a "no such child".
+        val virtualWork = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(work)!!
+        assertFalse((virtualWork as VirtualDirectoryImpl).allChildrenLoaded())
+        val dir = work.resolve("unseen")
+        Files.createDirectories(dir)
+        Files.writeString(dir.resolve("test_new.py"), "import cocotb\n\n\nasync def brand_new(dut):\n    pass\n")
+        assertNull(LocalFileSystem.getInstance().findFileByPathIfCached(dir.toString()))
+        val found = locateInBackgroundReadAction("unseen.test_new/brand_new")
+        assertEquals(1, found.size)
+        assertEquals(3, openedLine(found.single()))
+    }
+
+    fun testNewFileInFullyListedDirectoryIsFoundOnTheEdt() {
+        newFileInFullyListedDirectory("test_fresh_edt.py")
+        assertFalse(ApplicationManager.getApplication().holdsReadLock())
+        assertEquals(3, openedLine(single("listed.test_fresh_edt/brand_new")))
     }
 }

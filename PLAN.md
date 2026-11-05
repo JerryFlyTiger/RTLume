@@ -6612,6 +6612,57 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 1. 派 reviewer 冷讀第 1 輪（背景）：C2a 審 `logs/m22/C2a.diff`，C2b 審 `logs/m22/C2b.diff`，可各派一個；主對話代存 `C2a-review-round1.md`、`C2b-review-round1.md`。C2a 請它特別看：`checkConfiguration` 的例外分流、clone 名稱、BGT update 讀 model root、`Proxy` 假 model 是否測到真東西、descriptor 釋放。收斂後用路徑 `git add`。
   - 2. 主對話 runIde：測試樹右鍵選單長相與位置、`Run cocotb Test 'x'` 真的只跑一條、新 run 分頁的 Rerun 按鈕、suite／root 右鍵沒有該項、執行中停用、右鍵後 IDE 右下角有沒有 internal error（C2b 讀鎖 refresh）。
   - 3. `./dev/gate.sh` → commit「M22 C2: run one cocotb test from the test tree」→ push → 看 CI。之後 M22 整體結案。
+- 2026-11-04 新 session：
+  - C2a 冷讀第 1 輪已派（背景）。主對話代存 `logs/m22/C2a-review-round1.md`。
+  - C2b 冷讀第 1 輪交件（`logs/m22/C2b-review-round1.md`）：**不通過**。3 條新測試都沒碰到平台的 `RefreshQueueImpl` 檢查（父目錄沒完整列過時走惰性發現）。產品碼風險仍在。
+  - C2b 上一輪的測試檔已用路徑 `git add`（基準）。C2b-fix1 已派 implementer（背景，`logs/m22/spec-C2b-fix1.md`）：金絲雀、強化前置狀態、必要時修 locator `holdsReadLock()` 守衛。交件 `C2b-fix1.diff`／`C2b-fix1-results.md`，之後再冷讀。
+  - C2a 冷讀第 1 輪交件（`logs/m22/C2a-review-round1.md`）：沒有高嚴重度 bug。C2a 四檔已用路徑 `git add`（基準）。C2a-fix1 已派 implementer（背景，`logs/m22/spec-C2a-fix1.md`）：F1 同目錄互斥改看 running process 的工作目錄、F2 名稱不疊加、F3／F4／F5／F6／F8 測試與小修。**F7 不修**：含 NUL 路徑與找不到 runner 現實碰不到。交件 `C2a-fix1.diff`／`C2a-fix1-results.md`，之後冷讀。
+  - C2b-fix1 交件（`logs/m22/C2b-fix1.diff` 146 行、`C2b-fix1-results.md`）：金絲雀綠（平台在 unit test 會報）；強化背景版在舊產品碼紅（`C2b-fix1-before.log`）→ locator 加 `findVirtualFile`（持讀鎖用 `findFileByNioFile`）。mutation M1／M2／M8／M9／金絲雀都紅 1–2 條。最後一次全套被 C2a-fix1 的半成品編譯錯誤擋住（不是 C2b 的問題），**閘門要在兩邊都交件後重跑**。
+  - C2b 冷讀第 2 輪已派（背景，只審 `C2b-fix1.diff`）。reviewer 不能寫檔，報告只在回覆裡；**若 /clear 後沒收到，重派同一份**（範圍與重點照本段，第 1 輪報告在 `C2b-review-round1.md`）。
+  - C2a-fix1 交件（`logs/m22/C2a-fix1.diff` 391 行、`C2a-fix1-results.md`）：F1–F8 照規格改完（F7 不修），ActionTest 25 條、`cocotb.*` 220 條綠，mutation 全紅。**單元測試裡 `RunContentManager` 沒有 descriptor**，所以 F1 加了 `Action.kt:94` 的 `internal var runningProcesses` 注入點，真實 `ExecutionManager.getRunningProcesses()` 路徑只能靠 runIde 驗（跨分頁停用那項）。
+  - C2a 冷讀第 2 輪已派（背景，只審 `C2a-fix1.diff`）。報告只在回覆裡；**/clear 後沒收到就重派**。
+  - runIde 冒煙（修復前的版本，`logs/m22/runide-C2b.log`）：
+    - ✅ 葉節點右鍵：選單第一項 `Run cocotb Test 'tests.test_sub.sub_raises'`，下面是 Jump to Source。
+    - ✅ 點下去開新分頁 `cocotb main: tests.test_sub.sub_raises`，`COCOTB_TEST_FILTER=^tests.test_sub.sub_raises$`，只跑 1 條。
+    - ✅ 新分頁的 Rerun 按鈕：重跑同一條（第一下點擊被吃掉，第二下才觸發）。
+    - ✅ idea.log 本次沒有 ERROR。
+    - ✅ suite 節點右鍵：沒有彈出選單（項目隱藏）。
+    - 🔍 觀察：新分頁**取代**了原本的 `cocotb main` 分頁（平台重用已結束、未釘選的分頁），原本的全套結果不見了。要決定是否接受（傾向接受：平台行為，使用者可釘選分頁）。
+    - 還沒看：root 右鍵、F1 修完後的跨分頁停用、C2b 修完後的 locator。修復都交件後重開（Trust 已存，不必再按），用最終版本看這三項。
+    - 冒煙專案 `/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/5eb689eb-ad5a-4ff7-a6b2-fe596b080325/scratchpad/m22-smoke`。GUI 工具（`mouse`、`winlist`、`cap.sh <pid> <winid> <out>`）在 `/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/6f12ca2d-7737-401f-98f0-926d37d4dc64/scratchpad/gui/`，新 session 若找不到，從 `logs/m22/runide/` 的 `.swift` 重編。
+  - ✅ C2b 第 2 輪冷讀交件（`logs/m22/C2b-review-round2.md`）：守衛正確、沒有必須修的 bug。C2b-fix1 已用路徑 `git add`（新基準）。C2b-fix2 已派 implementer（背景，`logs/m22/spec-C2b-fix2.md`）：F1 補「未列過目錄新檔，背景讀鎖找得到」測試、F4 `allChildrenLoaded()` 斷言、F2／F3 KDoc、F8 空行。**不加 async refresh**（專案內有檔案監視器，單元測試觀測不到，加了是沒人守的產品碼）。F5／F6／F7 不改（報告已說明）。交件 `C2b-fix2.diff`／`C2b-fix2-results.md`／`C2b-fix2-suite.log`，之後冷讀第 3 輪。
+  - ✅ C2b-fix2 交件（`logs/m22/C2b-fix2.diff` 77 行、`C2b-fix2-results.md`）：cocotb 全套 BUILD SUCCESSFUL（`C2b-fix2-suite.log`；成功時不印總數），LocatorTest 17 條。mutation M-H／M-K／M-K2／M-D／M-A 都紅。主對話補跑 F4 獨立 mutation（只拿掉列目錄、保留守衛）→ 兩條紅在 `:190` `allChildrenLoaded`（`C2b-fix2-main-mutF4.log`）。C2b 冷讀第 3 輪已派（背景，只審這 77 行；/clear 後沒收到就重派）。
+  - ✅ C2a 冷讀第 2 輪交件（`logs/m22/C2a-review-round2.md`）：0 高嚴重度。C2a-fix1 已 staged。修復規格 `logs/m22/spec-C2a-fix2.md` 已寫好，**還沒派**（context 過 150K 停在這）。不修：#3（信心低，閘門連跑時觀察）、#8 不可測、#9 毫秒級窗口、#12 F7 已決定、#14 範圍外。#1 F1 真實路徑由 runIde 驗。
+  - ✅ C2b 冷讀第 3 輪交件（`logs/m22/C2b-review-round3.md`）：沒有 bug，A＝KDoc 措辭不精確、B＝F1 測試前置狀態依賴 `<tmp>`（CI 風險）。C2b-fix2 已 staged。修復規格 `logs/m22/spec-C2b-fix3.md` 已寫好，**還沒派**。不加 M-ADOPT 測試（locator `:44` 先擋了不存在的檔）。
+  - **接手點（2026-11-04，context 過 150K）**：工作樹全部 staged＝都已冷讀過；沒有背景任務。
+    - 1. 平行派兩個 implementer（背景）：`spec-C2a-fix2.md`、`spec-C2b-fix3.md`（檔案不重疊）。派工 prompt 照本段之前的派工方式：逐字附 spec-common 執行紀律、60 次預算、不准 git add。
+    - 2. 各自交件後派冷讀（只審 `C2a-fix2.diff`／`C2b-fix3.diff`），修到尾段 diff 為空。主對話代存報告，mutation 清單也存檔。
+    - 3. 主對話跑 reviewer 要求的時序 mutation：C2a M20／M22 各連跑 10 次都要紅。
+    - 4. runIde 補看三項（Trust 已存，冒煙專案路徑見上）：root 右鍵沒有該項；工具列跑原設定時，另一棵樹右鍵項目變灰、跑完變亮（F1 真實路徑，M12）；locator 雙擊節點沒有 internal error。重編 GUI 工具：`swiftc -O logs/m22/runide/{mouse,winlist}.swift`。
+    - 5. `./dev/gate.sh` → 從 XML 讀 cocotb 測試總數 → commit「M22 C2: run one cocotb test from the test tree」→ push → 看 CI（C2b 測試在 Linux `/tmp` 的狀態是已知風險）。
+  - 2026-11-04 /clear 後：步驟 1 已做。C2a-fix2、C2b-fix3 兩個 implementer 平行派出（背景，scratchpad `fe01d6d2…/scratchpad/m22-C2a-fix2/`、`m22-C2b-fix3/`）。交件後存 diff、派冷讀。
+  - ✅ C2b-fix3 交件（`C2b-fix3.diff` 44 行）→ 冷讀第 4 輪（`logs/m22/C2b-review-round4.md`）沒有要修的，兩條低嚴重度只記錄（理由在報告末）。已用路徑 `git add`。**C2b 冷讀收斂。**
+  - ✅ C2a-fix2 交件（`C2a-fix2.diff` 221 行）→ 冷讀第 3 輪（`logs/m22/C2a-review-round3.md`）：0 高嚴重度。已用路徑 `git add`。修 F1（反向 symlink 測試）、F2（`cocotbDirectoryKey` 純函式測試）、F3（KDoc）；不修 F4、F5（理由在報告末）。
+  - C2a-fix3 已派 implementer（背景，`logs/m22/spec-C2a-fix3.md`，scratchpad `m22-C2a-fix3/`）。交件 `C2a-fix3.diff`／`C2a-fix3-results.md`，之後冷讀第 4 輪。
+  - ✅ C2a-fix3 交件（`C2a-fix3.diff` 71 行；mutation #3／#4／#9／#10a／#10b／#12 都紅）→ 冷讀第 4 輪（`logs/m22/C2a-review-round4.md`）：0 高中嚴重度。已 `git add`。修 F1（existing-dir 測試打不到 `toRealPath`，改用 symlink）、F3（加 `isVisible`）；F2 不修（理由在報告末）。規格 `logs/m22/spec-C2a-fix4.md` 已寫好，**還沒派**（context 過 150K 停在這）。
+  - ✅ runIde 補看三項（最終產品碼，`logs/m22/runide-C2final.log`，Cmd+Q 正常結束）：
+    - ✅ 工具列跑 `cocotb main` 期間，同一棵樹葉節點右鍵項目**變灰**；跑完變亮（F1 真實 `ExecutionManager` 路徑）。冒煙專案 `sim/tests/test_sub.py` 加了 `sub_slow`（`sim/SLOW` 存在才睡 25 秒，marker 已刪）。
+    - ✅ root 節點右鍵：只有平台的「Nothing here」，項目隱藏。
+    - ✅ 葉節點 F4 跳到 `test_sub.py:13`（失敗節點落 traceback 行）；本次 idea.log 沒有 ERROR、沒有讀鎖 refresh 訊息。
+    - 跨分頁那種（另一個分頁的樹）沒有另外看：判斷走同一條 `runningProcesses` 路徑。
+    - 操作心得：工具列播放鍵 CGEvent 點兩次都沒反應；`osascript` 把 IDE 拉到前景後 Ctrl+R 可以跑目前選的設定。
+  - **接手點（2026-11-04，context 過 150K）**：工作樹全部 staged＝都已冷讀過；沒有背景任務。
+    - 1. 派 implementer（背景）：`spec-C2a-fix4.md`。派工 prompt 逐字附 spec-common 執行紀律、60 次預算、不准 git add、zsh 陣列提醒、暫存目錄 trap 規則。
+    - 2. 交件後冷讀第 5 輪（只審 `C2a-fix4.diff`），修到尾段 diff 為空。
+    - 3. 主對話跑時序 mutation：C2a M20（刪 `handleExecutionError` 後的 `return`）／M22（刪 `checkConfiguration()`）各連跑 10 次都要紅，**單獨跑、不要和別的 gradle 併跑**。
+    - 4. `./dev/gate.sh` → 從 XML 讀 cocotb 測試總數 → commit「M22 C2: run one cocotb test from the test tree」→ push → 看 CI（C2b 測試在 Linux `/tmp` 的狀態是已知風險）。
+  - 2026-11-05 /clear 後：步驟 1 已做。C2a-fix4 implementer 已派（背景，scratchpad `1c33776e…/scratchpad/m22-C2a-fix4/`）。交件 `C2a-fix4.diff`／`C2a-fix4-results.md`／`C2a-fix4-suite.log`，之後冷讀第 5 輪。
+  - ✅ C2a-fix4 交件（`C2a-fix4.diff` 12 行；mutation D 紅 3、F3 紅 2；cocotb 227 條綠）→ 冷讀第 5 輪（`logs/m22/C2a-review-round5.md`）：通過，3 條備註不修。已用路徑 `git add`。**C2a 冷讀收斂，工作樹全部 staged。**
+  - 時序 mutation M20（`Action.kt:70` 刪 `return`）／M22（`:65` `checkConfiguration()` 換 `Unit`）各 10 次，背景跑中（scratchpad `m22-timing-mut/run.sh`，trap 還原、marker `MUTATED-marker`），結果 `logs/m22/C2-timing-mut.log`。**/clear 後若 marker 還在，先用 `Action.kt.bak` 還原產品檔。**
+  - ✅ 時序 mutation：M20 10/10 紅、M22 10/10 紅（`logs/m22/C2-timing-mut.log`），已還原、`cmp` 相同。
+  - ❌ 閘門第 1 次（`logs/m22/C2-gate.log`）紅 1 條，與 M22 無關：`RtlumeHierarchyFakeServerTest.testSelectHierPathReentrantFromSelectionListenerKeepsItsOwnRequest`「LSP client shut down before opening top.sv」（fake server 在開檔前結束，**新症狀**，logs 以前沒出現過；syspolicyd log `logs/gate-failures/20261105-084730-syspolicyd.log`）。cocotb 227 條 0 失敗。該 class 單獨連跑 10 次全綠（53 條／次，`logs/m22/C2-hier-flake.log`）→ 當偶發記錄，閘門重跑。再出現就要查 fake server 為什麼提早結束。
+  - ❌ 閘門第 2 次（`logs/m22/C2-gate2.log`）：測試 1614 條全綠；`verifyPlugin` 報 `ConfigurationException.getMessage()` deprecated（`Action.kt:69` 的 `?: ex.message` fallback）。主對話拿掉 fallback（`localizedMessage` 本來就呼叫 `getMessage()`，javap 確認沒覆寫）→ verifier 0 deprecated。冷讀（`logs/m22/C2-verifyfix-review.md`）通過，已 `git add`。閘門第 3 次背景跑中（`logs/m22/C2-gate3.log`）。
+  - ✅ 閘門第 3 次綠（`logs/m22/C2-gate3.log`）：全部 1614 條、cocotb 227 條，0 失敗；verifyPlugin 沿用修正後那次（0 deprecated）。commit「M22 C2」→ push → 看 CI。
 
 ### M8 — 淺層 PSI（有證據才做）
 

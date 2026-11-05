@@ -11,8 +11,9 @@ import java.nio.file.Path
 
 /**
  * Settings of the cocotb test tree (PLAN.md M22): the converter of [RtlumeCocotbEventsConverter] and
- * the locator for [workDir]. No rerun action: the test filter can't take more than one test
- * (see [RtlumeCocotbTestFilter]), so the platform's default (none) stays.
+ * the locator for [workDir]. No rerun-failed action: the test filter can't take more than one test
+ * (see [RtlumeCocotbTestFilter]), so the platform's default (none) stays. Running a single test again
+ * is [RtlumeCocotbRunSingleTestAction], an action on the test tree's context menu.
  */
 class RtlumeCocotbConsoleProperties(
     configuration: RunConfiguration,

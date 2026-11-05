@@ -146,7 +146,7 @@
         <!-- PLAN.md M20: Yosys Synth Check Run Configuration. Producer registered after Verilator's, so the editor right-click menu order is iverilog, Verilator, Yosys (the platform comparator ties). In the gutter popup and its Alt+Enter the Yosys producer makes nothing unless a Yosys configuration for the same context is already saved, so the gutter defaults to the one-click iverilog Run and reuses a saved Yosys one. Editor right-click lists all three when none is saved; once one is saved only that one remains, and with several saved the first registered wins. -->
         <configurationType implementation="dev.rtlume.run.yosys.RtlumeYosysConfigurationType"/>
         <runConfigurationProducer implementation="dev.rtlume.run.yosys.RtlumeYosysRunConfigurationProducer"/>
-        <!-- PLAN.md M22: cocotb Run Configuration (no producer yet). getState is implemented in M22-B2. -->
+        <!-- PLAN.md M22: cocotb Run Configuration. No producer: running one test again from the test tree is an action (RtlumeCocotbRunSingleTestAction, registered in <actions>), because it needs no Location (the locator only searches the working directory) and leaves no temporary configuration in the RunManager. -->
         <configurationType implementation="dev.rtlume.run.cocotb.RtlumeCocotbConfigurationType"/>
 
         <!-- PLAN.md §4 M13-3: gutter run icon on portless modules. -->
@@ -216,6 +216,13 @@
                 description="Open this waveform file in a WCP viewer (e.g. Surfer) or an external viewer">
             <add-to-group group-id="ProjectViewPopupMenu" anchor="last"/>
             <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
+        <!-- PLAN.md M22-C2a: run only the selected test of the cocotb test tree again. -->
+        <action id="dev.rtlume.run.cocotb.RunSingleTest"
+                class="dev.rtlume.run.cocotb.RtlumeCocotbRunSingleTestAction"
+                text="Run This cocotb Test"
+                description="Run only this test again (sets COCOTB_TEST_FILTER)">
+            <add-to-group group-id="TestTreePopupMenu" anchor="before" relative-to-action="RunContextGroup"/>
         </action>
         <!-- PLAN.md M15b: signal trace (slang.getDriversWithLocation / getLoadsWithLocation) on the editor popup, RTLume files only. -->
         <action id="dev.rtlume.trace.ShowSignalDrivers"

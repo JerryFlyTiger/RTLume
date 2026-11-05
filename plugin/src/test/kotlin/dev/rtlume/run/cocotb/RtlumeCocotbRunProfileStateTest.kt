@@ -654,4 +654,31 @@ class RtlumeCocotbRunProfileStateTest : RtlumePlatformTestCase() {
         Files.writeString(work.resolve("test_x.py"), "x = 1\n")
         assertFalse(hasLinkOnFirstLine("  File \"test_x.py\", line 1, in test_x"))
     }
+
+    fun testDirectoryKeyOfAMissingPathIsLexicallyNormalized() {
+        val tmp = Files.createTempDirectory("rtlume-cocotb-key").toRealPath()
+        try {
+            val missing = tmp.resolve("nope")
+            assertFalse(Files.exists(missing))
+            assertEquals(missing.resolve("b"), cocotbDirectoryKey(missing.resolve("a").resolve("..").resolve("b")))
+        } finally {
+            check(tmp.toFile().deleteRecursively() && !Files.exists(tmp)) { "couldn't delete $tmp" }
+        }
+    }
+
+    fun testDirectoryKeyOfAnExistingDirectoryIsItsRealPath() {
+        val tmp = Files.createTempDirectory("rtlume-cocotb-key").toRealPath()
+        try {
+            val dir = Files.createDirectories(tmp.resolve("d"))
+            // only toRealPath resolves a symlink; a lexical normalize can't produce the expected value
+            val link = tmp.resolve("link")
+            Files.createSymbolicLink(link, dir)
+            assertEquals(dir.toRealPath(), cocotbDirectoryKey(link))
+        } finally {
+            // delete the link itself first: deleteRecursively on it would walk into the real directory
+            val link = tmp.resolve("link")
+            if (Files.isSymbolicLink(link)) Files.delete(link)
+            check(tmp.toFile().deleteRecursively() && !Files.exists(tmp)) { "couldn't delete $tmp" }
+        }
+    }
 }
