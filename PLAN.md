@@ -6887,6 +6887,12 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 留給 F 刀：
     - CI 專看 `testToolbarFitScalesToViewportAndResetsScroll`、`testToolbarHundredPercentSetsZoomToOneAndKeepsTheCentre`（scrollbar 佔空間的防線只有 Linux 能證明，round1 F7）、`RtlumeDiagramCanvasTest` 的 fit 測試（`:381`、`:458` 同型寫法沒改）。
     - runIde 清單：`D2b1-review-round1.md` 末「給 F 刀 runIde 要特別看的」，加上 fix-D2b1 的 F1（觸控板錨點）、D2b2 的 3h、7、9。
+- 2026-11-07 第十一個 session（續）：D2b commit `680e2da`（未 push）。E 刀測繪交件 `logs/m23/survey-E.md`。主對話實測 `write_json` 引號路徑、module 鍵名、dot 兩次輸出一致（寫在規格）。規格 `logs/m23/spec-E.md`，切 E1（執行核心）→ E2（Task、通知、開分頁、主題重產）→ E3（階層面板入口）。
+- **接手點（2026-11-07 第十一個 session，context 過 150K）**：
+  1. git：工作樹 clean，HEAD 是 `680e2da` 之後的 PLAN commit。A＋B、C＋D1＋D2a、D2b 都還沒 push，CI 留到 F 刀。沒有背景任務。
+  2. 下一步：派 implementer 做 `spec-E.md` 的 E1，逐字帶 `spec-common.md`「執行紀律」，加「只用 Edit／Write 改檔，不准 python 改檔」，不准 `git add`。交件 `logs/m23/E1.diff`，log `logs/m23/E1.log`。
+  3. 流程照 D2b：主對話重跑測試 → 尾段送冷讀（要 mutation 表）→ 主對話跑 mutation（工具 `logs/m23/D2b2-mut.py`＋`-mut-table.py` 複製改名，`bak` 路徑改新 session 的 scratchpad，先 `--check`）→ 修到尾段為空 → `./dev/gate.sh` → commit。E1、E2、E3 各走一次。
+  4. 然後 F 刀（`D1`–`D8` 拆刀段的 F 項，加上上面「留給 F 刀」兩條）。
 - D 刀拆成三刀，規格已寫：`spec-D1.md`（純邏輯）、`spec-D2a.md`（編輯器骨架、JSVG 與 provider 驗證）、`spec-D2b.md`（渲染、縮放、點擊、導覽）。順序 C → D1 → D2a → D2b，不平行（共用 gradle build 目錄）。
 - **更正 D2**：`svg_x = x+4` 只在預設 pad 成立。我們的圖有 `pad=0.2`，實測 SVG 是 `translate(14.4 51.4)`（`logs/m23/smoke-pad/`）。改成從 SVG 根 `<g>` 讀 `translate(tx ty)`：`svg_x = x+tx`、`svg_y = ty-y`。
 
