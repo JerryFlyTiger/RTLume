@@ -1,0 +1,609 @@
+{
+  "creator": "Yosys 0.70+post (git sha1 0c11ea098be065e585a90a06e7b7da49936cf231, Release, AppleClang clang++ 21.0.0.21000334)",
+  "modules": {
+    "two_fsm": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "two_fsm.sv:1.1-26.10"
+      },
+      "ports": {
+        "clk": {
+          "direction": "input",
+          "bits": [ 2 ]
+        },
+        "rst": {
+          "direction": "input",
+          "bits": [ 3 ]
+        },
+        "a": {
+          "direction": "input",
+          "bits": [ 4 ]
+        },
+        "b": {
+          "direction": "input",
+          "bits": [ 5 ]
+        },
+        "ya": {
+          "direction": "output",
+          "bits": [ 6 ]
+        },
+        "yb": {
+          "direction": "output",
+          "bits": [ 7 ]
+        }
+      },
+      "cells": {
+        "$eq$two_fsm.sv:25$5": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "two_fsm.sv:25.16-25.24"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 8, 9 ],
+            "B": [ "0", "1" ],
+            "Y": [ 10 ]
+          }
+        },
+        "$fsm$\\sa$35": {
+          "hide_name": 1,
+          "type": "$fsm",
+          "parameters": {
+            "ARST_POLARITY": "1",
+            "CLK_POLARITY": "1",
+            "CTRL_IN_WIDTH": "00000000000000000000000000000010",
+            "CTRL_OUT_WIDTH": "00000000000000000000000000000100",
+            "NAME": "\\sa",
+            "STATE_BITS": "00000000000000000000000000000010",
+            "STATE_NUM": "00000000000000000000000000000011",
+            "STATE_NUM_LOG2": "00000000000000000000000000000010",
+            "STATE_RST": "00000000000000000000000000000000",
+            "STATE_TABLE": "011000",
+            "TRANS_NUM": "00000000000000000000000000000111",
+            "TRANS_TABLE": "101-000001100-010101011-000000010-000000001-00100000011010100000001000"
+          },
+          "attributes": {
+            "enum_type": "$enum0",
+            "enum_value_00": "\\A0",
+            "enum_value_01": "\\A1",
+            "enum_value_10": "\\A2",
+            "fsm_encoding": "auto",
+            "src": "two_fsm.sv:4.8-4.10",
+            "wiretype": "\\sa_t"
+          },
+          "port_directions": {
+            "ARST": "input",
+            "CLK": "input",
+            "CTRL_IN": "input",
+            "CTRL_OUT": "output"
+          },
+          "connections": {
+            "ARST": [ "0" ],
+            "CLK": [ 2 ],
+            "CTRL_IN": [ 4, 3 ],
+            "CTRL_OUT": [ 6, 11, 12, 13 ]
+          }
+        },
+        "$fsm$\\sb$30": {
+          "hide_name": 1,
+          "type": "$fsm",
+          "parameters": {
+            "ARST_POLARITY": "1",
+            "CLK_POLARITY": "1",
+            "CTRL_IN_WIDTH": "00000000000000000000000000000010",
+            "CTRL_OUT_WIDTH": "00000000000000000000000000000101",
+            "NAME": "\\sb",
+            "STATE_BITS": "00000000000000000000000000000010",
+            "STATE_NUM": "00000000000000000000000000000011",
+            "STATE_NUM_LOG2": "00000000000000000000000000000010",
+            "STATE_RST": "00000000000000000000000000000000",
+            "STATE_TABLE": "011000",
+            "TRANS_NUM": "00000000000000000000000000001000",
+            "TRANS_TABLE": "101-00010001001100101010000101100011-0000001010-0000001001-00100000001101001000000010000"
+          },
+          "attributes": {
+            "enum_type": "$enum1",
+            "enum_value_00": "\\B0",
+            "enum_value_01": "\\B1",
+            "enum_value_10": "\\B2",
+            "fsm_encoding": "auto",
+            "src": "two_fsm.sv:5.8-5.10",
+            "wiretype": "\\sb_t"
+          },
+          "port_directions": {
+            "ARST": "input",
+            "CLK": "input",
+            "CTRL_IN": "input",
+            "CTRL_OUT": "output"
+          },
+          "connections": {
+            "ARST": [ "0" ],
+            "CLK": [ 2 ],
+            "CTRL_IN": [ 5, 3 ],
+            "CTRL_OUT": [ 7, 14, 15, 16, 17 ]
+          }
+        },
+        "$procdff$28": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "always_ff": "00000000000000000000000000000001",
+            "src": "two_fsm.sv:15.3-23.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 14, 15 ],
+            "Q": [ 8, 9 ]
+          }
+        },
+        "$procdff$29": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "always_ff": "00000000000000000000000000000001",
+            "src": "two_fsm.sv:6.3-14.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 11, 12 ],
+            "Q": [ 18, 19 ]
+          }
+        },
+        "$procmux$10": {
+          "hide_name": 1,
+          "type": "$pmux",
+          "parameters": {
+            "S_WIDTH": "00000000000000000000000000000010",
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "two_fsm.sv:18.27-18.27|two_fsm.sv:17.10-22.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0", "0" ],
+            "B": [ 20, 21, 22, 23 ],
+            "S": [ 16, 17 ],
+            "Y": [ 24, 25 ]
+          }
+        },
+        "$procmux$11_CMP0": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "two_fsm.sv:18.27-18.27|two_fsm.sv:17.10-22.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 8, 9 ],
+            "B": [ "1", "0" ],
+            "Y": [ 26 ]
+          }
+        },
+        "$procmux$12": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "src": "two_fsm.sv:18.15-18.16|two_fsm.sv:18.11-18.27"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 8, 9 ],
+            "B": [ "1", "0" ],
+            "S": [ 5 ],
+            "Y": [ 22, 23 ]
+          }
+        },
+        "$procmux$14_CMP0": {
+          "hide_name": 1,
+          "type": "$logic_not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "two_fsm.sv:17.19-17.19|two_fsm.sv:17.10-22.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 8, 9 ],
+            "Y": [ 27 ]
+          }
+        },
+        "$procmux$16": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "two_fsm.sv:16.9-16.12|two_fsm.sv:16.5-22.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 24, 25 ],
+            "B": [ "0", "0" ],
+            "S": [ 3 ],
+            "Y": [ 28, 29 ]
+          }
+        },
+        "$procmux$20": {
+          "hide_name": 1,
+          "type": "$pmux",
+          "parameters": {
+            "S_WIDTH": "00000000000000000000000000000010",
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "two_fsm.sv:9.27-9.27|two_fsm.sv:8.10-13.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0", "0" ],
+            "B": [ "0", "1", 30, 31 ],
+            "S": [ 6, 13 ],
+            "Y": [ 32, 33 ]
+          }
+        },
+        "$procmux$21_CMP0": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "two_fsm.sv:9.27-9.27|two_fsm.sv:8.10-13.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 18, 19 ],
+            "B": [ "1", "0" ],
+            "Y": [ 34 ]
+          }
+        },
+        "$procmux$22": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "src": "two_fsm.sv:9.15-9.16|two_fsm.sv:9.11-9.27"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 18, 19 ],
+            "B": [ "1", "0" ],
+            "S": [ 4 ],
+            "Y": [ 30, 31 ]
+          }
+        },
+        "$procmux$24_CMP0": {
+          "hide_name": 1,
+          "type": "$logic_not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "two_fsm.sv:8.19-8.19|two_fsm.sv:8.10-13.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 18, 19 ],
+            "Y": [ 35 ]
+          }
+        },
+        "$procmux$26": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "two_fsm.sv:7.9-7.12|two_fsm.sv:7.5-13.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 32, 33 ],
+            "B": [ "0", "0" ],
+            "S": [ 3 ],
+            "Y": [ 36, 37 ]
+          }
+        },
+        "$procmux$8": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "src": "two_fsm.sv:19.15-19.17|two_fsm.sv:19.11-19.28"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0", "1" ],
+            "B": [ 8, 9 ],
+            "S": [ 5 ],
+            "Y": [ 20, 21 ]
+          }
+        }
+      },
+      "netnames": {
+        "$0\\sa[1:0]": {
+          "hide_name": 1,
+          "bits": [ 11, 12 ],
+          "attributes": {
+            "src": "two_fsm.sv:6.3-14.6"
+          }
+        },
+        "$0\\sb[1:0]": {
+          "hide_name": 1,
+          "bits": [ 14, 15 ],
+          "attributes": {
+            "src": "two_fsm.sv:15.3-23.6"
+          }
+        },
+        "$fsm$oldstate\\sa": {
+          "hide_name": 1,
+          "bits": [ 18, 19 ],
+          "attributes": {
+            "enum_type": "$enum0",
+            "enum_value_00": "\\A0",
+            "enum_value_01": "\\A1",
+            "enum_value_10": "\\A2",
+            "src": "two_fsm.sv:4.8-4.10",
+            "wiretype": "\\sa_t"
+          }
+        },
+        "$fsm$oldstate\\sb": {
+          "hide_name": 1,
+          "bits": [ 8, 9 ],
+          "attributes": {
+            "enum_type": "$enum1",
+            "enum_value_00": "\\B0",
+            "enum_value_01": "\\B1",
+            "enum_value_10": "\\B2",
+            "src": "two_fsm.sv:5.8-5.10",
+            "wiretype": "\\sb_t"
+          }
+        },
+        "$fsm_unconnect$31": {
+          "hide_name": 1,
+          "bits": [ 10 ],
+          "attributes": {
+          }
+        },
+        "$fsm_unconnect$32": {
+          "hide_name": 1,
+          "bits": [ 26 ],
+          "attributes": {
+          }
+        },
+        "$fsm_unconnect$33": {
+          "hide_name": 1,
+          "bits": [ 27 ],
+          "attributes": {
+          }
+        },
+        "$fsm_unconnect$34": {
+          "hide_name": 1,
+          "bits": [ 28, 29 ],
+          "attributes": {
+          }
+        },
+        "$fsm_unconnect$36": {
+          "hide_name": 1,
+          "bits": [ 34 ],
+          "attributes": {
+          }
+        },
+        "$fsm_unconnect$37": {
+          "hide_name": 1,
+          "bits": [ 35 ],
+          "attributes": {
+          }
+        },
+        "$fsm_unconnect$38": {
+          "hide_name": 1,
+          "bits": [ 36, 37 ],
+          "attributes": {
+          }
+        },
+        "$procmux$10_Y": {
+          "hide_name": 1,
+          "bits": [ 24, 25 ],
+          "attributes": {
+          }
+        },
+        "$procmux$11_CMP": {
+          "hide_name": 1,
+          "bits": [ 16 ],
+          "attributes": {
+          }
+        },
+        "$procmux$12_Y": {
+          "hide_name": 1,
+          "bits": [ 22, 23 ],
+          "attributes": {
+          }
+        },
+        "$procmux$14_CMP": {
+          "hide_name": 1,
+          "bits": [ 17 ],
+          "attributes": {
+          }
+        },
+        "$procmux$20_Y": {
+          "hide_name": 1,
+          "bits": [ 32, 33 ],
+          "attributes": {
+          }
+        },
+        "$procmux$22_Y": {
+          "hide_name": 1,
+          "bits": [ 30, 31 ],
+          "attributes": {
+          }
+        },
+        "$procmux$24_CMP": {
+          "hide_name": 1,
+          "bits": [ 13 ],
+          "attributes": {
+          }
+        },
+        "$procmux$8_Y": {
+          "hide_name": 1,
+          "bits": [ 20, 21 ],
+          "attributes": {
+          }
+        },
+        "a": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "src": "two_fsm.sv:1.62-1.63"
+          }
+        },
+        "b": {
+          "hide_name": 0,
+          "bits": [ 5 ],
+          "attributes": {
+            "src": "two_fsm.sv:1.77-1.78"
+          }
+        },
+        "clk": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "src": "two_fsm.sv:1.28-1.31"
+          }
+        },
+        "rst": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "src": "two_fsm.sv:1.45-1.48"
+          }
+        },
+        "ya": {
+          "hide_name": 0,
+          "bits": [ 6 ],
+          "attributes": {
+            "src": "two_fsm.sv:1.93-1.95"
+          }
+        },
+        "yb": {
+          "hide_name": 0,
+          "bits": [ 7 ],
+          "attributes": {
+            "src": "two_fsm.sv:1.110-1.112"
+          }
+        }
+      }
+    }
+  }
+}

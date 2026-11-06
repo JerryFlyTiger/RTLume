@@ -8,6 +8,7 @@ import dev.rtlume.lint.RtlumeVerilatorPathResolver
 import dev.rtlume.run.cocotb.RtlumeCocotbConfigPathResolver
 import dev.rtlume.run.cocotb.RtlumeMakePathResolver
 import dev.rtlume.run.yosys.RtlumeYosysPathResolver
+import dev.rtlume.schematic.RtlumeDotPathResolver
 import dev.rtlume.project.generator.RtlumeBenderPathResolver
 import dev.rtlume.project.generator.RtlumeFusesocPathResolver
 import dev.rtlume.run.iverilog.RtlumeIverilogPathResolver
@@ -48,6 +49,7 @@ class RtlumeExecutablePathResolverTest : RtlumePlatformTestCase() {
             RtlumeSettings.getInstance().veribleLintPath = ""
             RtlumeSettings.getInstance().verilatorPath = ""
             RtlumeSettings.getInstance().yosysPath = ""
+            RtlumeSettings.getInstance().dotPath = ""
             RtlumeSettings.getInstance().makePath = ""
             RtlumeSettings.getInstance().cocotbConfigPath = ""
             RtlumeSettings.getInstance().benderPath = ""
@@ -222,6 +224,32 @@ class RtlumeExecutablePathResolverTest : RtlumePlatformTestCase() {
         RtlumeSettings.getInstance().yosysPath = missing
 
         assertEquals(RtlumeExecutablePathResolver.Resolution.NotFound(missing), RtlumeYosysPathResolver.resolve())
+    }
+
+    fun testDotResolverOptsOutOfBundled() {
+        assertEquals("dot", RtlumeDotPathResolver.COMMAND)
+        val bundledFake = writeExecutable(bundledDir, RtlumeDotPathResolver.COMMAND)
+        RtlumeExecutablePathResolver.bundledDirProvider = { bundledDir }
+        RtlumeSettings.getInstance().dotPath = ""
+
+        val resolution = RtlumeDotPathResolver.resolve()
+        if (resolution is RtlumeExecutablePathResolver.Resolution.Found) {
+            assertTrue(File(resolution.path).canonicalFile != bundledFake.canonicalFile)
+        }
+    }
+
+    fun testDotResolverUsesConfiguredDotPath() {
+        val fake = writeExecutable(realTempDir, "fake-dot")
+        RtlumeSettings.getInstance().dotPath = fake.absolutePath
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.Found(fake.absolutePath), RtlumeDotPathResolver.resolve())
+    }
+
+    fun testDotResolverMissingConfiguredPathIsNotFound() {
+        val missing = File(realTempDir, "no-such-dot").absolutePath
+        RtlumeSettings.getInstance().dotPath = missing
+
+        assertEquals(RtlumeExecutablePathResolver.Resolution.NotFound(missing), RtlumeDotPathResolver.resolve())
     }
 
     fun testMakeResolverOptsOutOfBundled() {

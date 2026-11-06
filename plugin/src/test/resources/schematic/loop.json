@@ -1,0 +1,79 @@
+{
+  "creator": "Yosys 0.70+post (git sha1 0c11ea098be065e585a90a06e7b7da49936cf231, Release, AppleClang clang++ 21.0.0.21000334)",
+  "modules": {
+    "lp": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "loop.sv:1.1-5.10"
+      },
+      "ports": {
+        "s": {
+          "direction": "input",
+          "bits": [ 2 ]
+        },
+        "a": {
+          "direction": "input",
+          "bits": [ 3 ]
+        },
+        "y": {
+          "direction": "output",
+          "bits": [ 4 ]
+        }
+      },
+      "cells": {
+        "$ternary$loop.sv:3$1": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "loop.sv:3.14-3.23"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 4 ],
+            "B": [ 3 ],
+            "S": [ 2 ],
+            "Y": [ 4 ]
+          }
+        }
+      },
+      "netnames": {
+        "a": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "src": "loop.sv:1.26-1.27"
+          }
+        },
+        "s": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "src": "loop.sv:1.17-1.18"
+          }
+        },
+        "w": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "src": "loop.sv:2.8-2.9"
+          }
+        },
+        "y": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "src": "loop.sv:1.36-1.37"
+          }
+        }
+      }
+    }
+  }
+}

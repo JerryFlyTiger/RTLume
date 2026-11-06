@@ -1,0 +1,74 @@
+
+8. Executing FSM_INFO pass (dumping all available information on FSM cells).
+
+FSM `$fsm$\sa$35' from module `two_fsm':
+-------------------------------------
+
+  Information on FSM $fsm$\sa$35 (\sa):
+
+  Number of input signals:    2
+  Number of output signals:   4
+  Number of state bits:       2
+
+  Input signals:
+    0: \a
+    1: \rst
+
+  Output signals:
+    0: \ya
+    1: $0\sa[1:0] [0]
+    2: $0\sa[1:0] [1]
+    3: $procmux$24_CMP
+
+  State encoding:
+    0:       2'00  <RESET STATE>
+    1:       2'10
+    2:       2'01
+
+  Transition Table (state_in, ctrl_in, state_out, ctrl_out):
+      0:     0 2'00   ->     0 4'1000
+      1:     0 2'01   ->     2 4'1010
+      2:     0 2'1-   ->     0 4'1000
+      3:     1 2'0-   ->     0 4'0000
+      4:     1 2'1-   ->     0 4'0000
+      5:     2 2'0-   ->     1 4'0101
+      6:     2 2'1-   ->     0 4'0001
+
+-------------------------------------
+
+FSM `$fsm$\sb$30' from module `two_fsm':
+-------------------------------------
+
+  Information on FSM $fsm$\sb$30 (\sb):
+
+  Number of input signals:    2
+  Number of output signals:   5
+  Number of state bits:       2
+
+  Input signals:
+    0: \b
+    1: \rst
+
+  Output signals:
+    0: \yb
+    1: $0\sb[1:0] [0]
+    2: $0\sb[1:0] [1]
+    3: $procmux$11_CMP
+    4: $procmux$14_CMP
+
+  State encoding:
+    0:       2'00  <RESET STATE>
+    1:       2'10
+    2:       2'01
+
+  Transition Table (state_in, ctrl_in, state_out, ctrl_out):
+      0:     0 2'00   ->     0 5'10000
+      1:     0 2'01   ->     2 5'10010
+      2:     0 2'1-   ->     0 5'10000
+      3:     1 2'0-   ->     0 5'00001
+      4:     1 2'1-   ->     0 5'00001
+      5:     2 2'00   ->     1 5'01100
+      6:     2 2'01   ->     2 5'01010
+      7:     2 2'1-   ->     0 5'01000
+
+-------------------------------------

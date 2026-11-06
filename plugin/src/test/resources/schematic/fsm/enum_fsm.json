@@ -1,0 +1,292 @@
+{
+  "creator": "Yosys 0.70+post (git sha1 0c11ea098be065e585a90a06e7b7da49936cf231, Release, AppleClang clang++ 21.0.0.21000334)",
+  "modules": {
+    "fsm": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "enum_fsm.sv:4.1-17.10"
+      },
+      "ports": {
+        "clk": {
+          "direction": "input",
+          "bits": [ 2 ]
+        },
+        "rst": {
+          "direction": "input",
+          "bits": [ 3 ]
+        },
+        "go": {
+          "direction": "input",
+          "bits": [ 4 ]
+        },
+        "busy": {
+          "direction": "output",
+          "bits": [ 5 ]
+        }
+      },
+      "cells": {
+        "$fsm$\\st$16": {
+          "hide_name": 1,
+          "type": "$fsm",
+          "parameters": {
+            "ARST_POLARITY": "1",
+            "CLK_POLARITY": "1",
+            "CTRL_IN_WIDTH": "00000000000000000000000000000010",
+            "CTRL_OUT_WIDTH": "00000000000000000000000000000100",
+            "NAME": "\\st",
+            "STATE_BITS": "00000000000000000000000000000010",
+            "STATE_NUM": "00000000000000000000000000000011",
+            "STATE_NUM_LOG2": "00000000000000000000000000000010",
+            "STATE_RST": "00000000000000000000000000000000",
+            "STATE_TABLE": "011000",
+            "TRANS_NUM": "00000000000000000000000000000111",
+            "TRANS_TABLE": "10-100000110-001010101-100000001-000000000-100100000101010100000001000"
+          },
+          "attributes": {
+            "enum_type": "$enum0",
+            "enum_value_00": "\\IDLE",
+            "enum_value_01": "\\RUN",
+            "enum_value_10": "\\DONE",
+            "fsm_encoding": "auto",
+            "src": "enum_fsm.sv:6.8-6.10",
+            "wiretype": "\\st_t"
+          },
+          "port_directions": {
+            "ARST": "input",
+            "CLK": "input",
+            "CTRL_IN": "input",
+            "CTRL_OUT": "output"
+          },
+          "connections": {
+            "ARST": [ "0" ],
+            "CLK": [ 2 ],
+            "CTRL_IN": [ 3, 4 ],
+            "CTRL_OUT": [ 5, 6, 7, 8 ]
+          }
+        },
+        "$procdff$15": {
+          "hide_name": 1,
+          "type": "$dff",
+          "parameters": {
+            "CLK_POLARITY": "1",
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "always_ff": "00000000000000000000000000000001",
+            "src": "enum_fsm.sv:7.3-15.6"
+          },
+          "port_directions": {
+            "CLK": "input",
+            "D": "input",
+            "Q": "output"
+          },
+          "connections": {
+            "CLK": [ 2 ],
+            "D": [ 6, 7 ],
+            "Q": [ 9, 10 ]
+          }
+        },
+        "$procmux$11_CMP0": {
+          "hide_name": 1,
+          "type": "$logic_not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "enum_fsm.sv:9.19-9.19|enum_fsm.sv:9.10-14.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 9, 10 ],
+            "Y": [ 11 ]
+          }
+        },
+        "$procmux$13": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "enum_fsm.sv:8.9-8.12|enum_fsm.sv:8.5-14.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 12, 13 ],
+            "B": [ "0", "0" ],
+            "S": [ 3 ],
+            "Y": [ 14, 15 ]
+          }
+        },
+        "$procmux$7": {
+          "hide_name": 1,
+          "type": "$pmux",
+          "parameters": {
+            "S_WIDTH": "00000000000000000000000000000010",
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "enum_fsm.sv:10.31-10.31|enum_fsm.sv:9.10-14.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "0", "0" ],
+            "B": [ "0", "1", 16, 17 ],
+            "S": [ 5, 8 ],
+            "Y": [ 12, 13 ]
+          }
+        },
+        "$procmux$8_CMP0": {
+          "hide_name": 1,
+          "type": "$eq",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000010",
+            "B_SIGNED": "00000000000000000000000000000000",
+            "B_WIDTH": "00000000000000000000000000000010",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "full_case": "00000000000000000000000000000001",
+            "src": "enum_fsm.sv:10.31-10.31|enum_fsm.sv:9.10-14.12"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 9, 10 ],
+            "B": [ "1", "0" ],
+            "Y": [ 18 ]
+          }
+        },
+        "$procmux$9": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000010"
+          },
+          "attributes": {
+            "src": "enum_fsm.sv:10.17-10.19|enum_fsm.sv:10.13-10.31"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 9, 10 ],
+            "B": [ "1", "0" ],
+            "S": [ 4 ],
+            "Y": [ 16, 17 ]
+          }
+        }
+      },
+      "netnames": {
+        "$0\\st[1:0]": {
+          "hide_name": 1,
+          "bits": [ 6, 7 ],
+          "attributes": {
+            "src": "enum_fsm.sv:7.3-15.6"
+          }
+        },
+        "$fsm$oldstate\\st": {
+          "hide_name": 1,
+          "bits": [ 9, 10 ],
+          "attributes": {
+            "enum_type": "$enum0",
+            "enum_value_00": "\\IDLE",
+            "enum_value_01": "\\RUN",
+            "enum_value_10": "\\DONE",
+            "src": "enum_fsm.sv:6.8-6.10",
+            "wiretype": "\\st_t"
+          }
+        },
+        "$fsm_unconnect$17": {
+          "hide_name": 1,
+          "bits": [ 18 ],
+          "attributes": {
+          }
+        },
+        "$fsm_unconnect$18": {
+          "hide_name": 1,
+          "bits": [ 11 ],
+          "attributes": {
+          }
+        },
+        "$fsm_unconnect$19": {
+          "hide_name": 1,
+          "bits": [ 14, 15 ],
+          "attributes": {
+          }
+        },
+        "$procmux$11_CMP": {
+          "hide_name": 1,
+          "bits": [ 8 ],
+          "attributes": {
+          }
+        },
+        "$procmux$7_Y": {
+          "hide_name": 1,
+          "bits": [ 12, 13 ],
+          "attributes": {
+          }
+        },
+        "$procmux$9_Y": {
+          "hide_name": 1,
+          "bits": [ 16, 17 ],
+          "attributes": {
+          }
+        },
+        "busy": {
+          "hide_name": 0,
+          "bits": [ 5 ],
+          "attributes": {
+            "src": "enum_fsm.sv:4.75-4.79"
+          }
+        },
+        "clk": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "src": "enum_fsm.sv:4.24-4.27"
+          }
+        },
+        "go": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "src": "enum_fsm.sv:4.58-4.60"
+          }
+        },
+        "rst": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "src": "enum_fsm.sv:4.41-4.44"
+          }
+        }
+      }
+    }
+  }
+}

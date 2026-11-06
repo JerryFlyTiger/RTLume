@@ -34,6 +34,9 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         /** Empty means "resolve from PATH" (PLAN.md M20; see [dev.rtlume.run.yosys.RtlumeYosysPathResolver]). */
         var yosysPath: String = ""
 
+        /** Empty means "resolve from PATH" (PLAN.md M23; see [dev.rtlume.schematic.RtlumeDotPathResolver]). */
+        var dotPath: String = ""
+
         /** Empty means "resolve from PATH" (PLAN.md M22; see [dev.rtlume.run.cocotb.RtlumeMakePathResolver]). */
         var makePath: String = ""
 
@@ -118,6 +121,12 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         get() = state.yosysPath
         set(value) {
             state.yosysPath = value
+        }
+
+    var dotPath: String
+        get() = state.dotPath
+        set(value) {
+            state.dotPath = value
         }
 
     var makePath: String

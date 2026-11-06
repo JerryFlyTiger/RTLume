@@ -6704,7 +6704,112 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - **E** 執行核心＋入口＋通知（D5、D6）。
   - **F** 真 yosys＋dot 測試、`check-real-server-tests.sh`、`gate.sh`、`gate.test.sh`、`gate.yml`（`apt-get install -y graphviz`）、README；runIde 冒煙。CI yosys 0.33 的 `write_json`／`fsm_*` 在這刀才驗得到。
   - 順序：A1、A2、B 平行 → C → D → E → F。
-- **接手點（2026-11-05，context 過 150K）**：沒有背景任務、沒有 unstaged 產品碼。下一步：寫 `logs/m23/spec-common.md`（執行紀律沿用 `logs/m22/spec-common.md:39-54`）、`spec-A1.md`、`spec-A2.md`、`spec-B.md`，三個 implementer 平行派出（背景，各自 scratchpad 子目錄，不准 `git add`）。
+- 2026-11-05 第二個 session：寫好 `logs/m23/spec-common.md`、`spec-A1.md`、`spec-A2.md`、`spec-B.md`。
+  - 主對話自己寫了 `plugin/src/main/kotlin/dev/rtlume/schematic/DotCommon.kt`（`DotPalette`、`DotNodeInfo`、`DotGraph`、`DotText`），讓 A1、A2 能平行。**這個檔沒人冷讀過**，要跟 A 批一起送審。A1 可改它，A2、B 不准改。
+  - A2 規格裡的 TRANS_TABLE 欄位排列（每筆從高位：state_in、ctrl_in、state_out、ctrl_out）是主對話用 `fsm_info` 反推的，要 A2 用標準答案驗。
+  - A1、A2、B 三個 implementer 平行派出（背景）。
+- ✅ A1、A2、B 交件（2026-11-05）。主對話重跑三刀測試全綠（`logs/m23/batch1-main-test.log`；gradle 只印失敗，測試數看各刀 mutation log）。
+  - A1 偏離規格：`$paramod` 也當 instance；參數 `s32'…` 解碼成十進位；output port 吃常數也畫常數節點；邊標籤取 bits 最少的覆蓋 netname。
+  - A2：TRANS_TABLE 排列驗證正確；非同步 reset 在 `ARST`；ctrl_in 可能是隱藏 net。
+  - B：拿掉 `tearDown` 清 `dotPath` 沒有測試察覺（已知缺口）。
+  - 已 `git add -A`，diff 存 `logs/m23/batch1.diff`。兩個 reviewer 平行冷讀中（A1＋B＋`DotCommon.kt`；A2）。
+- ✅ 冷讀第 1 輪交差：`logs/m23/batch1-review-round1-A1B.md`、`batch1-review-round1-A2.md`（含 mutation 表與缺口表）。reviewer 實驗 `.sv` 已搬到 `logs/m23/review-files/{A1,A2}/`。
+  - 沒有解錯的 bug。A2 轉移表經 8 組實驗逐筆對 `fsm_info`。`DotText` 跳脫用真 dot 驗過正確。B 刀沒問題。
+  - **reviewer 的 mutation 表主對話還沒跑**。修復後行號會變，修完一起跑（預期紅表＋缺口表補測後應紅）。
+- 主對話決定（2026-11-05，修復第 1 輪範圍；兩個 implementer 平行：A1 側、A2 側，檔案不重疊）：
+  - 共用（**主對話先改 `DotCommon.kt` 再派工**）：`DotNodeInfo` 加 `kind`（PORT／CELL／INSTANCE／CONST／STATE，預設值讓舊呼叫可編譯）與 `type: String?`（cell type）。`quoted` KDoc 註明只對 escString（label）round-trip；`rtl_*` 屬性讀回會雙反斜線，D 以 `DotGraph.nodes` 為準。補 `\n`、`\r` 測試（A1 側）。
+  - 共用命名規則（A1 F6＋A2 F9 統一）：bit 的顯示名在可見 netname 中依序取「是 module port」→「bits 最少」→「JSON 順序」。A1 邊標籤與 A2 ctrl_in 都用這條。
+  - A1 側：
+    - 發現 1：沒有 `port_directions` 的 cell，port 標 `name?`；當作「備援 driver」（net 沒有已知 driver 時才用），邊用 `style=dashed`；`SchematicResult.Ok` 帶 `notes`（例：`m0 (mystery): port directions unknown`）。E 不加 `hierarchy -check`。
+    - 發現 2：port 節點標籤處理 offset／upto，補測試。
+    - 發現 4：`YosysSrcLocation` KDoc 寫 endColumn exclusive；行號或欄號 0 回 null。
+    - 發現 5：`DEFAULT_MAX_CELLS` 降到 1000。E 刀 dot 必須 timeout＋取消。
+    - 發現 8：`rawModule` 回 `deepCopy()`；填 `kind`／`type`。
+    - 發現 9：`toInt()` 超長位寬改成不丟例外（顯示原字串）；設定頁 KDoc 加 dot；comment 改「used by Show Schematic and Show State Machines」；`SchematicDotTest.kt:94` 改用 type 找 adff。冗餘 `contiguous` 不動。
+    - 缺口全補：inout driver、driver 優先序、純 instance 樣式、常數 `rtl_src`／penwidth、offset／upto／單 bit／非連續標籤、寬度不同的別名、配色斷言要指定屬性（`color=`／`fontcolor=` 等）、`strMap` 非原始值。`testOutputIsStable` 留著但不算防禦。
+  - A2 側：
+    - F1 補 fixture `wide.sv`；F2 補 `syncdone.sv`，FsmDotTest 斷言 `rtl_start -> s1` 且只有 s1 雙圈。
+    - F3：沒有 enum 名稱時，狀態名用 Verilog 常數形式 `2'b10`（對得上 localparam 值），不用 `S<index>`。
+    - F4：`FsmMachine` 加 `resetIsGuessed = asyncReset == null`；猜測的 reset 起點箭頭用 `style=dashed`。
+    - F6 缺口全補（`rtl_name` 跳脫、起點箭頭色、配色指定屬性、fontsize、`?$i` fallback、無 reset 分支）。
+    - F7：補 `:169`、`:157` 測試，其餘接受不可驗。
+    - F8：`STATE_RST` 全 1 或超出範圍 → 當「沒有 reset」不當錯；`CTRL_IN_WIDTH == 0` 時缺 `CTRL_IN` 當空。
+    - F10：同一對狀態的條件聯集涵蓋全部輸入組合（ctrl_in 寬度 ≤ 12 時窮舉）→ 標籤空字串（無條件）。隱藏 net 名稱照原樣（不修，記錄）。
+    - F11：`STATE_BITS > 0`、`STATE_NUM ≤ 4096` 守衛。F12：解碼 `ARST_POLARITY`。填 `kind = STATE`。
+  - 留給後面刀的事實：
+    - E：A2 F5 的三種漏偵測（狀態暫存器連到 port、self-resetting、各分支各自 sync reset）寫進「找不到 FSM」通知；`-ignore-self-reset` 0.33 未驗，先不加。dot 必須 timeout＋取消（發現 5）。
+    - D：`-Tjson` 有匿名 subgraph（`%1`）要略過；不讀 `rtl_*`；`YosysSrc` endColumn exclusive。
+- 2026-11-05 第三個 session：主對話改好 `DotCommon.kt`（`DotNodeKind`、`kind`／`type`、`quoted` KDoc；**未冷讀，跟修復批一起送審**）。A1 側拆成兩刀，規格 `logs/m23/spec-fix1-A1a.md`（SchematicDot）、`spec-fix1-A1b.md`（YosysSrc、YosysNetlist、設定頁、`DotTextTest`）、`spec-fix1-A2.md`。三個 implementer 平行派出（背景，不准 `git add`）。
+- ✅ A1b 交件：五個測試類別全綠（`logs/m23/fix1-A1b.log`），7 條 mutation 全紅（`fix1-A1b-mut.log`）。多擋了終點欄 0。
+  - 留給 D 刀的事實：`dot -Tjson` 讀回的 label 換行是字面 `\n` 兩個字元，不是控制字元；SVG 才是兩行。
+- ✅ A1a 交件：測試全綠（`logs/m23/fix1-A1a.log`），新增 20 個測試、約 35 條 mutation 全紅。新 fixture `mystery`、`alias`。
+  - 偏離：未知方向的腳同時是 sink 與備援 driver 時會畫自環，加了略過。產品檔與測試檔是用 python 腳本改的（違反只用 Edit／Write，檔案不重疊所以沒撞到）。
+  - 它自報的缺口：常數接到未知方向的腳沒有專屬測試；notes 順序沒單獨測。
+- ✅ A2 交件：`fsm.*` 42 個測試全綠，27 條 mutation 全紅。F2 起點箭頭本來就對，只缺測試。`testEdgesAreMergedPerStatePair` 的 `s1 -> s0` 標籤因 F10 變空字串（`!rst`＋`rst`）。F11 守衛測試特意造「拿掉守衛才會 Ok」的輸入。也用了 python 改檔。
+- ✅ 主對話重跑：`dev.rtlume.schematic.*`＋`settings.*`＋`exec.RtlumeExecutablePathResolverTest` 共 153 測試、0 失敗（`logs/m23/fix1-main-test.log`）。無殘留程序。
+- 主對話跑兩份冷讀第 1 輪 mutation 表（65 條，行號已重對；腳本 `logs/m23/fix1-mut.py`，結果 `logs/m23/fix1-main-mutations.log`，每行 `id 狀態 紅的測試`）。
+  - 已知作廢／改寫：A-M23（rawModule 已改 deepCopy，A1b 有新測試）、B-M29／M30／M34／M35（B 刀程式未變，第一批 B 已跑過）、F-M10（STATE_RST 超範圍改成「沒有 reset」）。F-M20 改成「hidden 當可見 net 競爭」。
+  - ✅ 結果：65 條全紅，沒有 GREEN。F-M16 第一版寫法編譯不過（smart cast），改成 `nameOf(arst)` 換 `null` 後重跑變紅。跑完 `cmp` 確認原始檔都還原。
+- 冷讀第 2 輪派工時要點名給 reviewer：
+  - 三個 implementer 都用 python 腳本改檔（違反只用 Edit／Write），檔案不重疊但請留意內容完整性。
+  - `DotCommon.kt` 是主對話自己改的。
+  - A1a 自環略過（`SchematicDot.kt:172`）、未知方向腳的備援 driver；A2 的 `coversAll`、`BitNames` 新命名規則、`STATE_RST` 處理、`bitsParam`。
+  - `YosysFsmDecoder.kt:142` 有 `val rawName =(` 排版小瑕疵。
+- 2026-11-05 第四個 session：修復批存成 `logs/m23/fix1.diff`（全部）、`fix1-A1.diff`（A1 側＋`DotCommon.kt`＋未追蹤新檔）、`fix1-A2.diff`（FSM 側＋新 fixture）。兩個 reviewer 平行冷讀第 2 輪（背景；不准跑 gradle，實驗只在 scratchpad `review2-A1/`、`review2-A2/`）。
+- ✅ 冷讀第 2 輪交差：`logs/m23/fix1-review-round2-A1.md`、`fix1-review-round2-A2.md`（實驗檔 `review-files/round2-{A1,A2}/`）。沒有解錯正常 yosys 輸出的 bug；python 改檔內容完整。修復第 1 批已 `git add -A`（冷讀過）。
+- 主對話決定（修復第 2 輪，規格 `logs/m23/spec-fix2-A1.md`、`spec-fix2-A2.md`，兩個 implementer 平行，背景，不准 `git add`）：
+  - A1 修：F1 cell `inout` 腳當備援 driver（dashed＋note）；F2 兩端都未知 → `dir=none`；F3 備援 driver 不連回同一個 cell（真回饋環照畫）；F4 `quoted` KDoc 改正；F5 CAPTURE 措辭；F6 vacuous `all`；G1、G2 補測試；F12 KDoc。
+  - A1 不修：F7 效能、F8 直通 port 標籤取 JSON 順序、F9 `kind` 預設值、F10、F11、G6 不可觀測、G7 近似等價。
+  - A2 修：`MAX_TRANSITIONS = 65536`；`STATE_RST` ≥ 2^32 測試；`missing CTRL_IN` 訊息斷言；`coversAll` v=0 與混合寬度測試；`alias_fsm` 對 `fsm_info`；`STATE_NUM_LOG2` 守衛；G10 單元測試；`val rawName =(` 排版。
+  - A2 不修：發現 5（命名不分 port 方向，要動共用規則）、`x` 字元處理不一致、G5／G9 等價、G7／G8 價值低、G11 不可驗。
+- ✅ fix2-A1 交件（約 45 次呼叫）：4 類別 67 測試全綠（`logs/m23/fix2-A1.log`），10 條 mutation 全紅（M9 第一次存活，補 `testInoutDriverIntoUnknownPinKeepsArrow` 後紅）。新 fixture `inout`、`chain`、`fb`、`loop`（untracked）。
+  - 規格不符：真回饋環是 `$mux` Y 接回自己的 **A**（不是 B）；邊標籤是 `y`。`chain` 的 `dir=none` 邊是 `alast:p0 -> zsrc:p1`。
+  - 偏離：`fb.sv` 用 `sed -i.b` 加 `(* keep *)`（只動 fixture）；要確認沒留 `fb.sv.b`。
+- ✅ fix2-A2 交件（31 次呼叫）：`fsm.*` 全綠（`logs/m23/fix2-A2.log`；它讀不到 XML，沒有確切測試數）。
+  - 產品：`MAX_TRANSITIONS = 65536`；`STATE_NUM_LOG2` 守衛；KDoc 改「state and transition counts are capped before any list is built」；`val rawName = (`。`FsmDot.kt` 沒改。
+  - 測試：`testTransitionCountLimit`（65537 Error／65536 Ok）、`testStateNumLog2MustIndexAllStates`、`STATE_RST` 33 位、`missing CTRL_IN` 訊息、`alias_fsm` 3 狀態 7 列對上 info、`testBitNameRule` case 6、`coversAll` 兩筆。`testSizeGuards` 三筆因 LOG2 守衛調整了 `STATE_NUM_LOG2`。
+  - mutation 全紅，除了：`maxOf`→`minOf`（等價：混合寬度兩者都回 false，不修）；`1 shl`→`2 shl`（邊界沒測到）；`stateNum > 1 &&`、`stateLog2 < 13 &&` 拿掉不紅。
+  - 偏離：mutation 腳本用 `perl -pi` 改產品檔（`cp` 還原，`cmp` 確認過）。
+- 主對話自己改了兩處（**沒跑過測試、沒冷讀，屬修復第 2 批**）：
+  - `YosysFsmDecoder.kt` LOG2 守衛拿掉多餘的 `stateNum > 1 &&`。`stateLog2 < 13` 保留：Kotlin `shl` 只取移位數低 5 位，`1 shl 32 == 1`，這個條件才是防溢位（implementer 說它多餘是錯的）。
+  - `YosysFsmDecoderTest.kt` `testStateNumLog2MustIndexAllStates` 加 `NUM=3, LOG2=1` → Error（擋 `1 shl`→`2 shl`）。要確認這筆不是因為別的原因 Error（跑 `2 shl` mutation 要紅）。
+- **接手點**（2026-11-05 第四個 session 到 150K 停在這裡）：
+  1. 新 fixture 還是 untracked（`schematic/{chain,fb,inout,loop}.{sv,json}`）：`git add -N` 讓它們進 `git diff`。
+  2. 重跑 `dev.rtlume.schematic.*`＋`settings.*`＋`exec.RtlumeExecutablePathResolverTest`。
+  3. 寫 `logs/m23/fix2-mut.py`（照 `fix1-mut.py` 的格式：字串替換、`bak/` 備份、trap 還原、讀 XML）。內容：`fix1-review-round2-A1.md` 的 R2-01–R2-47、`fix1-review-round2-A2.md` 的 D1–D17、R1–R23，加主對話那條 `2 shl`。行號已變，要用目前程式碼的字串。注意 R2-24（自環略過）、R2-25／26（dashed 條件）、R2-09／10／11（備援 pass）在 fix2-A1 已改寫，要對新程式重設計。
+  4. 修復第 2 批（`git diff`，含主對話那兩處）送冷讀第 3 輪，只給尾段，點名：主對話那兩處、`fb.sv` 用 `sed -i` 改、A2 用 `perl -pi` 跑 mutation。
+
+- 2026-11-06 第五個 session（接手點 1–3 完成）：
+  - fixture 已 `git add -N`；`fb.sv.b` 沒有殘留。基準 163 測試綠（`logs/m23/fix2-main-test.log`）。
+  - mutation 114 條（`logs/m23/fix2-mut-table.py`＋`fix2-mut.py`，結果 `fix2-main-mutations.log`）：113 紅，1 綠。`M-2shl` 紅在 `testStateNumLog2MustIndexAllStates`，主對話那筆測試成立。
+  - 綠的是 `M-lt13`（拿掉 `stateLog2 < 13`）。主對話在同一測試補 `NUM=3, LOG2=32` → Ok，重跑轉紅（`fix2-main-mutations-rerun.log`）。這筆**未冷讀**，要點名。
+  - runner 改成解析 gradle 主控台的 `類別 > 測試 FAILED`，不讀 `build/`（auto mode 下 Bash 碰 `build/` 會被拒）。
+  - 尾段存成 `logs/m23/fix2.diff`，冷讀第 3 輪派出。
+
+- ✅ 冷讀第 3 輪交差（`logs/m23/fix2-review-round3.md`）：產品程式沒有 bug。fixture 全部由目前的 `.sv` 重現；114 條原字串都還在，沒有 mutation 殘留；`quoted` KDoc 實測正確；yosys 寫的 LOG2 一律 ≥ ceil_log2(NUM)，守衛不會誤殺。修復第 2 批已 `git add -A`（冷讀過）。
+- 主對話決定（修復第 3 輪，一個 implementer，不准 `git add`；規格 `logs/m23/spec-fix3.md`）：
+  - 修 F1：`NUM=4096, LOG2=11` → Error；`NUM=3, LOG2=31` → Ok；LOG2 錯誤斷言訊息。
+  - 修 F2：`stateLog2 < 31`，只防移位環繞，不依賴 `MAX_STATES`。
+  - 修 F3：instance inout 腳被真 driver 驅動的單元測試。
+  - 修 F4：note 改中性說法 `inout pins may be drawn as drivers`（note 只看有沒有 inout 腳，不看實際有沒有當 driver）。
+  - 不修 F5／N-06：輸出是決定性的，符合「只依賴 JSON 順序」，兩種方向都是合理猜測。
+  - 不修 F6：`inout -> inout` 的箭頭是視覺小事，要動 `Driver` 欄位，不值得。
+  - 不修 F7：`bitsParam` 在 `n == 0` 放過非零 JSON 數字，只有畸形輸入才碰到，而且只是少報錯。
+  - 收尾由主對話跑 N-02、N-03、N-05 對應的 mutation，再把尾段送第 4 輪。
+
+- 修復第 3 輪 implementer 已派出（背景，2026-11-06）。**接手點**：
+  1. 它交件後主對話重跑 `dev.rtlume.schematic.*`。
+  2. 主對話跑 mutation（`fix2-mut.py` 的表加三條）：LOG2 條件 `< 31` → `< 32`（對 `NUM=3, LOG2=31`）、`< 31` → `< 11`（對 `NUM=4096, LOG2=11`）、`SchematicDot.kt` sink 迴圈 `if (cp.isOutput) continue` → `if (cp.isOutput || cp.inout) continue`（對新單元測試）。表裡 `M-log2`、`M-lt13` 的原字串也要隨 `< 31` 更新。
+  3. 把 `git diff`（第 3 批）存成 `logs/m23/fix3.diff` 送冷讀第 4 輪，只給尾段。沒有改動才收尾。
+  4. 收尾：A1、A2、B 批 commit，再開 C 刀。審查實驗檔在 `logs/m23/review-files/round3/`。
+
+- ✅ 修復第 3 輪 implementer 交件（14 次呼叫，無偏離）。主對話重跑三組測試 `BUILD SUCCESSFUL`（`logs/m23/fix3-main-test.log`）；8 條 mutation 全紅（`fix3-main-mutations.log`：N-02、N-03、N-05、N-08、M-2shl、M-log2、M-lt13、R2-19b），還原確認過。上面接手點 1、2 已完成。
+- 尾段存成 `logs/m23/fix3.diff`（104 行），冷讀第 4 輪派出。**接手點改成**：這輪若無產品／測試改動，A1、A2、B 批 commit，再開 C 刀；有改動就存新尾段再送一輪。
+
+- ✅ 冷讀第 4 輪交差（`logs/m23/fix3-review-round4.md`）：沒有東西要改，改動循環結束。它新設計的 5 條 mutation 全紅（`fix3-main-mutations2.log`）；M6 同 N-08，M7 寫法不成立沒跑。第 3 批已 `git add -A`。接著跑 `./dev/gate.sh`，過了就 commit A1＋A2＋B，再開 C 刀。
+
+- ✅ `./dev/gate.sh` 通過（`logs/m23/gate-A-B.log`），A1＋A2＋B commit（未 push，CI 留到 F 刀一起驗）。
+- **接手點**：C 刀（抽出 `yosysInvocation` 的 read 段到 `RtlumeYosysArgs.kt`，M20 字串輸出不能變、既有測試全綠），規格還沒寫。之後 D → E → F。留給後面刀的事實在上面「留給後面刀的事實」與 fix1-A1b 那幾條。mutation 工具 `logs/m23/fix2-mut.py` 可重用（解析 gradle 主控台，不讀 `build/`）。
 
 ### M8 — 淺層 PSI（有證據才做）
 

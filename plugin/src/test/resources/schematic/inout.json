@@ -1,0 +1,174 @@
+{
+  "creator": "Yosys 0.70+post (git sha1 0c11ea098be065e585a90a06e7b7da49936cf231, Release, AppleClang clang++ 21.0.0.21000334)",
+  "modules": {
+    "pad": {
+      "attributes": {
+        "src": "inout.sv:1.1-3.10"
+      },
+      "ports": {
+        "io": {
+          "direction": "inout",
+          "bits": [ 2 ]
+        },
+        "oe": {
+          "direction": "input",
+          "bits": [ 3 ]
+        },
+        "d": {
+          "direction": "input",
+          "bits": [ 4 ]
+        }
+      },
+      "cells": {
+        "$ternary$inout.sv:2$1": {
+          "hide_name": 1,
+          "type": "$mux",
+          "parameters": {
+            "WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "inout.sv:2.15-2.28"
+          },
+          "port_directions": {
+            "A": "input",
+            "B": "input",
+            "S": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ "z" ],
+            "B": [ 4 ],
+            "S": [ 3 ],
+            "Y": [ 2 ]
+          }
+        }
+      },
+      "netnames": {
+        "d": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "src": "inout.sv:1.38-1.39"
+          }
+        },
+        "io": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "src": "inout.sv:1.18-1.20"
+          }
+        },
+        "oe": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "src": "inout.sv:1.28-1.30"
+          }
+        }
+      }
+    },
+    "t4": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "inout.sv:4.1-8.10"
+      },
+      "ports": {
+        "b": {
+          "direction": "inout",
+          "bits": [ 2 ]
+        },
+        "oe": {
+          "direction": "input",
+          "bits": [ 3 ]
+        },
+        "d": {
+          "direction": "input",
+          "bits": [ 4 ]
+        },
+        "y": {
+          "direction": "output",
+          "bits": [ 5 ]
+        }
+      },
+      "cells": {
+        "$not$inout.sv:7$2": {
+          "hide_name": 1,
+          "type": "$not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000001",
+            "Y_WIDTH": "00000000000000000000000000000001"
+          },
+          "attributes": {
+            "src": "inout.sv:7.14-7.18"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 6 ],
+            "Y": [ 5 ]
+          }
+        },
+        "p0": {
+          "hide_name": 0,
+          "type": "pad",
+          "parameters": {
+          },
+          "attributes": {
+            "module_not_derived": "00000000000000000000000000000001",
+            "src": "inout.sv:6.7-6.35"
+          },
+          "port_directions": {
+            "d": "input",
+            "io": "inout",
+            "oe": "input"
+          },
+          "connections": {
+            "d": [ 4 ],
+            "io": [ 6 ],
+            "oe": [ 3 ]
+          }
+        }
+      },
+      "netnames": {
+        "b": {
+          "hide_name": 0,
+          "bits": [ 2 ],
+          "attributes": {
+            "src": "inout.sv:4.17-4.18"
+          }
+        },
+        "bus": {
+          "hide_name": 0,
+          "bits": [ 6 ],
+          "attributes": {
+            "src": "inout.sv:5.8-5.11"
+          }
+        },
+        "d": {
+          "hide_name": 0,
+          "bits": [ 4 ],
+          "attributes": {
+            "src": "inout.sv:4.36-4.37"
+          }
+        },
+        "oe": {
+          "hide_name": 0,
+          "bits": [ 3 ],
+          "attributes": {
+            "src": "inout.sv:4.26-4.28"
+          }
+        },
+        "y": {
+          "hide_name": 0,
+          "bits": [ 5 ],
+          "attributes": {
+            "src": "inout.sv:4.46-4.47"
+          }
+        }
+      }
+    }
+  }
+}

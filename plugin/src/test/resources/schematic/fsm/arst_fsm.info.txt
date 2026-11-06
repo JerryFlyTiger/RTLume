@@ -1,0 +1,33 @@
+
+8. Executing FSM_INFO pass (dumping all available information on FSM cells).
+
+FSM `$fsm$\st$13' from module `arst_fsm':
+-------------------------------------
+
+  Information on FSM $fsm$\st$13 (\st):
+
+  Number of input signals:    1
+  Number of output signals:   4
+  Number of state bits:       2
+
+  Input signals:
+    0: \go
+
+  Output signals:
+    0: \busy
+    1: $0\st[1:0] [0]
+    2: $0\st[1:0] [1]
+    3: $procmux$9_CMP
+
+  State encoding:
+    0:       2'00  <RESET STATE>
+    1:       2'10
+    2:       2'01
+
+  Transition Table (state_in, ctrl_in, state_out, ctrl_out):
+      0:     0 1'0   ->     0 4'1000
+      1:     0 1'1   ->     2 4'1010
+      2:     1 1'-   ->     0 4'0000
+      3:     2 1'-   ->     1 4'0101
+
+-------------------------------------

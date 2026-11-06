@@ -1,0 +1,114 @@
+{
+  "creator": "Yosys 0.70+post (git sha1 0c11ea098be065e585a90a06e7b7da49936cf231, Release, AppleClang clang++ 21.0.0.21000334)",
+  "modules": {
+    "$paramod\\pleaf\\W=s32'00000000000000000000000000000100": {
+      "attributes": {
+        "dynports": "00000000000000000000000000000001",
+        "hdlname": "pleaf",
+        "src": "param.sv:1.1-3.10"
+      },
+      "parameter_default_values": {
+        "W": "00000000000000000000000000000100"
+      },
+      "ports": {
+        "i": {
+          "direction": "input",
+          "bits": [ 2, 3, 4, 5 ]
+        },
+        "o": {
+          "direction": "output",
+          "bits": [ 6, 7, 8, 9 ]
+        }
+      },
+      "cells": {
+        "$not$param.sv:2$2": {
+          "hide_name": 1,
+          "type": "$not",
+          "parameters": {
+            "A_SIGNED": "00000000000000000000000000000000",
+            "A_WIDTH": "00000000000000000000000000000100",
+            "Y_WIDTH": "00000000000000000000000000000100"
+          },
+          "attributes": {
+            "src": "param.sv:2.14-2.16"
+          },
+          "port_directions": {
+            "A": "input",
+            "Y": "output"
+          },
+          "connections": {
+            "A": [ 2, 3, 4, 5 ],
+            "Y": [ 6, 7, 8, 9 ]
+          }
+        }
+      },
+      "netnames": {
+        "i": {
+          "hide_name": 0,
+          "bits": [ 2, 3, 4, 5 ],
+          "attributes": {
+            "src": "param.sv:1.54-1.55"
+          }
+        },
+        "o": {
+          "hide_name": 0,
+          "bits": [ 6, 7, 8, 9 ],
+          "attributes": {
+            "src": "param.sv:1.78-1.79"
+          }
+        }
+      }
+    },
+    "ptop": {
+      "attributes": {
+        "top": "00000000000000000000000000000001",
+        "src": "param.sv:4.1-6.10"
+      },
+      "ports": {
+        "x": {
+          "direction": "input",
+          "bits": [ 2, 3, 4, 5 ]
+        },
+        "y": {
+          "direction": "output",
+          "bits": [ 6, 7, 8, 9 ]
+        }
+      },
+      "cells": {
+        "u_p": {
+          "hide_name": 0,
+          "type": "$paramod\\pleaf\\W=s32'00000000000000000000000000000100",
+          "parameters": {
+          },
+          "attributes": {
+            "src": "param.sv:5.18-5.35"
+          },
+          "port_directions": {
+            "i": "input",
+            "o": "output"
+          },
+          "connections": {
+            "i": [ 2, 3, 4, 5 ],
+            "o": [ 6, 7, 8, 9 ]
+          }
+        }
+      },
+      "netnames": {
+        "x": {
+          "hide_name": 0,
+          "bits": [ 2, 3, 4, 5 ],
+          "attributes": {
+            "src": "param.sv:4.31-4.32"
+          }
+        },
+        "y": {
+          "hide_name": 0,
+          "bits": [ 6, 7, 8, 9 ],
+          "attributes": {
+            "src": "param.sv:4.53-4.54"
+          }
+        }
+      }
+    }
+  }
+}
