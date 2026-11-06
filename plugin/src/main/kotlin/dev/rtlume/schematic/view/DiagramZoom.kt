@@ -14,7 +14,10 @@ object DiagramZoom {
     fun clamp(z: Double): Double = if (z.isNaN()) 1.0 else z.coerceIn(MIN, MAX)
 
     /** Each wheel notch multiplies by 1.1; a negative [notches] (wheel up) zooms in. */
-    fun step(z: Double, notches: Int): Double = clamp(z * NOTCH.pow(-notches))
+    fun step(z: Double, notches: Int): Double = step(z, notches.toDouble())
+
+    /** Same as the Int overload, for precise wheels (trackpads) that report fractions of a notch. */
+    fun step(z: Double, notches: Double): Double = clamp(z * NOTCH.pow(-notches))
 
     /**
      * Zoom that fits the whole document into the view, never magnifying beyond 1.0. Any size <= 0 gives 1.0.

@@ -70,4 +70,70 @@ class DiagramNavigationTest : TestCase() {
     fun testTooltipWithoutTypeIsName() {
         assertEquals("clk", diagramTooltip(info(null, null, "clk")))
     }
+
+    fun testOffsetAsciiLineAndColumn() {
+        val text = "abc\ndefgh\nij"
+        assertEquals(4 + 2, diagramOffset(text, 1, 2))
+        assertEquals(0, diagramOffset(text, 0, 0))
+        assertEquals(10, diagramOffset(text, 2, 0))
+    }
+
+    fun testOffsetCountsBytesNotCharsAfterChinese() {
+        // "中文" is 3 bytes per character: byte 6 is the 'x' at char index 2.
+        val text = "中文x = 1;\n"
+        assertEquals(2, diagramOffset(text, 0, 6))
+        // a byte offset inside a character lands before that character
+        assertEquals(1, diagramOffset(text, 0, 4))
+    }
+
+    fun testOffsetSurrogatePairIsFourBytes() {
+        val text = "😀x" // U+1F600, 4 bytes in UTF-8, 2 chars
+        assertEquals(2, diagramOffset(text, 0, 4))
+    }
+
+    fun testOffsetTabIsOneByte() {
+        val text = "a\n\t\tfoo\n"
+        assertEquals(2 + 2, diagramOffset(text, 1, 2))
+    }
+
+    fun testOffsetColumnPastLineEndIsCutToLineEnd() {
+        val text = "ab\ncd\n"
+        assertEquals(2, diagramOffset(text, 0, 99))
+        assertEquals(5, diagramOffset(text, 1, 99))
+    }
+
+    fun testOffsetLinePastEndOfFileIsEndOfText() {
+        val text = "ab\ncd"
+        assertEquals(text.length, diagramOffset(text, 7, 3))
+        assertEquals(text.length, diagramOffset(text, -1, 0))
+        assertEquals(0, diagramOffset("", 0, 5))
+        assertEquals(0, diagramOffset("", 3, 5))
+    }
+
+    fun testOffsetCrLfLineEndsAreNotColumns() {
+        val text = "ab\r\ncd\r\n"
+        assertEquals(2, diagramOffset(text, 0, 5))
+        assertEquals(4 + 1, diagramOffset(text, 1, 1))
+    }
+
+    fun testOffsetUtf8LengthBoundaries() {
+        // (code point, UTF-8 byte length): each side of the 1/2, 2/3 and 3/4 byte boundaries
+        val cases = listOf(0x7F to 1, 0x80 to 2, 0x7FF to 2, 0x800 to 3, 0xFFFF to 3, 0x10000 to 4)
+        for ((cp, len) in cases) {
+            val s = String(Character.toChars(cp))
+            val text = s + "x"
+            val hex = Integer.toHexString(cp)
+            // a column of exactly the character's byte length lands right after it, one byte less lands before it
+            assertEquals("U+$hex whole", s.length, diagramOffset(text, 0, len))
+            assertEquals("U+$hex inside", 0, diagramOffset(text, 0, len - 1))
+            assertEquals("U+$hex plus x", s.length + 1, diagramOffset(text, 0, len + 1))
+        }
+    }
+
+    fun testOffsetNonUtf8CharsetCountsItsOwnBytes() {
+        // In ISO-8859-1 'é' is one byte, in UTF-8 two.
+        val text = "éx"
+        assertEquals(1, diagramOffset(text, 0, 1, Charsets.ISO_8859_1))
+        assertEquals(0, diagramOffset(text, 0, 1, Charsets.UTF_8))
+    }
 }

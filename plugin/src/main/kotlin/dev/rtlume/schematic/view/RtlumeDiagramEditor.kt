@@ -16,13 +16,17 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.LightVirtualFile
 import com.intellij.ui.JBColor
 import com.intellij.ui.components.JBLabel
+import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
 import dev.rtlume.schematic.DotNodeInfo
 import dev.rtlume.schematic.DotPalette
+import java.awt.BorderLayout
+import java.awt.FlowLayout
 import java.beans.PropertyChangeListener
 import java.nio.file.Path
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.swing.BoxLayout
+import javax.swing.JButton
 import javax.swing.JComponent
 import javax.swing.JPanel
 
@@ -98,17 +102,37 @@ class RtlumeDiagramEditorProvider : FileEditorProvider, DumbAware {
     override fun acceptRequiresReadAction(): Boolean = false
 
     override fun createEditor(project: Project, file: VirtualFile): FileEditor =
-        RtlumeDiagramEditor(file as RtlumeDiagramFile)
+        RtlumeDiagramEditor(file as RtlumeDiagramFile, project)
 
     override fun getEditorTypeId(): String = DIAGRAM_EDITOR_TYPE_ID
 
     override fun getPolicy(): FileEditorPolicy = FileEditorPolicy.HIDE_DEFAULT_EDITOR
 }
 
-class RtlumeDiagramEditor(private val diagramFile: RtlumeDiagramFile) : UserDataHolderBase(), FileEditor {
-    private val panel = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+/**
+ * [navigate] receives a click on a node that has a source position; the default opens the file in [project].
+ */
+class RtlumeDiagramEditor(
+    private val diagramFile: RtlumeDiagramFile,
+    project: Project,
+    navigate: (DiagramTarget) -> Unit = { navigateToDiagramTarget(project, it) },
+) : UserDataHolderBase(), FileEditor {
+    private val panel = JPanel(BorderLayout())
+    private val north = JPanel().apply { layout = BoxLayout(this, BoxLayout.Y_AXIS) }
+    private val canvas = RtlumeDiagramCanvas(navigate)
 
     init {
+        north.border = JBUI.Borders.empty(8)
+        val toolbar = JPanel(FlowLayout(FlowLayout.LEFT)).apply {
+            add(JButton("Fit").apply { addActionListener { canvas.fitAndResetScroll() } })
+            add(JButton("100%").apply { addActionListener { canvas.actualSize() } })
+        }
+        val top = JPanel(BorderLayout()).apply {
+            add(toolbar, BorderLayout.NORTH)
+            add(north, BorderLayout.CENTER)
+        }
+        panel.add(top, BorderLayout.NORTH)
+        panel.add(JBScrollPane(canvas), BorderLayout.CENTER)
         rebuild()
         ApplicationManager.getApplication().messageBus.connect(this)
             .subscribe(
@@ -125,20 +149,20 @@ class RtlumeDiagramEditor(private val diagramFile: RtlumeDiagramFile) : UserData
 
     private fun rebuild() {
         val d = diagramFile.diagram
-        panel.removeAll()
-        panel.border = JBUI.Borders.empty(8)
-        panel.add(JBLabel(DIAGRAM_SCOPE_NOTE))
-        panel.add(JBLabel(d.title))
-        for (n in d.notes) panel.add(JBLabel(n))
-        panel.revalidate()
-        panel.repaint()
+        north.removeAll()
+        north.add(JBLabel(DIAGRAM_SCOPE_NOTE))
+        north.add(JBLabel(d.title))
+        for (n in d.notes) north.add(JBLabel(n))
+        north.revalidate()
+        north.repaint()
+        canvas.setDiagram(d)
     }
 
     override fun getFile(): VirtualFile = diagramFile
 
     override fun getComponent(): JComponent = panel
 
-    override fun getPreferredFocusedComponent(): JComponent? = null
+    override fun getPreferredFocusedComponent(): JComponent? = canvas
 
     override fun getName(): String = "Diagram"
 

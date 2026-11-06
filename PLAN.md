@@ -6862,6 +6862,31 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 留給 F 刀：在 `lookAndFeelChanged` 印事件序號與 `isBright()`（Switch Theme 路徑已查 bytecode，順序沒問題；Settings 面板與 OS 同步沒查）。
 - ✅ 冷讀第 4 輪（`logs/m23/fix-D2c-review-round4.md`）：沒有必修項，沒有要改的，**C、D1、D2a 收斂**，全部 staged。補充 mutation B 紅（`fix-D2c-main-mutations.log` 末行）。`./dev/gate.sh` 通過（`logs/m23/gate-C-D2a.log`，IU、PY Compatible），C＋D1＋D2a commit（未 push，CI 留到 F 刀）。
 - D2b 太大，拆成 D2b1（畫布、渲染、縮放、拖曳、點擊、版面）與 D2b2（產品 `navigate`、hover、工具列），切法寫在 `logs/m23/spec-D2b.md` 開頭。
+- ✅ D2b1 交件（`logs/m23/D2b1.diff`，intent-to-add，**未冷讀**）：`RtlumeDiagramCanvas.kt`、`RtlumeDiagramCanvasTest.kt`（11 條）、editor 改 `BorderLayout`。verifyPlugin 兩產品 Compatible，沒有 unresolved（`D2b1-verify.log`）。6 條 mutation 全紅。主對話重跑綠（`D2b1-main-test.log`）。
+  - 實測與規格不符：headless 下 `validate()` 不做事，`setZoom` 改用 `JScrollPane.doLayout()`＋`viewport.doLayout()`。滾輪有 listener 就不冒泡，無修飾鍵事件用 `convertMouseEvent`＋`dispatchEvent` 手動轉給 scroll pane。`rtl_start` 沒有盒子，測試改斷言不存在並手造盒子。
+  - 送審要點名：`setZoom`、`onWheel`；測試用 python 改兩處；`@Suppress("unused") project`；mutation 只跑 `RtlumeDiagramCanvasTest`。
+- ✅ D2b1 冷讀第 1 輪（`logs/m23/D2b1-review-round1.md`，全文含 mutation 表 R1–R18、S1–S16、G1–G8 與測試草稿）：沒有必修 bug，測試缺口多。第 1 批已 `git add`。
+  - 主對話決定（`spec-fix-D2b1.md`）：修 F1（`preciseWheelRotation`，使用者用 Mac，不等 F 刀）、L2（log）、補 T-A～T-K。L4 併進 `spec-D2b.md`。
+  - 留給 F 刀 runIde（清單在報告末「給 F 刀 runIde 要特別看的」）：L1 大圖 EDT 成本與 `isOpaque`、L3 非 overlay 捲軸留邊、L5 macOS Ctrl＋click、L6 400% 邊緣命中、L7 首幀、外掛 classloader 真的載得到 jsvg、CI 第一次跑 canvas 測試。
+- ✅ fix-D2b1 第 1 批交件並冷讀（`logs/m23/fix-D2b1.diff`、`fix-D2b1-review-round1.md`，已 staged）。沒有必修 bug。mutation 全表在 `fix-D2b1-main-mutations.log`、`fix-D2b1-mut-table.py`：R、S、P、A、N 全紅，G 全綠。
+  - 主對話補的：`testDragWithinTheSlopDoesNotPan`（A1 原本活著）、`testDragCannotPanPastTheTopLeft`（F2）、4px／5px 邊界（F3）、`doc == null` 的 log（F5）。
+  - 不修：F1 錨點取整（只在游標靠近文件左緣、觸控板小步進時漂移，舊碼根本不縮放，不是退步）**留給 F 刀 runIde 用真觸控板看**，明顯才修。F4 Int 版 `step` 保留（測試在用，N8 證明斷言守得住委派）。
+- ✅ fix-D2b1 第 2 段冷讀（`fix-D2b1-review-round2.md`）：沒有必修項，**D2b1 收斂**，全部 staged。不修 F-A（純垂直拖曳的門檻沒有案例，M2 綠）：`hypot` 只有一行，只看 x 軸不是實際會寫錯的方向。
+- ✅ D2b2 交件並冷讀（`logs/m23/D2b2.diff`、`D2b2-review-round1.md`，全文含 mutation 表 N、H、T，已 staged）。沒有產品 bug。113 條綠，verifyPlugin 兩產品 Compatible。implementer 偏離：用 python 改過 `RtlumeDiagramEditorTest.kt` 一次（冷讀確認沒誤傷）；「有 src」解讀為 `diagramTarget != null`（冷讀同意）。
+  - 修：發現 1、2（Linux CI 可能紅）、3a、3b、3c、3d、3e、3g、6、10。規格 `spec-fix-D2b2.md`，**還沒派**。
+  - 不修：3f binary 開在 offset 0（低價值）；4 通知不去重（與現有一致）；5 游標過期（下次移動就修正）；8 `\r` 分支（產品到不了，純函式有測）。
+  - 留給 F 刀 runIde：3h／9 tooltip 真的出現、不會重複；7 名字含 `<` 的節點 tooltip 是否顯示錯。
+- 2026-11-07 第十一個 session（接手點 2–5 完成）：
+  - ✅ fix-D2b2 交件（30 次呼叫，`logs/m23/fix-D2b2.diff`）。偏離：3a、3e 放在 `RtlumeDiagramCanvasTest.kt`（要測的是 canvas），冷讀同意。
+  - mutation 59 條（`D2b2-mut.py`＋`D2b2-mut-table.py`，結果 `D2b2-main-mutations.log`）：H6、N16a–c、N17、N18、N19、T6、T8 轉紅。N23 紅（拿掉 read action 測試會失敗）。
+  - 主對話發現 H8 綠（報告預期紅）：測試節點 `type` 是 null，測不出 tooltip 有接 `diagramTooltip`。補 `type = "leaf"` 與字面斷言後轉紅。
+  - 綠且在預期內：N9、N15 等價；N24、H3、T5、T5b、T13 不可觀測；N20、N22 決定不修。
+  - 冷讀第 1 輪（`fix-D2b2-review-round1.md`）沒有必修項。修 F2（測試改名 `testProductNavigateDirectoryNotifies`）、F3、F4（刪恆真斷言）、F6（KDoc）。不修：F1（只影響已失敗的路徑）、F5（`DiagramZoomTest` 守住 `anchoredOffset`）。補跑 M1–M3 全紅。
+  - 冷讀第 2 輪（`fix-D2b2-review-round2.md`，41 行）沒有要改的，**D2b 收斂**。N21、T3 重跑仍紅。
+  - `./dev/gate.sh` 通過（`logs/m23/gate-D2b.log`），D2b commit。
+  - 留給 F 刀：
+    - CI 專看 `testToolbarFitScalesToViewportAndResetsScroll`、`testToolbarHundredPercentSetsZoomToOneAndKeepsTheCentre`（scrollbar 佔空間的防線只有 Linux 能證明，round1 F7）、`RtlumeDiagramCanvasTest` 的 fit 測試（`:381`、`:458` 同型寫法沒改）。
+    - runIde 清單：`D2b1-review-round1.md` 末「給 F 刀 runIde 要特別看的」，加上 fix-D2b1 的 F1（觸控板錨點）、D2b2 的 3h、7、9。
 - D 刀拆成三刀，規格已寫：`spec-D1.md`（純邏輯）、`spec-D2a.md`（編輯器骨架、JSVG 與 provider 驗證）、`spec-D2b.md`（渲染、縮放、點擊、導覽）。順序 C → D1 → D2a → D2b，不平行（共用 gradle build 目錄）。
 - **更正 D2**：`svg_x = x+4` 只在預設 pad 成立。我們的圖有 `pad=0.2`，實測 SVG 是 `translate(14.4 51.4)`（`logs/m23/smoke-pad/`）。改成從 SVG 根 `<g>` 讀 `translate(tx ty)`：`svg_x = x+tx`、`svg_y = ty-y`。
 

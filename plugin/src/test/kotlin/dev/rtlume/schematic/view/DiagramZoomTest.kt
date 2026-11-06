@@ -5,6 +5,13 @@ import junit.framework.TestCase
 /** PLAN.md M23-D1: zoom arithmetic. */
 class DiagramZoomTest : TestCase() {
 
+    fun testStepDoubleMatchesIntAndFractionIsBetween() {
+        assertEquals(DiagramZoom.step(1.0, 1), DiagramZoom.step(1.0, 1.0), 0.0)
+        assertEquals(DiagramZoom.step(1.0, -2), DiagramZoom.step(1.0, -2.0), 0.0)
+        val half = DiagramZoom.step(1.0, 0.5)
+        assertTrue(half < 1.0 && half > DiagramZoom.step(1.0, 1))
+    }
+
     fun testClamp() {
         assertEquals(0.1, DiagramZoom.clamp(0.0), 0.0)
         assertEquals(0.1, DiagramZoom.clamp(-3.0), 0.0)

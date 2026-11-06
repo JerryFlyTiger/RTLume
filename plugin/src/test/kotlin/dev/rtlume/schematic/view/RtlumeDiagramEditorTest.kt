@@ -4,6 +4,21 @@ import com.github.weisj.jsvg.parser.LoaderContext
 import com.github.weisj.jsvg.parser.SVGLoader
 import com.github.weisj.jsvg.view.ViewBox
 import com.intellij.ide.ui.LafManager
+import com.intellij.notification.Notification
+import com.intellij.notification.Notifications
+import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.newvfs.impl.VfsRootAccess
+import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.ui.components.JBScrollPane
+import dev.rtlume.lsp.RtlumeLspNotifications
+import dev.rtlume.schematic.DotNodeInfo
+import dev.rtlume.schematic.DotNodeKind
+import java.awt.Point
+import java.awt.event.InputEvent
+import java.awt.event.MouseEvent
+import java.nio.charset.Charset
+import java.nio.file.Files
+import javax.swing.JButton
 import com.intellij.ide.ui.LafManagerListener
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.fileEditor.FileEditorManager
@@ -275,6 +290,245 @@ class RtlumeDiagramEditorTest : RtlumePlatformTestCase() {
         assertTrue(all.contains("new note"))
         assertFalse(all.contains("old note"))
         assertTrue(all.contains("Second"))
+    }
+
+    private fun canvasOf(c: Component): RtlumeDiagramCanvas? {
+        if (c is RtlumeDiagramCanvas) return c
+        if (c is Container) for (ch in c.components) canvasOf(ch)?.let { return it }
+        return null
+    }
+
+    fun testSetDiagramKeepsCanvasAndUserZoom() {
+        val e = open(RtlumeDiagramFile(diagram()))
+        val canvas = canvasOf(e.component)!!
+        assertSame(canvas, e.preferredFocusedComponent)
+        canvas.setZoom(2.5)
+        e.setDiagram(diagram("Second", listOf("new note")))
+        assertSame(canvas, canvasOf(e.component))
+        assertEquals(2.5, canvas.zoom, 0.0)
+    }
+
+    fun testDiagramReachesTheCanvas() {
+        val e = open(RtlumeDiagramFile(diagram()))
+        val canvas = canvasOf(e.component)!!
+        assertEquals(java.awt.Dimension(10, 10), canvas.preferredSize)
+        canvas.setZoom(2.5)
+        e.setDiagram(
+            RtlumeDiagram(
+                "Second", "<svg/>", DotLayout(emptyList(), 20.0, 30.0), emptyMap(), emptyList(), Path.of("."),
+                dotPaletteFor(!JBColor.isBright()),
+            ),
+        )
+        assertEquals(java.awt.Dimension(50, 75), canvas.preferredSize)
+    }
+
+    // ---- D2b2: product navigation, toolbar ----
+
+    private fun oneBoxDiagram(dir: Path, src: String?) = RtlumeDiagram(
+        "T", "<svg/>", DotLayout(listOf(DotNodeBox("n1", 0.0, 0.0, 100.0, 100.0)), 100.0, 100.0),
+        mapOf("n1" to DotNodeInfo("n1", "u1", src, DotNodeKind.CELL, "leaf")),
+        emptyList(), dir, dotPaletteFor(!JBColor.isBright()),
+    )
+
+    private fun clickCentre(c: RtlumeDiagramCanvas) {
+        for (id in listOf(MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED)) {
+            val down = if (id == MouseEvent.MOUSE_RELEASED) 0 else InputEvent.BUTTON1_DOWN_MASK
+            c.dispatchEvent(MouseEvent(c, id, System.currentTimeMillis(), down, 50, 50, 1, false, MouseEvent.BUTTON1))
+        }
+    }
+
+    /** Clicks the node of a diagram whose src is [src] in a real file with [content]; returns the caret offset. */
+    private fun caretAfterClick(content: String, charset: Charset = Charsets.UTF_8, src: (String) -> String): Int {
+        var dir: Path? = null
+        try {
+            dir = Files.createTempDirectory("rtlume-nav").toRealPath()
+            VfsRootAccess.allowRootAccess(testRootDisposable, dir.toString())
+            val file = dir.resolve("a.sv")
+            Files.write(file, content.toByteArray(charset))
+            if (charset != Charsets.UTF_8) {
+                val vf = LocalFileSystem.getInstance().refreshAndFindFileByNioFile(file)!!
+                ApplicationManager.getApplication().runWriteAction { vf.charset = charset }
+                assertEquals(charset, vf.charset)
+            }
+            val e = open(RtlumeDiagramFile(oneBoxDiagram(dir, src("a.sv"))))
+            clickCentre(canvasOf(e.component)!!)
+            var offset = -1
+            PlatformTestUtil.waitWithEventsDispatching("editor did not open", {
+                val ed = FileEditorManager.getInstance(project).selectedTextEditor
+                if (ed != null && ed.virtualFile?.name == "a.sv") offset = ed.caretModel.offset
+                offset >= 0
+            }, 20)
+            return offset
+        } finally {
+            val manager = FileEditorManager.getInstance(project)
+            manager.openFiles.firstOrNull { it.name == "a.sv" }?.let { manager.closeFile(it) }
+            deleteTempDir(dir)
+        }
+    }
+
+    private fun deleteTempDir(dir: Path?) {
+        if (dir == null) return
+        assertTrue("temp dir was not deleted: $dir", dir.toFile().deleteRecursively())
+        assertFalse(Files.exists(dir))
+    }
+
+    /**
+     * Clicks the node of a diagram whose src is [src] after [setup] prepared the temp directory, and returns the
+     * "Source file not found" notifications of our group (other notifications on the bus are ignored).
+     */
+    private fun notFoundNotificationsAfterClick(src: String, setup: (Path) -> Unit = {}): List<Notification> {
+        var dir: Path? = null
+        val notifications = mutableListOf<Notification>()
+        val disposable = Disposer.newDisposable()
+        try {
+            dir = Files.createTempDirectory("rtlume-nav").toRealPath()
+            VfsRootAccess.allowRootAccess(testRootDisposable, dir.toString())
+            setup(dir)
+            project.messageBus.connect(disposable).subscribe(
+                Notifications.TOPIC,
+                object : Notifications {
+                    override fun notify(notification: Notification) {
+                        if (notification.groupId == RtlumeLspNotifications.GROUP_ID &&
+                            notification.content.startsWith("Source file not found")
+                        ) {
+                            notifications.add(notification)
+                        }
+                    }
+                },
+            )
+            val e = open(RtlumeDiagramFile(oneBoxDiagram(dir, src)))
+            clickCentre(canvasOf(e.component)!!)
+            PlatformTestUtil.waitWithEventsDispatching("no notification", { notifications.isNotEmpty() }, 20)
+            assertNull(FileEditorManager.getInstance(project).selectedTextEditor)
+            return notifications.toList()
+        } finally {
+            Disposer.dispose(disposable)
+            deleteTempDir(dir)
+        }
+    }
+
+    fun testProductNavigateLandsOnLineAndColumn() {
+        val text = "module m;\n  wire foo;\nendmodule\n"
+        assertEquals(text.indexOf("foo"), caretAfterClick(text) { "$it:2.8-2.11" })
+    }
+
+    fun testProductNavigateConvertsBytesToCharsAfterChinese() {
+        val text = "// x\nwire 中文 = foo;\n"
+        // bytes before foo on line 2: "wire " 5 + 6 for 中文 + " = " 3 = 14 -> 1-based column 15
+        assertEquals(text.indexOf("foo"), caretAfterClick(text) { "$it:2.15-2.18" })
+    }
+
+    fun testProductNavigateTabIsOneColumn() {
+        val text = "a\n\t\twire foo;\n"
+        // two tabs = two bytes; foo starts after "wire " -> byte 7 -> 1-based column 8
+        assertEquals(text.indexOf("foo"), caretAfterClick(text) { "$it:2.8-2.11" })
+    }
+
+    fun testProductNavigateLinePastEndOfFileLandsAtTheEnd() {
+        val text = "ab\ncd\n"
+        assertEquals(text.length, caretAfterClick(text) { "$it:99.1-99.2" })
+    }
+
+    fun testProductNavigateColumnPastEndOfLineLandsAtTheLineEnd() {
+        val text = "ab\ncd\n"
+        assertEquals(text.indexOf("cd") + 2, caretAfterClick(text) { "$it:2.50-2.51" })
+    }
+
+    fun testProductNavigateMissingFileNotifies() {
+        val found = notFoundNotificationsAfterClick("nope.sv:1.1-1.2")
+        assertTrue(found.toString(), found.any { it.content.contains("nope.sv") })
+    }
+
+    fun testProductNavigateDirectoryNotifies() {
+        val found = notFoundNotificationsAfterClick("a.sv:1.1-1.2") { Files.createDirectory(it.resolve("a.sv")) }
+        assertTrue(found.toString(), found.any { it.content.contains("a.sv") })
+    }
+
+    fun testProductNavigateNotificationEscapesXmlInThePath() {
+        val found = notFoundNotificationsAfterClick("a&b.sv:1.1-1.2")
+        assertTrue(found.toString(), found.any { it.content.contains("a&amp;b.sv") })
+        assertTrue(found.toString(), found.none { it.content.contains("a&b.sv") })
+    }
+
+    fun testProductNavigateUsesTheCharsetOfTheFile() {
+        // ISO-8859-1: 'é' is one byte, so foo starts at byte 7 (1-based column 8); read as UTF-8 it would land one early
+        val text = "é wire foo;\n"
+        assertEquals(text.indexOf("foo"), caretAfterClick(text, Charsets.ISO_8859_1) { "$it:1.8-1.11" })
+    }
+
+    private fun button(c: Component, text: String): JButton? {
+        if (c is JButton && c.text == text) return c
+        if (c is Container) for (ch in c.components) button(ch, text)?.let { return it }
+        return null
+    }
+
+    fun testToolbarFitResetsScrollEvenWhenZoomIsUnchanged() {
+        val e = open(RtlumeDiagramFile(oneBoxDiagram(Path.of("."), null)))
+        val canvas = canvasOf(e.component)!!
+        // 5000 x 5000 does not fit 50 x 50 even at MIN zoom, so Fit leaves the zoom at MIN and the view scrollable
+        e.setDiagram(
+            RtlumeDiagram(
+                "Big", "<svg/>", DotLayout(emptyList(), 5000.0, 5000.0), emptyMap(), emptyList(), Path.of("."),
+                dotPaletteFor(!JBColor.isBright()),
+            ),
+        )
+        val pane = JBScrollPane(canvas)
+        pane.setSize(50, 50)
+        pane.doLayout()
+        pane.viewport.doLayout()
+        canvas.setZoom(DiagramZoom.MIN)
+        pane.doLayout()
+        pane.viewport.doLayout()
+        pane.viewport.viewPosition = Point(40, 30)
+        assertEquals(Point(40, 30), pane.viewport.viewPosition)
+        button(e.component, "Fit")!!.doClick()
+        assertEquals(DiagramZoom.MIN, canvas.zoom, 0.0)
+        assertEquals(Point(0, 0), pane.viewport.viewPosition)
+    }
+
+    fun testToolbarFitScalesToViewportAndResetsScroll() {
+        val e = open(RtlumeDiagramFile(oneBoxDiagram(Path.of("."), null)))
+        val canvas = canvasOf(e.component)!!
+        val pane = JBScrollPane(canvas)
+        pane.setSize(50, 50)
+        pane.doLayout()
+        pane.viewport.doLayout()
+        canvas.setZoom(4.0)
+        pane.doLayout()
+        pane.viewport.doLayout()
+        pane.viewport.viewPosition = Point(100, 100)
+        // the extent Fit sees is the one before the click; scrollbars may vanish once the view shrinks
+        val ext = pane.viewport.extentSize
+        button(e.component, "Fit")!!.doClick()
+        assertEquals(DiagramZoom.fit(100.0, 100.0, ext.width, ext.height), canvas.zoom, 1e-9)
+        assertEquals(Point(0, 0), pane.viewport.viewPosition)
+    }
+
+    fun testToolbarHundredPercentSetsZoomToOneAndKeepsTheCentre() {
+        val e = open(RtlumeDiagramFile(oneBoxDiagram(Path.of("."), null)))
+        val canvas = canvasOf(e.component)!!
+        assertEquals(1.0, canvas.zoom, 0.0)
+        canvas.setZoom(0.5)
+        button(e.component, "100%")!!.doClick()
+        assertEquals(1.0, canvas.zoom, 0.0)
+        // in a scroll pane the point at the centre of the visible area stays at the centre
+        val pane = JBScrollPane(canvas)
+        pane.setSize(50, 50)
+        pane.doLayout()
+        pane.viewport.doLayout()
+        canvas.setZoom(2.0)
+        pane.doLayout()
+        pane.viewport.doLayout()
+        pane.viewport.viewPosition = Point(60, 60)
+        val ext = pane.viewport.extentSize
+        // same rounding as the product (anchoredOffset), so an odd half extent does not make this differ by one
+        val expectedX = DiagramZoom.anchoredOffset(60, ext.width / 2, 2.0, 1.0) + ext.width / 2
+        val expectedY = DiagramZoom.anchoredOffset(60, ext.height / 2, 2.0, 1.0) + ext.height / 2
+        button(e.component, "100%")!!.doClick()
+        assertEquals(1.0, canvas.zoom, 0.0)
+        val pos = pane.viewport.viewPosition
+        assertEquals(expectedX, pos.x + ext.width / 2)
+        assertEquals(expectedY, pos.y + ext.height / 2)
     }
 
     fun testJsvgRendersFixtures() {
