@@ -16,11 +16,63 @@ data class YosysInvocation(
 )
 
 /**
+ * The `read_verilog` part of a yosys run (see [yosysReadCommand]): [command] is
+ * the whole command, [notes] and [errors] as in [YosysInvocation]. With a
+ * non-empty [errors] the [command] is incomplete and MUST NOT be run: the unsafe
+ * entries were left out of it, and with no source files it names no file at all.
+ */
+data class YosysRead(val command: String, val notes: List<String>, val errors: List<String>)
+
+/**
  * argv: `-Q -T` (no banner, no footer), then one `-p` per command:
- * 1. `read_verilog -sv <-D...> <-I...> <files...>` (options before the files:
- *    yosys only reads options up to the first file name);
+ * 1. `read_verilog -sv <-D...> <-I...> <files...>` (see [yosysReadCommand]);
  * 2. `hierarchy -check -top <top>`, or `-auto-top` when [topModule] is blank;
  * 3. `synth`; 4. `stat`.
+ *
+ * The caller MUST start the yosys process with [workingDirectory] as its
+ * working directory: an include directory may be written relative to it.
+ * [canonicalize] resolves symbolic links (production: `Path::toRealPath`; it
+ * may throw, then the path is not made relative).
+ *
+ * The top module must be a plain identifier, otherwise it is an error. The
+ * [YosysRead.notes] and [YosysRead.errors] of [yosysReadCommand] come first,
+ * then the error of the top module.
+ */
+fun yosysInvocation(
+    filelist: Filelist,
+    topModule: String?,
+    workingDirectory: Path,
+    canonicalize: (Path) -> Path,
+): YosysInvocation {
+    val read = yosysReadCommand(filelist, workingDirectory, canonicalize)
+    val errors = read.errors.toMutableList()
+
+    val top = topModule?.trim().orEmpty()
+    val hierarchy = if (top.isEmpty()) {
+        "hierarchy -check -auto-top"
+    } else {
+        if (!TOP_PATTERN.matches(top)) errors += "Top module '$top' is not a plain identifier."
+        "hierarchy -check -top $top"
+    }
+
+    val args = listOf(
+        "-Q", "-T",
+        "-p", read.command,
+        "-p", hierarchy,
+        "-p", "synth",
+        "-p", "stat",
+    )
+    return YosysInvocation(args, read.notes, errors)
+}
+
+/**
+ * The `read_verilog` command of a yosys run: [command] is
+ * `read_verilog -sv <-D...> <-I...> <files...>` (options before the files:
+ * yosys only reads options up to the first file name). [notes] are the ignored
+ * filelist entries, [errors] the entries that cannot be written safely, and an
+ * empty source list. The caller checks [errors] before running [command], and
+ * validates anything it adds after it (a top module name goes into the same
+ * yosys command language; a `;` would start another command).
  * Files are `filelist.files` in order, then `filelist.libfiles` (read as
  * ordinary sources; yosys has no library mode that matches `-v`), without
  * duplicates (yosys fails with "Re-definition of module" on a repeated file).
@@ -58,7 +110,6 @@ data class YosysInvocation(
  *   physical one across a symbolic link); [canonicalize] resolves those.
  *   The remainder is checked again; otherwise it is an error. Glob characters
  *   are not expanded by `-I`.
- * - The top module must be a plain identifier, otherwise it is an error.
  *
  * Include lookup: yosys looks for an `include` file next to the file that
  * contains the directive, whatever the working directory (measured: a file in
@@ -70,12 +121,11 @@ data class YosysInvocation(
  * Ignored (a note each): `libdirs`, `libexts` (no `-y` / `+libext+`),
  * `unknownArgs` (one note), and a define with an empty name.
  */
-fun yosysInvocation(
+fun yosysReadCommand(
     filelist: Filelist,
-    topModule: String?,
     workingDirectory: Path,
     canonicalize: (Path) -> Path,
-): YosysInvocation {
+): YosysRead {
     val notes = mutableListOf<String>()
     val errors = mutableListOf<String>()
 
@@ -120,22 +170,7 @@ fun yosysInvocation(
         notes += "Ignored unknown filelist arguments: ${filelist.unknownArgs.joinToString(" ")}."
     }
 
-    val top = topModule?.trim().orEmpty()
-    val hierarchy = if (top.isEmpty()) {
-        "hierarchy -check -auto-top"
-    } else {
-        if (!TOP_PATTERN.matches(top)) errors += "Top module '$top' is not a plain identifier."
-        "hierarchy -check -top $top"
-    }
-
-    val args = listOf(
-        "-Q", "-T",
-        "-p", read.joinToString(" "),
-        "-p", hierarchy,
-        "-p", "synth",
-        "-p", "stat",
-    )
-    return YosysInvocation(args, notes, errors)
+    return YosysRead(read.joinToString(" "), notes, errors)
 }
 
 private val TOP_PATTERN = Regex("[A-Za-z_][A-Za-z0-9_$]*")

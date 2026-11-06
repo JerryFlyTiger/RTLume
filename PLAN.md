@@ -6810,6 +6810,60 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 
 - ✅ `./dev/gate.sh` 通過（`logs/m23/gate-A-B.log`），A1＋A2＋B commit（未 push，CI 留到 F 刀一起驗）。
 - **接手點**：C 刀（抽出 `yosysInvocation` 的 read 段到 `RtlumeYosysArgs.kt`，M20 字串輸出不能變、既有測試全綠），規格還沒寫。之後 D → E → F。留給後面刀的事實在上面「留給後面刀的事實」與 fix1-A1b 那幾條。mutation 工具 `logs/m23/fix2-mut.py` 可重用（解析 gradle 主控台，不讀 `build/`）。
+- 2026-11-06 第六個 session：C 刀規格 `logs/m23/spec-C.md`，implementer 已派出（背景，不准 `git add`）。`TOP_PATTERN` 不公開，E 刀要驗 module 名稱時再處理。
+- ✅ C 刀交件（約 25 次呼叫）：`yosysReadCommand`＋`YosysRead`，既有測試沒改，新增 5 條，4 條 mutation 全紅。主對話重跑 `dev.rtlume.run.yosys.*` 綠（`logs/m23/C-main-test.log`）。diff 存 `logs/m23/C.diff`，冷讀（背景）與 D1 implementer（背景）同時派出。
+- ✅ C 刀冷讀第 1 輪（`logs/m23/C-review-round1.md`）：通過，第 1 批已用路徑 `git add`。主對話改尾段（`C-tail.diff`，全是 KDoc＋去掉多餘 `notes` 複製）：修發現 1、4、5、6。發現 7 不修（M20 既有缺口）。13 條 mutation 全紅（`C-main-mutations.log`，`C-mut.py`＋`C-mut-table.py`）。
+  - 留給 E 審查清單：E 要自己驗 top（`;` 注入），`errors` 非空不得執行 `command`，沿用 `-p`（引號規則只量過 `-p`）。
+- ✅ D1 交件（約 45 次呼叫）：37 測試綠，8 條 mutation 全紅。`DotLayout.kt`、`DiagramNavigation.kt`、`DiagramZoom.kt`。
+  - 事實：`rtl_start` 會出現在盒子裡但不在 `DotGraph.nodes`，檢視器要查表略過；FSM 圖沒有 `pad`（translate 4），schematic 有（14.4）；record 的 `-Tjson` 高度比 SVG 外框多約 1pt，中心相同。
+  - 偏離：`fit` 下限 clamp 到 `MIN`；`clamp(NaN)` 回 1.0；`objects` 不是陣列回 null。
+- 冷讀（C 尾段＋D1，`D1.diff`）與 D2a implementer 同時派出（背景）。
+- D2a 第一次回報：JSVG 在 compile classpath 成立（`testJsvgRendersFixtures` 過，真 IDE classloader 待 verifyPlugin＋runIde）。`openFile` 在 `BasePlatformTestCase` **選不到**自訂 provider（`TestEditorManagerImpl` 只建文字編輯器）。主對話決定：測試用 `provider.createEditor`＋`getProviderList` 恰為我們的 provider；真的被選中由 F 刀 runIde 冒煙驗。D2a implementer 接續中（背景，改測試、verifyPlugin、5 條 mutation）。implementer 用 python 改 `plugin.xml` 一處（違反只用 Edit／Write），送審要點名。`RtlumeDiagramFile.diagram` 加了 `@Volatile`（規格沒寫）。
+- ✅ D2a 交件（累計約 35 次呼叫）：`RtlumeDiagramEditor.kt`（`RtlumeDiagram`、`RtlumeDiagramFile`、provider、editor、`currentDotPalette`、`DIAGRAM_SCOPE_NOTE`）、`plugin.xml`、`RtlumeDiagramEditorTest.kt`（10 測試）。verifyPlugin 兩產品 Compatible，4 個 experimental 都是既有的，沒有 deprecated／internal／unresolved（`logs/m23/D2a-verify.log`）。5 條 mutation 全紅。主對話重跑綠（`D2a-main-test.log`）。diff 存 `logs/m23/D2a.diff`，**未冷讀**。
+  - 送審要點名：`plugin.xml` 用 python 改、測試 import 用 `sed -i` 改（違反只用 Edit／Write）；`@Volatile var diagram` 規格沒寫；`tearDown` dispose 順序；`FileEditorProviderManager` 在 `ex` package；`onThemeChanged` 的 `?.` 沒有 mutation。
+- ✅ 冷讀（C 尾段＋D1）交差（`logs/m23/D1-review-round1.md`，含 mutation 表與給 D2b 的事實）：沒有必修 bug。regex 與座標換算實測都穩。C 尾段沒有要改的，C 收斂。C 尾段＋D1 已用路徑 `git add`（冷讀過）。D2a 只有 intent-to-add，未冷讀。
+- 主對話決定（D1 修復第 1 輪，**還沒做**，一個 implementer，不准 `git add`，寫 `spec-fix-D1.md`）：
+  - 修 F1：KDoc 寫明 `mouse` 相對 viewport 左上角，附呼叫範例；測試釘語意。
+  - 修 F2：`DiagramTarget.column` KDoc 註明是 yosys byte 位移；D2b 用該行文字換算成字元位移（規格已加）。
+  - 修 F3：補三條斷言；刪死碼 `removeSuffix("!")`，`[\s,]+` 改成 `\s+`（若 dot 確實不產生逗號）。
+  - 修 F4：parser 略過 JSON `"style":"invis"`；測試 FSM fixture 沒有 `rtl_start` 盒子。D1 舊測試跟著改。
+  - 修 F7：`fit` KDoc 補一句。修 F9：補 `anchoredOffset(0,3,1.0,1.5)`→2。修 F10：拿掉多餘的 `isAbsolute` 分支。
+  - 補一條：含控制字元的 lenient JSON 能解析（釘住 Gson 行為）。
+  - 不修 F6（到不了）、F8（規格明訂）、F12（偏保守，`TOP_PATTERN` 全擋）。F11 記到 F 刀：runIde 冒煙前用舊版 dot 對照或至少 CI 真工具測試驗。
+- **接手點（2026-11-06 第六個 session，context 過 150K）**：
+  1. 工作樹狀態：C 全部與 D1 已 staged（冷讀過）。D2a（`D2a.diff`）intent-to-add，**未冷讀**。沒有背景任務。
+  2. 冷讀已回：照上面決定做 D1 修復（`spec-fix-D1.md`），之後主對話跑 `D1-review-round1.md` 的 mutation 表（照 `C-mut.py`＋`C-mut-table.py` 改，filter `dev.rtlume.schematic.view.*`），修復尾段再送冷讀，與 D2a 冷讀可同一輪。
+  3. D2a 已交件、已 `git add -N`、diff 已存：把 `logs/m23/D2a.diff` 送冷讀（未派）。
+  4. 再來 D2b（`spec-D2b.md`，呼叫 D1 的 `DiagramZoom`；座標語意以 D1 冷讀結論為準）→ E → F。
+  5. commit 時機：C、D1 冷讀收斂後可先 commit，或 D 全部收斂一起 commit；`./dev/gate.sh` 過才 commit，CI 留到 F 刀 push 後驗。
+- 2026-11-06 第七個 session：D1 修復第 1 輪交件（`spec-fix-D1.md`，約 30 次呼叫）。F1、F2、F3、F4、F7、F9、F10 都修了。主對話跑 mutation 表 60 條（`D1-mut.py`＋`D1-mut-table.py`）：58 紅，D14c、D15c 綠（`height` 分支沒測）。主對話補兩行測試後兩條都紅。`D1-main-mutations.log` 被第二次只跑兩條時蓋掉，完整 60 條的逐條結果沒留。修復尾段 `logs/m23/fix-D1.diff`（196 行，含主對話的 KDoc 排版與補測試）冷讀中，D2a 冷讀也在跑，都還沒回。D2b 等 D2a 冷讀收斂才派，兩者都動 `RtlumeDiagramEditor.kt`。
+- ✅ D2a 冷讀第 1 輪交差（`logs/m23/D2a-review-round1.md`，含 mutation 清單）：沒有必修 bug。第 1 批已用路徑 `git add`。主對話決定（`spec-fix-D2a.md`）：修 F1（`FileEditorProvider.KEY`，不行就退回）、F3＋F7＋F8（`update`＋listener＋`paletteChanged` 去重）、F5 的方向測試。F2、F4 併進 `spec-D2b.md`。不修 F8 的 `isValid`、F6(a)、F10 的 `<html>`。
+  - 留給 F 刀 runIde 冒煙：真的選到我們的編輯器（`getProvidersAsync`）；F5 手動切主題時 `isBright` 在回呼當下是否已更新（Light→Dark→Light，舊值會讓 `paletteChanged` 漏掉）；F6(b) 分頁圖示與 Register file type；F9 IU 分頁底部有沒有多餘標籤。收尾重跑 verifyPlugin（F10）。
+- ✅ D1 修復尾段冷讀（`logs/m23/fix-D1-review-round2.md`）：沒有必修 bug。第 2 批已用路徑 `git add`。主對話改第 3 批（工作樹 `git diff`，**未冷讀**）：發現 1 KDoc＋`spec-D2b.md` 改走 offset（tab 問題）、發現 2 補 1.4、發現 3 補 invis 壞 pos、發現 6 註解。不修：發現 4（只有 `FsmDot` 產生 `style=invis`，加 `filled,invis` 時才撞上）、發現 5（死碼移除，dot 不產生逗號與 `!`）、發現 7（只釘 regex）。
+- **接手點（2026-11-06 第七個 session，context 過 150K）**：
+  1. 工作樹狀態：C、D1、D1 修復、D2a 第 1 批都已 staged（冷讀過）。工作樹 `git diff` 有兩批未冷讀：
+     - D1 第 3 批：`logs/m23/fix-D1b.diff`（74 行，主對話改的，`DiagramNavigation.kt`、`DiagramZoom.kt`、`DiagramZoomTest.kt`、`DotLayoutTest.kt`）。
+     - D2a 修復：`logs/m23/fix-D2a.diff`（`RtlumeDiagramEditor.kt`、`RtlumeDiagramEditorTest.kt`）。已交件，約 19 次呼叫，implementer 自跑 5 條 mutation 全紅，F1 的 `FileEditorProvider.KEY` 路徑可行，EDT 斷言測試寫成了。主對話重跑 view 測試綠（`D1b-D2afix-main-test.log`）。沒重跑 verifyPlugin。
+       - 送審要點名：`closeFile` 後不回呼那條只有在 `closeFile` 沒 dispose editor 時才紅，沒有 mutation 驗過；`paletteChanged` 是 public 且沒有 EDT 斷言；`publishLaf` 用真 LafManager。
+  2. 下一步：
+     - 主對話重跑 `dev.rtlume.schematic.view.*`。
+     - 跑 D1 新 mutation：`D1-mut-table.py` 加 `fix-D1-review-round2.md` 的 X1、X2、X3、X9–X13、X15–X21。注意 `D1-mut.py` 開檔用 `"w"`，只跑部分條目會蓋掉 log，要換 OUT 檔名。
+     - 跑 D2a 的 M-A～M-L（`D2a-review-round1.md`，行號要對修復後的檔，照 `D1-mut.py` 改一份）。
+     - 把 `fix-D1b.diff`＋D2a 修復 diff 一起送冷讀（reviewer 不能寫檔，全文放回覆，主對話存 `logs/m23/`）。
+     - 沒有背景任務，沒有未存的決定。scratchpad 的東西都不需要（mutation 備份與暫存腳本）。
+  3. 冷讀收斂才派 D2b（`spec-D2b.md`，已含 D1、D2a 兩輪冷讀的約束）→ E → F。
+  4. commit 時機：`./dev/gate.sh` 過才 commit。CI 留到 F 刀 push 後驗。
+- 2026-11-06 第八個 session（接手點 2 完成前三項）：view 測試綠（`D1b-D2afix-main-test3.log`）。mutation 47 條（`D1b-D2a-mut.py`＋`D1b-D2a-mut-table.py`，含主對話加的 E1–E15）：45 紅，X9a、X9b 綠（三數值 viewBox 的資料切不開）。主對話在 `testBadInputsReturnNull` 補 `"10 20 30"`，兩條轉紅。完整逐條結果 `D1b-D2a-main-mutations-full.log`（X9a、X9b 為綠的那版），重跑在 `D1b-D2a-main-mutations.log` 末尾。`fix-D1b.diff` 已更新（82 行）。`closeFile` 不回呼那條：E6、E12 都紅，有牙齒。
+- ✅ 冷讀第 3 輪（`logs/m23/fix-D1b-D2a-review-round3.md`）：沒有必修項。`fix-D1b`、`fix-D2a` 已用路徑 `git add`。
+  - 主對話決定，已做（`logs/m23/fix-D2c.diff`，77 行，工作樹 `git diff`）：修 F1（`addDiagramListener` 先 register 後 add）、F4（KDoc 補 EDT）、F10（補 half-up tie）、補 T1、T2。view 測試綠（`fix-D2c-main-test.log`）。8 條 mutation 全紅（`fix-D2c-main-mutations.log`：N1、N2、N4、N5、N8、N12、N13、N14）。import 調序之後跑的 mutation，測試碼就是 mutation 那版。
+  - 不修：F5／N6（重入順序，價值低）、F6（走不到）、N3／T3（要改全域 `JBColor.setDark`，共用 JVM 有污染風險；`currentDotPalette` 只是一行轉接，F 刀 runIde 切主題時驗）、N10（行為等價）。
+  - **留給 E 審查清單**（來自 F2、F3）：開分頁時比 `currentDotPalette()` 與 `diagram.palette`，不同就重生成（背景生成期間換主題、或沒有 editor 時換主題）。`onThemeChanged` 重生成失敗後同調色盤事件被去重，失敗路徑要有交代。背景結果亂序：套用前比 `d.palette == currentDotPalette()` 或用世代計數，丟掉過期結果。
+  - 留給 D2b：listener 掛在被捲動的 view 上，`anchoredOffset` 才成立。行號超出文件、非 UTF-8 原始檔由 D2b 處理。
+  - 留給 F 刀：在 `lookAndFeelChanged` 印事件序號與 `isBright()`（Switch Theme 路徑已查 bytecode，順序沒問題；Settings 面板與 OS 同步沒查）。
+- ✅ 冷讀第 4 輪（`logs/m23/fix-D2c-review-round4.md`）：沒有必修項，沒有要改的，**C、D1、D2a 收斂**，全部 staged。補充 mutation B 紅（`fix-D2c-main-mutations.log` 末行）。`./dev/gate.sh` 通過（`logs/m23/gate-C-D2a.log`，IU、PY Compatible），C＋D1＋D2a commit（未 push，CI 留到 F 刀）。
+- D2b 太大，拆成 D2b1（畫布、渲染、縮放、拖曳、點擊、版面）與 D2b2（產品 `navigate`、hover、工具列），切法寫在 `logs/m23/spec-D2b.md` 開頭。
+- D 刀拆成三刀，規格已寫：`spec-D1.md`（純邏輯）、`spec-D2a.md`（編輯器骨架、JSVG 與 provider 驗證）、`spec-D2b.md`（渲染、縮放、點擊、導覽）。順序 C → D1 → D2a → D2b，不平行（共用 gradle build 目錄）。
+- **更正 D2**：`svg_x = x+4` 只在預設 pad 成立。我們的圖有 `pad=0.2`，實測 SVG 是 `translate(14.4 51.4)`（`logs/m23/smoke-pad/`）。改成從 SVG 根 `<g>` 讀 `translate(tx ty)`：`svg_x = x+tx`、`svg_y = ty-y`。
 
 ### M8 — 淺層 PSI（有證據才做）
 

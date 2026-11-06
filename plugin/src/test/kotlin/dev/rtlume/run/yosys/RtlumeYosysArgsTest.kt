@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Path
 
-/** Pure tests for [yosysInvocation]. The quoting rules come from running yosys 0.70+post (see its KDoc). */
+/** Pure tests for [yosysInvocation] and [yosysReadCommand]. The quoting rules come from running yosys 0.70+post (see the KDoc of [yosysReadCommand]). */
 class RtlumeYosysArgsTest {
 
     private fun filelist(
@@ -386,5 +386,84 @@ class RtlumeYosysArgsTest {
             assertTrue(ok, inv.errors.isEmpty())
             assertEquals("hierarchy -check -top $ok", cmds(inv)[1])
         }
+    }
+
+    // ---- yosysReadCommand ----
+
+    private fun read(filelist: Filelist, workingDirectory: String = "/w", canonicalize: (Path) -> Path = { it }) =
+        yosysReadCommand(filelist, Path.of(workingDirectory), canonicalize)
+
+    @Test
+    fun testReadCommandExactString() {
+        val r = read(
+            filelist(
+                files = listOf("/p/a.sv", "/p/b.sv"),
+                libfiles = listOf("/p/a.sv", "/l/c.v"),
+                incdirs = listOf("/i/one", "/i/two"),
+                defines = linkedMapOf("A" to null, "B" to "2"),
+            ),
+        )
+        assertEquals(
+            "read_verilog -sv -DA -DB=2 -I/i/one -I/i/two \"/p/a.sv\" \"/p/b.sv\" \"/l/c.v\"",
+            r.command,
+        )
+        assertTrue(r.notes.isEmpty())
+        assertTrue(r.errors.isEmpty())
+    }
+
+    @Test
+    fun testReadCommandCarriesNotesAndErrors() {
+        val r = read(
+            filelist(
+                files = listOf("/p/b\\"),
+                defines = linkedMapOf("" to null),
+                libdirs = listOf("/lib1"),
+                libexts = listOf(".v"),
+                unknownArgs = listOf("-foo"),
+            ),
+        )
+        assertEquals(4, r.notes.size)
+        assertTrue(r.notes[0], "empty name" in r.notes[0])
+        assertTrue(r.notes[1], "/lib1" in r.notes[1])
+        assertTrue(r.notes[2], ".v" in r.notes[2])
+        assertTrue(r.notes[3], "-foo" in r.notes[3])
+        assertEquals(1, r.errors.size)
+        assertTrue(r.errors[0], "/p/b\\" in r.errors[0])
+        val none = read(filelist(files = emptyList()))
+        assertEquals(listOf("No source files to read."), none.errors)
+    }
+
+    @Test
+    fun testReadCommandHasNoHierarchyOrSynth() {
+        val c = read(filelist()).command
+        assertTrue(c, c.startsWith("read_verilog -sv "))
+        for (word in listOf("hierarchy", "synth", "stat")) assertTrue(c, word !in c)
+    }
+
+    @Test
+    fun testInvocationEmbedsReadCommand() {
+        val lists = listOf(
+            filelist(),
+            filelist(defines = linkedMapOf("" to null, "A" to "1"), libdirs = listOf("/l"), unknownArgs = listOf("-x")),
+            filelist(incdirs = listOf("/my w/rtl/inc", "/other dir"), files = listOf("/p/a.sv", "/p/q\\")),
+            filelist(files = emptyList()),
+            filelist(files = listOf("/p/a.sv"), libfiles = listOf("/p/a.sv", "/l/z.v")),
+        )
+        for (fl in lists) {
+            val inv = invoke(fl, "top", workingDirectory = "/my w")
+            val r = read(fl, workingDirectory = "/my w")
+            assertEquals(r.command, inv.args[3])
+            assertEquals("-p", inv.args[2])
+            assertEquals(r.notes, inv.notes)
+            assertEquals(r.errors, inv.errors)
+        }
+    }
+
+    @Test
+    fun testReadErrorsComeBeforeTopError() {
+        val inv = invoke(filelist(files = listOf("/p/x\\")), "a b")
+        assertEquals(2, inv.errors.size)
+        assertTrue(inv.errors[0], "/p/x\\" in inv.errors[0])
+        assertTrue(inv.errors[1], "Top module" in inv.errors[1])
     }
 }

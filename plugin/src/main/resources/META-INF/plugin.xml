@@ -192,6 +192,9 @@
         <internalFileTemplate name="SV Package"/>
         <internalFileTemplate name="SV Testbench"/>
         <internalFileTemplate name="Verilog Module"/>
+
+        <!-- M23 D2: schematic / FSM diagram tab. -->
+        <fileEditorProvider implementation="dev.rtlume.schematic.view.RtlumeDiagramEditorProvider"/>
     </extensions>
 
     <!-- Only in the RTLume IDE product itself, on a brand-new install, before
