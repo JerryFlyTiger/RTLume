@@ -6893,6 +6893,19 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   2. 下一步：派 implementer 做 `spec-E.md` 的 E1，逐字帶 `spec-common.md`「執行紀律」，加「只用 Edit／Write 改檔，不准 python 改檔」，不准 `git add`。交件 `logs/m23/E1.diff`，log `logs/m23/E1.log`。
   3. 流程照 D2b：主對話重跑測試 → 尾段送冷讀（要 mutation 表）→ 主對話跑 mutation（工具 `logs/m23/D2b2-mut.py`＋`-mut-table.py` 複製改名，`bak` 路徑改新 session 的 scratchpad，先 `--check`）→ 修到尾段為空 → `./dev/gate.sh` → commit。E1、E2、E3 各走一次。
   4. 然後 F 刀（`D1`–`D8` 拆刀段的 F 項，加上上面「留給 F 刀」兩條）。
+- 2026-11-07 第十二個 session（E1）：
+  - ✅ E1 implementer 交件（53 次呼叫，`logs/m23/E1.diff`）。冷讀第 1 輪 `E1-review-round1.md`，mutation 表 `E1-mutations.md`。沒有產品 bug。implementer 用 `sed -i` 改 `RtlumeYosysArgs.kt` 一次，冷讀確認只動一個字。
+  - ✅ 修復輪 1（`spec-fix-E1.md`，44 次呼叫，`fix-E1.diff`）：`processRunner` 注入縫、netlist 大小上限、`jsonPath` 必須絕對、補測試。主對話補四條測試。尾段 `fix-E1-tail.diff`。
+  - mutation 83 條（`E1-mut.py`＋`E1-mut-table.py`，結果 `E1-main-mutations.log`，同編號以後面那筆為準）。綠的只剩：M8a、M8b、M28 等價；M24（`withCharset`，JDK 預設 UTF-8）；M25e（常數，斷言只是抄數字）；D1a（預設 lambda 改 1 ms 測不出：runner 要等 `waitFor(50ms)` 回 false 才看 deadline，假行程比 50 ms 快。釘住要加慢測試，那行 lambda 一眼看得完，不補）。M15b 作廢（mutation 寫壞）。
+  - 冷讀第 2 輪 `fix-E1-review-round2.md`，沒有產品 bug。修 F1（預設 lambda 完整測試）、F2（`testCancelAfterYosysWinsOverTheSizeLimit`）、F3（上限 64→32 MiB，KDoc 寫明粗略保險絲，訊息改「hierarchy below this top」）、F4（多層目錄）、F5（`testYosysTimeout` 改 3 s）、F6（清 `plugin/rel`）、F7（KDoc 歸位）。不修 F8（措辭與設計內）。
+  - 注意：`M10c` 會讓測試在 `plugin/` 建出空目錄 `rel/`（git 看不到），重跑後要 `rmdir plugin/rel`。
+  - E2 提醒（已寫進 `spec-E.md` E2 段的三件事之外）：主題重產不走 Task 就沒有 indicator，`checkCanceled` 不會生效，測試要自己設計。大小超限是 `Failed`，不是 `TooLarge`。
+  - 冷讀第 3 輪 `fix-E1-review-round3.md`：沒有要改的，**E1 收斂**。不修 F1（`MAX_NETLIST_BYTES` 數值沒測試：斷言只是抄數字；這輪已看過值，常數筆誤 F 刀 runIde 用真 design 會現形）、F2（D1a／預設 lambda 丟逾時：純轉發，丟了使用者仍能取消）、F3（訊息對平的大 top 不精確，措辭）。
+- ✅ `./dev/gate.sh` 通過（`logs/m23/gate-E1.log`），E1 commit（未 push）。
+- **接手點（2026-11-07 第十二個 session，context 過 150K）**：
+  1. git：工作樹 clean。A＋B、C＋D1＋D2a、D2b、E1 都還沒 push，CI 留到 F 刀。沒有背景任務。
+  2. 下一步：派 implementer 做 `spec-E.md` 的 E2，派工方式同 E1（逐字帶 `spec-common.md`「執行紀律」，加「只用 Edit／Write 改檔，不准 python、`sed -i` 改檔」，不准 `git add`）。交件 `logs/m23/E2.diff`，log `logs/m23/E2.log`。E2 規模約 55 次，依 E1 經驗（53 次＋修復 44 次）可能要留修復輪。
+  3. 流程同 E1：主對話重跑 → 冷讀（要 mutation 表，存 `logs/m23/E2-mutations.md`）→ 修 → mutation（複製 `E1-mut.py`＋`E1-mut-table.py`，改 `bak` 路徑成新 session 的 scratchpad、測試過濾、log 名，先 `--check`）→ 尾段冷讀到空 → `./dev/gate.sh` → commit。然後 E3、F 刀。
 - D 刀拆成三刀，規格已寫：`spec-D1.md`（純邏輯）、`spec-D2a.md`（編輯器骨架、JSVG 與 provider 驗證）、`spec-D2b.md`（渲染、縮放、點擊、導覽）。順序 C → D1 → D2a → D2b，不平行（共用 gradle build 目錄）。
 - **更正 D2**：`svg_x = x+4` 只在預設 pad 成立。我們的圖有 `pad=0.2`，實測 SVG 是 `translate(14.4 51.4)`（`logs/m23/smoke-pad/`）。改成從 SVG 根 `<g>` 讀 `translate(tx ty)`：`svg_x = x+tx`、`svg_y = ty-y`。
 

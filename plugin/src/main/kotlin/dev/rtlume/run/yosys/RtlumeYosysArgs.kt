@@ -173,7 +173,7 @@ fun yosysReadCommand(
     return YosysRead(read.joinToString(" "), notes, errors)
 }
 
-private val TOP_PATTERN = Regex("[A-Za-z_][A-Za-z0-9_$]*")
+internal val TOP_PATTERN = Regex("[A-Za-z_][A-Za-z0-9_$]*")
 
 private fun hasControlChar(s: String) = s.any { it.isISOControl() }
 
