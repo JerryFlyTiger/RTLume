@@ -414,6 +414,99 @@ object RtlumeLspNotifications {
         notifyWithProjectSettings(project, "Generate Build File failed: ${StringUtil.escapeXmlEntities(message)}$stderr")
     }
 
+    /** Longest line (in chars, before escaping) that [escapeNotificationLines] keeps. */
+    internal const val MAX_NOTIFICATION_LINE = 500
+
+    /**
+     * External text for notification HTML: each line is cut to [MAX_NOTIFICATION_LINE] chars first and escaped
+     * after, so the cut can never split an entity such as `&lt;`. A cut line ends with an ellipsis. Lines are
+     * joined with `<br>`.
+     */
+    internal fun escapeNotificationLines(text: String): String =
+        text.lines().joinToString("<br>") { line ->
+            if (line.length <= MAX_NOTIFICATION_LINE) {
+                StringUtil.escapeXmlEntities(line)
+            } else {
+                var end = MAX_NOTIFICATION_LINE
+                // Do not split a surrogate pair.
+                if (Character.isHighSurrogate(line[end - 1])) end--
+                StringUtil.escapeXmlEntities(line.substring(0, end)) + "…"
+            }
+        }
+
+    /** PLAN.md M23 E: Show Schematic / Show State Machines in an untrusted project. No dedup. */
+    fun notifySchematicUntrusted(project: Project) {
+        if (project.isDisposed) return
+
+        NotificationGroupManager.getInstance()
+            .getNotificationGroup(GROUP_ID)
+            .createNotification(
+                "RTLume runs yosys only in trusted projects: it reads the project's source files. " +
+                    "Trust the project, then show the diagram again.",
+                NotificationType.WARNING,
+            )
+            .notify(project)
+    }
+
+    /**
+     * PLAN.md M23 E (D5): diagrams are built from the build file only. Shown for every other compilation source, a
+     * blank, missing or unreadable build file, and a build file that lists no source file. No dedup. Opens the
+     * project settings page.
+     */
+    fun notifySchematicNeedsBuildFile(project: Project) {
+        if (project.isDisposed) return
+
+        notifyWithProjectSettings(
+            project,
+            "Show Schematic and Show State Machines need a build file that exists, parses and lists at least " +
+                "one source file. Open the project settings, change the source to build file and pick one.",
+        )
+    }
+
+    /**
+     * PLAN.md M23 E: the diagram pipeline failed. [message] and every [stderrTail] line are external text: cut to
+     * [MAX_NOTIFICATION_LINE] chars, then HTML-escaped. Opens the application settings page, where the yosys and
+     * dot paths live. No dedup.
+     */
+    fun notifySchematicFailed(project: Project, message: String, stderrTail: List<String>) {
+        if (project.isDisposed) return
+
+        val stderr = if (stderrTail.isEmpty()) "" else "<br>" + stderrTail.joinToString("<br>") { escapeNotificationLines(it) }
+        notify(project, "Diagram failed: ${escapeNotificationLines(message)}$stderr")
+    }
+
+    /** PLAN.md M23 E: the schematic has more cells than the drawing limit. No dedup. */
+    fun notifySchematicTooLarge(project: Project, top: String, cellCount: Int) {
+        if (project.isDisposed) return
+
+        NotificationGroupManager.getInstance()
+            .getNotificationGroup(GROUP_ID)
+            .createNotification(
+                "The schematic of ${escapeNotificationLines(top)} has $cellCount cells, which is too large to draw. " +
+                    "Pick a module lower in the hierarchy.",
+                NotificationType.WARNING,
+            )
+            .notify(project)
+    }
+
+    /**
+     * PLAN.md M23 E: no `$fsm` cell after `fsm_extract`. INFORMATION, not WARNING: nothing is wrong, yosys just
+     * does not recognise every state machine. No dedup.
+     */
+    fun notifySchematicNoFsm(project: Project, top: String) {
+        if (project.isDisposed) return
+
+        NotificationGroupManager.getInstance()
+            .getNotificationGroup(GROUP_ID)
+            .createNotification(
+                "yosys found no state machine in ${escapeNotificationLines(top)}. It does not detect a state register " +
+                    "that is connected to a port, a self-resetting state machine, or one whose branches each " +
+                    "have their own synchronous reset.",
+                NotificationType.INFORMATION,
+            )
+            .notify(project)
+    }
+
     /** Like [notify] but the action opens the project settings page (PLAN.md §4 M18 G9). */
     private fun notifyWithProjectSettings(project: Project, content: String) {
         NotificationGroupManager.getInstance()

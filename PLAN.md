@@ -6906,6 +6906,29 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   1. git：工作樹 clean。A＋B、C＋D1＋D2a、D2b、E1 都還沒 push，CI 留到 F 刀。沒有背景任務。
   2. 下一步：派 implementer 做 `spec-E.md` 的 E2，派工方式同 E1（逐字帶 `spec-common.md`「執行紀律」，加「只用 Edit／Write 改檔，不准 python、`sed -i` 改檔」，不准 `git add`）。交件 `logs/m23/E2.diff`，log `logs/m23/E2.log`。E2 規模約 55 次，依 E1 經驗（53 次＋修復 44 次）可能要留修復輪。
   3. 流程同 E1：主對話重跑 → 冷讀（要 mutation 表，存 `logs/m23/E2-mutations.md`）→ 修 → mutation（複製 `E1-mut.py`＋`E1-mut-table.py`，改 `bak` 路徑成新 session 的 scratchpad、測試過濾、log 名，先 `--check`）→ 尾段冷讀到空 → `./dev/gate.sh` → commit。然後 E3、F 刀。
+- 2026-11-07 第十三個 session（E2）：
+  - E2 拆成 E2a（入口、Task、通知、開分頁）、E2b（主題重產＋審查清單三項），寫進 `spec-E.md`「E2 拆刀」。決定：主題重產也走 `Task.Backgroundable`（不經旗標），理由見規格。
+  - ✅ E2a implementer 交件（34 次呼叫，`logs/m23/E2a.diff`，21 條測試）。主對話重跑綠，XML 確認 21 條真的跑了（`E2a-main-test.log`）。
+  - 冷讀第 1 輪 `E2a-review-round1.md`，mutation 表 `E2a-mutations.md`。沒有確定的產品 bug。這批已用路徑 `git add plugin`。
+  - ✅ 修復輪 1 交件（25 次呼叫，`logs/m23/fix-E2a.diff` 259 行，unstaged）。主對話重跑綠，XML 確認 27 條（`fix-E2a-main-test.log`）。
+  - mutation 電池 64 條開跑（背景，`E2a-mut.py`＋`E2a-mut-table.py`，結果 `E2a-main-mutations.log`，runner 輸出 `E2a-mut-runner.log`）。腳本跑完會自己還原；中斷時 `logs/m23/E2a-IN_PROGRESS` 還在，備份在腳本裡的 `bak` 路徑。預期綠：C7（近似等價）、C12c（palette 接線測不到）、E4b（單 Split 測不到）。
+  - 修復輪 1 的取捨（規格 `spec-fix-E2a.md`）：修 F2、F3、F4（`openFile` 改 3 參數）、F5、F6、F7、F8、F9 前半、F11 兩項（順序、null message）。不修：F1 改寫進 E2b 規格；F9 後半（M18 不截斷長行，範圍外）；F10（修復輪要真的 exec 假 yosys）；F11 其餘（資訊）。F3 說 `isBlank` 是死守衛，主對話當時判定有真實根時不死，**這個判斷是錯的**（見下面 mutation C2）。
+  - ✅ mutation 64 條跑完（`E2a-main-mutations.log`）：57 紅、7 綠，工作樹雜湊與開跑前相同。綠的：
+    - A2b：等價（同 E1 的 M8a／b）。
+    - C2：等價。`RtlumeProjectPaths.toAbsolutePath:80` 空白原樣回傳，`Path.of` 後是相對路徑，`takeIf { isAbsolute }` 回 null。冷讀的 F3 是對的。守衛留著（意圖清楚，且不呼叫 `root()`）。主對話修掉測試裡的錯誤註解，這一行在尾段裡。
+    - C7：近似等價（`parseFilelistOrNull` 對不存在的檔也回 null，只少一行 log）。
+    - C12c：palette 接線測不到。F 刀 runIde 換主題會現形。
+    - E4、E4b：`TestEditorManagerImpl` 不看 focus、單 Split 測不到 `searchForOpen`。F 刀 runIde 驗（兩個 Split，圖放非作用中那邊，再按一次）。
+    - E5：`prepareFile` 只是測試縫，拿掉測試仍綠。E2b 接手時決定留或刪。
+  - ✅ 尾段冷讀第 2 輪 `fix-E2a-review-round2.md`：沒有要改的，**E2a 收斂**。它加的三條 mutation（H1、F6b、F6c）全紅，H1 證明 `selectedFiles` 斷言有牙齒。
+    - 不修 F1（`isBlank` 死碼：等價，測試留作行為釘子）、F2（已由 F6b 驗掉）、F4（新措辭沒斷言：措辭）、F5（`projectRoot` 接線在 light fixture 不可觀測，要 heavy fixture 不划算；`does not parse` 不帶診斷，要動 `RtlumeIverilogFilelistLoader.kt`，範圍外）、F7（`echo` 現在無影響）。
+    - F3（`searchForOpen` 測不到，而且 2026.2.3 平台實際行為沒讀到）留給 F 刀 runIde，下面已列。
+    - F6（`showDiagram` 傳給 Task 的 `top`／`mode`／`palette` 沒測）寫進 `spec-E.md` E3 段，E3 經 `showDiagram` 測時順便釘住。
+- **接手點（2026-11-07 第十三個 session，context 過 150K）**：
+  1. git：E2a 已 commit（訊息 `M23 E2a: …`）。A＋B、C＋D1＋D2a、D2b、E1、E2a 都還沒 push，CI 留到 F 刀。
+  2. 下一步依序：
+     - 派 E2b（`spec-E.md`「E2 拆刀」，含 E2a 冷讀 F1 的 `ownsFlag`）。派工方式同 E2a：逐字帶「執行紀律」，只用 Edit／Write，不准 `git add`。
+  3. 然後 E3、F 刀。
 - D 刀拆成三刀，規格已寫：`spec-D1.md`（純邏輯）、`spec-D2a.md`（編輯器骨架、JSVG 與 provider 驗證）、`spec-D2b.md`（渲染、縮放、點擊、導覽）。順序 C → D1 → D2a → D2b，不平行（共用 gradle build 目錄）。
 - **更正 D2**：`svg_x = x+4` 只在預設 pad 成立。我們的圖有 `pad=0.2`，實測 SVG 是 `translate(14.4 51.4)`（`logs/m23/smoke-pad/`）。改成從 SVG 根 `<g>` 讀 `translate(tx ty)`：`svg_x = x+tx`、`svg_y = ty-y`。
 
