@@ -7018,6 +7018,10 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - ✅ 尾段冷讀第 2 輪 `logs/m23/F-tail1-review-round2.md`：沒有要改的，**F 刀冷讀收斂**。box 範圍、DARK 無 `#ffffff`、前綴、標題集合在 CI 舊版都不會誤紅。補跑 F-y（T1–T4 紅）、F-x（T1、T2 紅），共 23 條照預期。
     - 不修：發現 1（雙軸同時顛倒的 box 面積仍為正，人為情境，改了只換來再一輪冷讀）、發現 2（範圍檢查看不出小於 pad 的平移錯誤，例如 tx 寫死 4.0，那類靠 D1 fixture 單元測試擋，不是回歸）。
   - 下一步：`./dev/gate.sh`（log `logs/m23/F-gate.log`）→ `git add -A` → commit `M23 F: real yosys and dot tests, gate, CI, README` → push → 看 CI（第一次 0.33＋graphviz 2.42 真跑，紅了先查 `F1-review-round1.md` 末尾判讀表）→ runIde 冒煙（要使用者點一次 Trust，清單在 `spec-F.md` 末段）。
+  - ✅ gate 綠（`logs/m23/F-gate.log`），commit `b4e898f`，已 push。
+  - CI run 42464349233 前 3 次都卡在 GitHub 下載 504（verible、bender、slang-server，`logs/m23/F-ci-failed*.log`），還沒跑到 Gate，**0.33＋2.42 還沒驗到**。有上限的背景重試 `logs/m23/F-ci-retry.sh`，結果在 `logs/m23/F-ci-retry.log`：attempt 4–7 仍全是下載 504。本機連 github.com release 頁也 504，是 GitHub 端問題，不改 workflow。改用先探測再重跑的 `logs/m23/F-ci-retry2.sh`（連 3 次 200 才重跑，最多 3 次，總上限 2 小時），log `logs/m23/F-ci-retry2.log`。
+  - runIde 冒煙專案 `logs/m23/runide/proj`（`design.sv`、`design.f`、`.idea/workspace.xml` 設 BUILD_FILE），GUI 工具 `logs/m23/runide/{mouse,winlist}`。帶 `.idea` 仍跳了 Trust 對話框，沒人點，IDE 在 90 分鐘上限（18:34）結束。要重開 `timeout 5400 ./gradlew :plugin:runIde --args=/Users/jerrychen/My_Projects/RTLume/logs/m23/runide/proj`，等使用者在場點 Trust 再開。
+- **接手點（2026-11-08 F commit 後）**：工作樹只有 PLAN.md 未 commit，沒有未冷讀的程式碼。CI run 42464349233 第 8 次綠（GitHub 504 於 18:52 恢復，`logs/m23/F-ci-full.log`），0.33＋graphviz 2.43.0 真跑通過，`RealSchematicRunnerTest` ran 6 of 6。剩一件：runIde 冒煙，清單在 `spec-F.md` 末段，加開分頁瞬間切主題（E2b F11）。
 - D 刀拆成三刀，規格已寫：`spec-D1.md`（純邏輯）、`spec-D2a.md`（編輯器骨架、JSVG 與 provider 驗證）、`spec-D2b.md`（渲染、縮放、點擊、導覽）。順序 C → D1 → D2a → D2b，不平行（共用 gradle build 目錄）。
 - **更正 D2**：`svg_x = x+4` 只在預設 pad 成立。我們的圖有 `pad=0.2`，實測 SVG 是 `translate(14.4 51.4)`（`logs/m23/smoke-pad/`）。改成從 SVG 根 `<g>` 讀 `translate(tx ty)`：`svg_x = x+tx`、`svg_y = ty-y`。
 
