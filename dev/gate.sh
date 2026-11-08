@@ -88,6 +88,12 @@ if ! command -v yosys >/dev/null 2>&1; then
     exit 1
 fi
 
+# The real schematic runner tests need dot from Graphviz (PLAN.md M23).
+if ! command -v dot >/dev/null 2>&1; then
+    echo "error: dot not found on PATH (brew install graphviz / apt-get install graphviz)." >&2
+    exit 1
+fi
+
 # The real bender generate tests need bender (PLAN.md M18).
 if ! command -v bender >/dev/null 2>&1; then
     echo "error: bender not found on PATH (dev/fetch-bender.sh downloads it)." >&2

@@ -27,6 +27,10 @@ the IntelliJ Platform's built-in LSP client; formatting and lint come from
   SystemVerilog: classes, package imports inside modules and concurrent
   assertions other than a plain `assert property (expr)` are syntax errors,
   and interface/modport ports synthesize wrong with only a warning)
+- Show Schematic and Show State Machines: right-click a module instance in the
+  design hierarchy panel. Runs yosys `write_json` and Graphviz `dot`, needs a build
+  file (`.f`), shows the diagram in an editor tab, and clicking a node jumps
+  to its source
 - cocotb run configuration: runs `make` in a directory with your own cocotb
   Makefile, streams the console, and shows a test tree (one node per cocotb
   test, one suite per module, failure message and traceback; clicking a node
@@ -65,7 +69,7 @@ them up in its settings, then on `PATH`.
 ```
 
 Requires JDK 21 and these tools on `PATH`: `slang-server`,
-`verible-verilog-format`, `verible-verilog-lint`, `iverilog`, `vvp`, `verilator`, `yosys` and `cocotb-config` (the
+`verible-verilog-format`, `verible-verilog-lint`, `iverilog`, `vvp`, `verilator`, `yosys`, `dot` (Graphviz) and `cocotb-config` (the
 real-tool integration tests use them), plus `make` and `c++`
 (`verilator --binary` runs them; the cocotb tests also run `make`), `bender` and `fusesoc` (the real
 Generate Build File tests run them), and `python3` (the stdio fake server
@@ -103,6 +107,7 @@ Not bundled. RTLume uses them when they are installed:
 - [Surfer](https://surfer-project.org/) — waveform viewer (launched by slang-server)
 - [Verilator](https://www.veripool.org/verilator/) — lint and simulation
 - [Yosys](https://yosyshq.net/yosys/) — synthesis check
+- [Graphviz](https://graphviz.org/) — schematic and state machine diagrams (also needs Yosys)
 - [cocotb](https://www.cocotb.org/) — Python testbenches (run configuration with a test tree)
 
 ## License

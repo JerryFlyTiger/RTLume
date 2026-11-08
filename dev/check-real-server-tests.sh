@@ -32,6 +32,7 @@ CLASSES=(
     dev.rtlume.run.iverilog.RealIverilogRunLineMarkerTest
     dev.rtlume.run.verilator.RealVerilatorRunConfigurationTest
     dev.rtlume.run.yosys.RealYosysRunConfigurationTest
+    dev.rtlume.schematic.RealSchematicRunnerTest
     dev.rtlume.run.cocotb.RealCocotbRunConfigurationTest
     dev.rtlume.lang.RealIverilogLiveTemplateTest
     dev.rtlume.lang.RealIverilogFileTemplateTest

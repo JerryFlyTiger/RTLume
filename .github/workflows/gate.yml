@@ -1,5 +1,6 @@
 # Runs the same gate as local development (PLAN.md §5) on Linux, against the real slang-server,
-# verible, bender (dev/fetch-bender.sh), fusesoc and cocotb (pinned pip venvs), all version-pinned and fetched in this file.
+# verible, bender (dev/fetch-bender.sh), fusesoc and cocotb (pinned pip venvs), all version-pinned and fetched in this file,
+# plus apt-installed iverilog, verilator, yosys and graphviz (graphviz since M23).
 name: gate
 
 on:
@@ -117,6 +118,19 @@ jobs:
         run: |
           command -v yosys
           yosys -V
+
+      # Must run before the first ./gradlew call, same reasoning as iverilog above
+      # (PLAN.md M23). RealSchematicRunnerTest runs the real dot and fails if it is missing.
+      # The apt graphviz is older than a developer machine's; the test asserts only version-stable output.
+      - name: Install graphviz
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y graphviz
+
+      - name: Check dot runs
+        run: |
+          command -v dot
+          dot -V
 
       # verilator --binary runs make and c++ (PLAN.md M16 D10); the real run configuration
       # tests need them. The ubuntu-24.04 image ships g++ and make.

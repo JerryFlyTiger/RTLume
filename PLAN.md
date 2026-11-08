@@ -6991,6 +6991,33 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - 冷讀第四輪 `logs/m23/fix3-E3-review-round4.md`：沒有正確性問題。發現 1（縫不再經過 `contextActions` 包裝層，popup 那層不可觀測）不修：包裝層一行，F6 已決定 popup 層不驗，改用 `childActionsOrStubs` 只換來再一輪冷讀。發現 2：runner 的 N17 字串已失效，要重跑時改成 `return contextActionList(client)`；`E3-mut-pre.sha` 的 panel 雜湊也已過時（預期）。
   - ✅ 第二次 gate 綠（`logs/m23/E3-gate.log`，兩產品 Compatible，4 個 experimental 是既有的）。commit `M23 E3`。
 - **接手點（2026-11-08 E3 commit 後）**：工作樹乾淨，沒有背景任務，沒有未冷讀的程式碼。下一步 F 刀（`spec-E.md`「F 刀 runIde 要驗」段，加上 E2b 冷讀 F11 開分頁瞬間切主題、換主題後顏色、真 server 的 `declKind`／`INSTANCE_ARRAY.declName`、右鍵選單實際出現兩個動作（E3 F6）、CI yosys 0.33 的 `write_json` 含空白路徑）。先派 surveyor 或直接寫 F 刀規格。
+- 2026-11-08 第十六個 session：F 刀 surveyor 已派（背景，唯讀），交件由主對話存 `logs/m23/survey-F.md`，再寫 `logs/m23/spec-F.md`。
+  - ✅ surveyor 交件，存 `logs/m23/survey-F.md`。產品碼不必改，F 刀只有測試、腳本、workflow、README。規格 `logs/m23/spec-F.md`（F1 真工具測試、F2 gate／CI／README）。
+  - F1、F2 兩個 implementer 平行派出（背景，檔案不重疊，F2 不跑 gradle，不准 `git add`）。交件後主對話存 diff 送冷讀。runIde 冒煙要使用者點一次 Trust。
+  - ✅ F2 交件（gate.test.sh 47 綠）。冷讀第 1 輪 `logs/m23/F2-review-round1.md`：沒有正確性問題。主對話 mutation M2–M5 全部照預期（`logs/m23/F2-main-mutations.log`），還原 `cmp` 過。F2 四檔已 `git add`。
+    - 修：發現 1（README 改「right-click a module instance」）、發現 3（gate.yml 註解 M23 歸屬）。主對話自己改，**未 stage、未冷讀**，跟 F1 修復一起送尾段。
+    - 不修：發現 2（`dot -V` 不驗格式外掛，Gate 步驟的真測試會抓到）、發現 4／M5（stub 清單在有 dot 的機器不可觀測，主對話用 `PATH=/usr/bin:/bin` 跑過，30 條紅）、M6（case 8 迴圈拿掉 dot 不可觀測，沒有斷言守總數，與其他工具相同）。
+  - ✅ F1 交件（6 測試綠，M1–M4 紅）。主對話重跑綠（`logs/m23/F1-main-test.log`，`check-real-server-tests.sh` 顯示 ran 6 of 6）。diff `logs/m23/F1.diff`，冷讀第 1 輪進行中（背景，不跑 gradle），報告存 `logs/m23/F1-review-round1.md`。
+  - ✅ F1 冷讀第 1 輪 `logs/m23/F1-review-round1.md`：沒有會讓測試誤判的缺陷，7 個弱點。F1 批（測試檔＋`check-real-server-tests.sh`）已依路徑 `git add`。報告末尾有「CI 第一次跑紅時的快速判讀」表，CI 紅了先查它。
+    - 修（只動 `RealSchematicRunnerTest.kt`，主對話自己改）：
+      - 發現 2：`assertBoxesAndSize` 每個 box 加 `area > 0`，並落在 `[-1, width+1] × [-1, height+1]`（`DotNodeBox` 有 `left/top/right/bottom/area`）。
+      - 發現 5：測試 6 的 `message.isNotBlank()` 改 `message.startsWith("yosys exited with code")`。
+      - 發現 6＋ML2 缺口：測試 4（two_fsm）改用 `DotPalette.DARK`，斷言 svg 含 `#1e1f22`、不含 `#ffffff`（`FsmDot.kt:21` 用 `palette.background`）；並斷言標題集合是 `{"two_fsm sa FSM", "two_fsm sb FSM"}`。
+    - 不修：發現 1（0.33 是否帶 `enum_value_*`，CI 才知道）、3（Failed 路徑 yosys 沒寫 json，刪檔斷言恆真，只是別當證據）、4（分號只進 `write_json`，讀檔路徑只有空白，夠了）、7（dot 2.42 warm-up，CI 才知道）。
+- **接手點（2026-11-08 第十六個 session，context 過 150K）**：
+  1. git：F1、F2 兩批已 stage（冷讀過）。**未 stage 的尾段還沒冷讀**：README「module instance」、gate.yml 註解（F2 發現 1、3）。
+  2. 沒有背景任務。
+  3. 下一步：照上面「修」三項改 `RealSchematicRunnerTest.kt` → 單跑（`timeout 900 ./gradlew :plugin:test --rerun --tests 'dev.rtlume.schematic.RealSchematicRunnerTest' > logs/m23/F1-fix-test.log 2>&1`，再 `bash dev/check-real-server-tests.sh | grep RealSchematic`）。
+  4. 主對話 mutation：`F1-review-round1.md` 表的 MA–MN、MN+MQ、MR（MO 會留下含空白的暫存目錄，要跑就加清理），加：FsmDot 寫死 LIGHT（測試 4 要紅）、`DotLayout` box 座標放大到超出 viewBox（新幾何斷言要紅）、測試 6 message 前綴（MF 類）。備份放 session scratchpad，trap 還原，`cmp` 確認，結果 `logs/m23/F1-main-mutations.log`。
+  5. 尾段（`git --no-pager diff`，README、gate.yml、測試檔修正）存 `logs/m23/F-tail1.diff` 送冷讀第 2 輪，說明第 1 輪兩份報告看過什麼。沒要改的就 `./dev/gate.sh`（log `logs/m23/F-gate.log`）→ `git add -A` → commit `M23 F: real yosys and dot tests, gate, CI, README` → push → 看 CI（第一次 0.33＋graphviz 2.42 真跑）。
+  6. 之後 runIde 冒煙（要使用者點一次 Trust），清單在 `spec-F.md` 末段。
+- 2026-11-08 第十七個 session：
+  - ✅ 三項修正已改進 `RealSchematicRunnerTest.kt`（第 3 步），6 條綠（`logs/m23/F1-fix-test.log`），`check-real-server-tests.sh` ran 6 of 6。
+  - ✅ 主對話 mutation 21 條全部照預期（`logs/m23/F1-main-mutations.log`，runner `logs/m23/F1-mut.py`），還原 `cmp` 過。新增 F-dark、F-range、F-area、F-prefix 都紅；ML2 現在 T3、T4 都紅（缺口補上）。MO 沒跑（會留下含空白的暫存目錄）。
+  - 尾段 `logs/m23/F-tail1.diff`（README、gate.yml、測試檔三項修正），unstaged，**冷讀第 2 輪已派**（背景，不跑 gradle），報告存 `logs/m23/F-tail1-review-round2.md`。
+  - ✅ 尾段冷讀第 2 輪 `logs/m23/F-tail1-review-round2.md`：沒有要改的，**F 刀冷讀收斂**。box 範圍、DARK 無 `#ffffff`、前綴、標題集合在 CI 舊版都不會誤紅。補跑 F-y（T1–T4 紅）、F-x（T1、T2 紅），共 23 條照預期。
+    - 不修：發現 1（雙軸同時顛倒的 box 面積仍為正，人為情境，改了只換來再一輪冷讀）、發現 2（範圍檢查看不出小於 pad 的平移錯誤，例如 tx 寫死 4.0，那類靠 D1 fixture 單元測試擋，不是回歸）。
+  - 下一步：`./dev/gate.sh`（log `logs/m23/F-gate.log`）→ `git add -A` → commit `M23 F: real yosys and dot tests, gate, CI, README` → push → 看 CI（第一次 0.33＋graphviz 2.42 真跑，紅了先查 `F1-review-round1.md` 末尾判讀表）→ runIde 冒煙（要使用者點一次 Trust，清單在 `spec-F.md` 末段）。
 - D 刀拆成三刀，規格已寫：`spec-D1.md`（純邏輯）、`spec-D2a.md`（編輯器骨架、JSVG 與 provider 驗證）、`spec-D2b.md`（渲染、縮放、點擊、導覽）。順序 C → D1 → D2a → D2b，不平行（共用 gradle build 目錄）。
 - **更正 D2**：`svg_x = x+4` 只在預設 pad 成立。我們的圖有 `pad=0.2`，實測 SVG 是 `translate(14.4 51.4)`（`logs/m23/smoke-pad/`）。改成從 SVG 根 `<g>` 讀 `translate(tx ty)`：`svg_x = x+tx`、`svg_y = ty-y`。
 
