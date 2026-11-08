@@ -104,27 +104,66 @@ class RtlumeSchematicTaskTest : RtlumePlatformTestCase() {
         settings.buildFile = path
     }
 
-    private fun diagram(title: String = "top schematic", notes: List<String> = emptyList()) =
-        RtlumeDiagram(title, "<svg/>", DotLayout(emptyList(), 10.0, 10.0), emptyMap(), notes, work, DotPalette.LIGHT)
+    private fun diagram(
+        title: String = "top schematic",
+        notes: List<String> = emptyList(),
+        palette: DotPalette = DotPalette.LIGHT,
+    ) = RtlumeDiagram(title, "<svg/>", DotLayout(emptyList(), 10.0, 10.0), emptyMap(), notes, work, palette)
 
     private fun ok(vararg d: RtlumeDiagram): SchematicRunResult = SchematicRunResult.Ok(d.toList())
 
     private val noPipeline: (Filelist, Path, String, String, Path) -> SchematicRunResult =
         { _, _, _, _, _ -> throw AssertionError("the pipeline must not run") }
 
+    /** Regeneration seams: the palette the IDE "wants", the pipeline of a regeneration, and the tasks it started. */
+    private var wantedPalette = DotPalette.LIGHT
+    private var regenPipeline: (Filelist, Path, String, String, Path) -> SchematicRunResult = noPipeline
+    private val regenStarted = mutableListOf<Task.Backgroundable>()
+
+    /** The palette each regeneration's pipeline was asked for. */
+    private val pipelinePalettes = mutableListOf<DotPalette>()
+
+    private fun regenSeams(top: String, mode: SchematicMode) =
+        DiagramRegen(
+            top, mode, { wantedPalette },
+            { p -> pipelinePalettes += p; { f, w, y, d, j -> regenPipeline(f, w, y, d, j) } },
+            { regenStarted += it },
+        )
+
     private fun task(
         mode: SchematicMode = SchematicMode.SCHEMATIC,
         top: String = "top",
         pipeline: (Filelist, Path, String, String, Path) -> SchematicRunResult,
-    ) = SchematicTask(project, top, mode, buildFile, DotPalette.LIGHT, pipeline) {
-        it.putUserData(FileEditorProvider.KEY, RtlumeDiagramEditorProvider())
-    }
+    ) = SchematicTask(
+        project, top, mode, buildFile, DotPalette.LIGHT, pipeline,
+        { it.putUserData(FileEditorProvider.KEY, RtlumeDiagramEditorProvider()) },
+        regenSeams(top, mode),
+    )
 
     /** A task with the default pipeline: [SchematicRunner.run] on the shared fake executables. */
     private fun realPipelineTask(mode: SchematicMode) =
         SchematicTask(project, "top", mode, buildFile, DotPalette.LIGHT, prepareFile = {
             it.putUserData(FileEditorProvider.KEY, RtlumeDiagramEditorProvider())
         })
+
+    /** Runs a regeneration task the way the progress framework does, without touching the flag. */
+    private fun runRegen(t: Task.Backgroundable) {
+        try {
+            t.run(EmptyProgressIndicator())
+            t.onSuccess()
+        } catch (e: ProcessCanceledException) {
+            t.onCancel()
+        } finally {
+            t.onFinished()
+        }
+    }
+
+    /** Opens "top schematic" (LIGHT) and returns its file; regeneration seams are armed. */
+    private fun openTab(title: String = "top schematic", mode: SchematicMode = SchematicMode.SCHEMATIC): RtlumeDiagramFile {
+        runTask(task(mode) { _, _, _, _, _ -> ok(diagram(title, notes = listOf("old"))) })
+        assertTrue(regenStarted.toString(), regenStarted.isEmpty())
+        return diagramFiles().single { it.name == title }
+    }
 
     private fun runTask(t: SchematicTask) {
         // As showDiagram leaves it: the flag is set while the task runs.
@@ -137,8 +176,10 @@ class RtlumeSchematicTaskTest : RtlumePlatformTestCase() {
         }
     }
 
-    private fun collectNotifications(block: () -> Unit): List<Notification> {
-        val notifications = mutableListOf<Notification>()
+    private fun collectNotifications(
+        notifications: MutableList<Notification> = mutableListOf(),
+        block: () -> Unit,
+    ): List<Notification> {
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(
@@ -534,5 +575,464 @@ class RtlumeSchematicTaskTest : RtlumePlatformTestCase() {
         assertEquals("x".repeat(498) + pair + "…", escape("x".repeat(498) + pair + "tail"))
         // One element with a newline.
         assertEquals("a&lt;<br>b", escape("a<\nb"))
+    }
+
+    // ---- M23 E2b: theme regeneration ----
+
+    fun testThemeChangeRegeneratesAndUpdatesTheTab() {
+        val file = openTab()
+        var seen: List<Any>? = null
+        regenPipeline = { filelist, workDir, yosys, dot, _ ->
+            seen = listOf(filelist.files.size, workDir, yosys, dot)
+            ok(diagram(notes = listOf("new"), palette = DotPalette.DARK))
+        }
+        wantedPalette = DotPalette.DARK
+        val notes = collectNotifications {
+            file.paletteChanged(DotPalette.DARK)
+            assertEquals(1, regenStarted.size)
+            assertEquals("the pipeline is built for the wanted palette", listOf(DotPalette.DARK), pipelinePalettes)
+            assertTrue(regenStarted[0] is ThemeRegenTask)
+            runRegen(regenStarted[0])
+        }
+        assertTrue(notes.toString(), notes.isEmpty())
+        assertEquals(listOf("new"), file.diagram.notes)
+        assertEquals(DotPalette.DARK, file.diagram.palette)
+        // The settings and the filelist were read again, like the manual path does.
+        assertEquals(listOf(1, work, fakeYosys.path.toString(), fakeDot.path.toString()), seen)
+        assertEquals(1, diagramFiles().size)
+    }
+
+    fun testRegenDoesNotClearTheFlagOfAManualRun() {
+        val file = openTab()
+        regenPipeline = { _, _, _, _, _ -> ok(diagram(palette = DotPalette.DARK)) }
+        wantedPalette = DotPalette.DARK
+        file.paletteChanged(DotPalette.DARK)
+        val state = RtlumeSchematicState.getInstance(project)
+        // A manual run is in progress: its flag is set while the regeneration ends.
+        state.running.set(true)
+        runRegen(regenStarted.single())
+        assertTrue("the regeneration must not clear the manual run's flag", state.running.get())
+        assertEquals(DotPalette.DARK, file.diagram.palette)
+        // The regeneration does not wait for the flag either: a theme change while the flag is set (the manual
+        // run is still going) starts one all the same.
+        wantedPalette = DotPalette.LIGHT
+        file.paletteChanged(DotPalette.LIGHT)
+        assertEquals(2, regenStarted.size)
+        assertTrue(state.running.get())
+        // The manual task still clears the flag.
+        task { _, _, _, _, _ -> ok(diagram()) }.onFinished()
+        assertFalse(state.running.get())
+    }
+
+    fun testRegenFailureKeepsTheOldDiagramNotifiesAndRetriesOnTheNextThemeChange() {
+        val file = openTab()
+        regenPipeline = { _, _, _, _, _ -> SchematicRunResult.Failed("regen <broke>", listOf("err line")) }
+        wantedPalette = DotPalette.DARK
+        val notes = collectNotifications {
+            file.paletteChanged(DotPalette.DARK)
+            runRegen(regenStarted.single())
+        }
+        val n = single(notes)
+        assertTrue(n.content, n.content.startsWith("Diagram failed: regen &lt;broke&gt;"))
+        assertTrue(n.content, n.content.contains("err line"))
+        assertEquals(listOf("old"), file.diagram.notes)
+        assertEquals(DotPalette.LIGHT, file.diagram.palette)
+        // The same palette again is deduplicated by paletteChanged: no second try.
+        file.paletteChanged(DotPalette.DARK)
+        assertEquals(1, regenStarted.size)
+        // Back to LIGHT: the tab still shows LIGHT, so nothing starts.
+        wantedPalette = DotPalette.LIGHT
+        file.paletteChanged(DotPalette.LIGHT)
+        assertEquals(1, regenStarted.size)
+        // The next real change to DARK tries again.
+        wantedPalette = DotPalette.DARK
+        regenPipeline = { _, _, _, _, _ -> ok(diagram(notes = listOf("recovered"), palette = DotPalette.DARK)) }
+        file.paletteChanged(DotPalette.DARK)
+        assertEquals(2, regenStarted.size)
+        runRegen(regenStarted[1])
+        assertEquals(listOf("recovered"), file.diagram.notes)
+    }
+
+    fun testRegenCancelIsSilentAndKeepsTheOldDiagram() {
+        val file = openTab()
+        regenPipeline = { _, _, _, _, _ -> throw ProcessCanceledException() }
+        wantedPalette = DotPalette.DARK
+        val notes = collectNotifications {
+            file.paletteChanged(DotPalette.DARK)
+            val t = regenStarted.single()
+            try {
+                t.run(EmptyProgressIndicator())
+                fail("run must rethrow the cancel")
+            } catch (e: ProcessCanceledException) {
+                t.onCancel()
+            }
+            assertNull((t as ThemeRegenTask).result)
+        }
+        assertTrue(notes.toString(), notes.isEmpty())
+        assertEquals(listOf("old"), file.diagram.notes)
+    }
+
+    fun testRegenNonPceCancellationBecomesProcessCanceledAndIsSilent() {
+        val file = openTab()
+        val cause = CancellationException("coroutine cancel")
+        regenPipeline = { _, _, _, _, _ -> throw cause }
+        wantedPalette = DotPalette.DARK
+        val notes = collectNotifications {
+            file.paletteChanged(DotPalette.DARK)
+            try {
+                regenStarted.single().run(EmptyProgressIndicator())
+                fail("run must throw")
+            } catch (e: ProcessCanceledException) {
+                assertSame(cause, e.cause)
+            }
+        }
+        assertTrue(notes.toString(), notes.isEmpty())
+        assertEquals(listOf("old"), file.diagram.notes)
+    }
+
+    fun testRegenUnexpectedExceptionBecomesFailureNotification() {
+        val file = openTab()
+        regenPipeline = { _, _, _, _, _ -> throw IllegalStateException("boom <x>") }
+        wantedPalette = DotPalette.DARK
+        val n = single(
+            collectNotifications {
+                file.paletteChanged(DotPalette.DARK)
+                runRegen(regenStarted.single())
+            },
+        )
+        assertTrue(n.content, n.content.contains("unexpected error: boom &lt;x&gt;"))
+        assertEquals(listOf("old"), file.diagram.notes)
+    }
+
+    fun testRegenWithoutThisFilesTitleKeepsTheOldDiagramAndNotifies() {
+        val file = openTab("top a FSM", SchematicMode.FSM)
+        wantedPalette = DotPalette.DARK
+        // One machine fewer: the result has "top b FSM" only.
+        regenPipeline = { _, _, _, _, _ -> ok(diagram("top b FSM", palette = DotPalette.DARK)) }
+        file.paletteChanged(DotPalette.DARK)
+        val missing = single(collectNotifications { runRegen(regenStarted[0]) })
+        assertTrue(missing.content, missing.content.contains("top a FSM"))
+        assertEquals(listOf("old"), file.diagram.notes)
+        assertEquals(1, diagramFiles().size)
+        // NoFsm counts the same way.
+        wantedPalette = DotPalette.LIGHT
+        file.paletteChanged(DotPalette.LIGHT)
+        assertEquals(1, regenStarted.size)
+        wantedPalette = DotPalette.DARK
+        regenPipeline = { _, _, _, _, _ -> SchematicRunResult.NoFsm }
+        file.paletteChanged(DotPalette.DARK)
+        val noFsm = single(collectNotifications { runRegen(regenStarted[1]) })
+        assertTrue(noFsm.content, noFsm.content.contains("top a FSM"))
+        assertEquals(listOf("old"), file.diagram.notes)
+    }
+
+    fun testRegenAfterTheSettingsChangedFailsWithoutStartingATask() {
+        val file = openTab()
+        wantedPalette = DotPalette.DARK
+        RtlumeProjectSettings.getInstance(project).compilationSource = RtlumeCompilationSource.TOP_FILE
+        val needs = single(collectNotifications { file.paletteChanged(DotPalette.DARK) })
+        assertNeedsBuildFile(needs)
+        assertTrue(regenStarted.isEmpty())
+        assertEquals(listOf("old"), file.diagram.notes)
+        // Back to the palette the tab shows, with the build file still unusable: nothing happens, no notification.
+        wantedPalette = DotPalette.LIGHT
+        assertTrue(collectNotifications { file.paletteChanged(DotPalette.LIGHT) }.isEmpty())
+        // Untrusted: the trust notification instead.
+        useBuildFile()
+        TrustedProjects.setProjectTrusted(project, false)
+        wantedPalette = DotPalette.DARK
+        val trust = single(collectNotifications { file.paletteChanged(DotPalette.DARK) })
+        assertTrue(trust.content, trust.content.contains("trusted"))
+        // And back to LIGHT while untrusted: the skip comes before the trust check, so no notification.
+        wantedPalette = DotPalette.LIGHT
+        assertTrue(collectNotifications { file.paletteChanged(DotPalette.LIGHT) }.isEmpty())
+        assertTrue(regenStarted.isEmpty())
+    }
+
+    fun testRegenAfterTheBuildFileVanishedKeepsTheOldDiagramAndNotifies() {
+        val file = openTab()
+        wantedPalette = DotPalette.DARK
+        Files.delete(buildFile)
+        file.paletteChanged(DotPalette.DARK)
+        val n = single(collectNotifications { runRegen(regenStarted.single()) })
+        assertNeedsBuildFile(n)
+        assertEquals(listOf("old"), file.diagram.notes)
+    }
+
+    fun testOutOfOrderRegenResultsAreDropped() {
+        val file = openTab()
+        // Two regenerations are in flight. The second event's argument (LIGHT) disagrees with wantedPalette (DARK) on
+        // purpose: that is only how two get started; both pipelines are asked for DARK (pipelinePalettes == [DARK, DARK]).
+        wantedPalette = DotPalette.DARK
+        file.paletteChanged(DotPalette.DARK)
+        file.paletteChanged(DotPalette.LIGHT)
+        assertEquals(2, regenStarted.size)
+        // The newer one finishes first and is applied.
+        regenPipeline = { _, _, _, _, _ -> ok(diagram(notes = listOf("newer"), palette = DotPalette.DARK)) }
+        runRegen(regenStarted[1])
+        assertEquals(listOf("newer"), file.diagram.notes)
+        // The older one finishes last: dropped (it drew LIGHT here, not what the IDE wants), no notification.
+        regenPipeline = { _, _, _, _, _ -> ok(diagram(notes = listOf("older"), palette = DotPalette.LIGHT)) }
+        val notes = collectNotifications { runRegen(regenStarted[0]) }
+        assertTrue(notes.toString(), notes.isEmpty())
+        assertEquals(listOf("newer"), file.diagram.notes)
+        assertEquals(DotPalette.DARK, file.diagram.palette)
+    }
+
+    fun testSupersededRegenWithTheWantedPaletteIsDroppedByGeneration() {
+        val file = openTab()
+        // The event arguments (DARK, LIGHT, DARK) disagree with wantedPalette (DARK throughout) on purpose: that is only
+        // how three regenerations get in flight at once. All three pipelines are asked for DARK
+        // (pipelinePalettes == [DARK, DARK, DARK]); the first and the second are stale by generation.
+        wantedPalette = DotPalette.DARK
+        file.paletteChanged(DotPalette.DARK)
+        file.paletteChanged(DotPalette.LIGHT)
+        file.paletteChanged(DotPalette.DARK)
+        assertEquals(3, regenStarted.size)
+        // The stale ones run first, while the tab's diagram is still the one they started from: only the
+        // generation can drop them.
+        regenPipeline = { _, _, _, _, _ -> ok(diagram(notes = listOf("older"), palette = DotPalette.DARK)) }
+        runRegen(regenStarted[0])
+        assertEquals("only the palette matches; the generation is stale", listOf("old"), file.diagram.notes)
+        // A stale failure is silent too.
+        regenPipeline = { _, _, _, _, _ -> SchematicRunResult.Failed("old failure", emptyList()) }
+        val notes = collectNotifications { runRegen(regenStarted[1]) }
+        assertTrue(notes.toString(), notes.isEmpty())
+        // The newest one is applied.
+        regenPipeline = { _, _, _, _, _ -> ok(diagram(notes = listOf("newest"), palette = DotPalette.DARK)) }
+        runRegen(regenStarted[2])
+        assertEquals(listOf("newest"), file.diagram.notes)
+    }
+
+    fun testRegenResultInAnotherPaletteThanWantedIsDropped() {
+        val file = openTab()
+        wantedPalette = DotPalette.DARK
+        file.paletteChanged(DotPalette.DARK)
+        // Latest generation, but the result was drawn in LIGHT while the IDE wants DARK.
+        regenPipeline = { _, _, _, _, _ -> ok(diagram(notes = listOf("stale"), palette = DotPalette.LIGHT)) }
+        runRegen(regenStarted.single())
+        assertEquals(listOf("old"), file.diagram.notes)
+    }
+
+    fun testManualUpdateSupersedesARegenerationInFlight() {
+        val file = openTab()
+        wantedPalette = DotPalette.DARK
+        file.paletteChanged(DotPalette.DARK)
+        // The user shows the schematic again while the regeneration is still running.
+        runTask(task { _, _, _, _, _ -> ok(diagram(notes = listOf("manual"), palette = DotPalette.DARK)) })
+        assertEquals(listOf("manual"), file.diagram.notes)
+        regenPipeline = { _, _, _, _, _ -> ok(diagram(notes = listOf("stale"), palette = DotPalette.DARK)) }
+        val notes = collectNotifications { runRegen(regenStarted.single()) }
+        assertTrue(notes.toString(), notes.isEmpty())
+        assertEquals("the manual result must survive", listOf("manual"), file.diagram.notes)
+    }
+
+    fun testManualUpdateMakesALateRegenerationFailureSilent() {
+        val file = openTab()
+        wantedPalette = DotPalette.DARK
+        file.paletteChanged(DotPalette.DARK)
+        runTask(task { _, _, _, _, _ -> ok(diagram(notes = listOf("manual"), palette = DotPalette.DARK)) })
+        regenPipeline = { _, _, _, _, _ -> SchematicRunResult.Failed("late failure", emptyList()) }
+        val notes = collectNotifications { runRegen(regenStarted.single()) }
+        assertTrue(notes.toString(), notes.isEmpty())
+        assertEquals(listOf("manual"), file.diagram.notes)
+    }
+
+    fun testOpeningWithAnOutdatedPaletteRegeneratesRightAway() {
+        // The theme switched to DARK while a LIGHT diagram was being generated.
+        wantedPalette = DotPalette.DARK
+        runTask(task { _, _, _, _, _ -> ok(diagram(notes = listOf("light"), palette = DotPalette.LIGHT)) })
+        val file = diagramFiles().single()
+        assertEquals(listOf("light"), file.diagram.notes)
+        assertEquals(1, regenStarted.size)
+        regenPipeline = { _, _, _, _, _ -> ok(diagram(notes = listOf("dark"), palette = DotPalette.DARK)) }
+        runRegen(regenStarted[0])
+        assertEquals(listOf("dark"), file.diagram.notes)
+        // Same palette event afterwards: already recorded, nothing more starts.
+        file.paletteChanged(DotPalette.DARK)
+        assertEquals(1, regenStarted.size)
+        // Reusing the open tab with an outdated diagram regenerates too.
+        runTask(task { _, _, _, _, _ -> ok(diagram(notes = listOf("light again"), palette = DotPalette.LIGHT)) })
+        assertEquals(2, regenStarted.size)
+    }
+
+    fun testRegenToolNotFoundNotifies() {
+        val file = openTab()
+        wantedPalette = DotPalette.DARK
+        file.paletteChanged(DotPalette.DARK)
+        RtlumeSettings.getInstance().dotPath = work.resolve("no-such-dot").toString()
+        val n = single(collectNotifications { runRegen(regenStarted.single()) })
+        assertTrue(n.content, n.content.startsWith("Graphviz dot not found at"))
+        assertEquals(listOf("Configure…"), n.actions.map { it.templateText })
+        assertEquals(listOf("old"), file.diagram.notes)
+    }
+
+    fun testRegenTooLargeNamesTheTopNotTheTabTitle() {
+        runTask(task(top = "mytop") { _, _, _, _, _ -> ok(diagram(notes = listOf("old"))) })
+        val file = diagramFiles().single()
+        assertEquals("top schematic", file.name)
+        regenPipeline = { _, _, _, _, _ -> SchematicRunResult.TooLarge(1234) }
+        wantedPalette = DotPalette.DARK
+        file.paletteChanged(DotPalette.DARK)
+        val n = single(collectNotifications { runRegen(regenStarted.single()) })
+        assertEquals(NotificationType.WARNING, n.type)
+        assertTrue(n.content, n.content.startsWith("The schematic of mytop has 1234 cells"))
+        assertFalse(n.content, n.content.contains("top schematic"))
+        assertEquals(listOf("old"), file.diagram.notes)
+    }
+
+    fun testSeveralFsmTabsRegenerateIndependently() {
+        runTask(
+            task(SchematicMode.FSM) { _, _, _, _, _ ->
+                ok(diagram("top a FSM", listOf("old a")), diagram("top b FSM", listOf("old b")))
+            },
+        )
+        val a = diagramFiles().single { it.name == "top a FSM" }
+        val b = diagramFiles().single { it.name == "top b FSM" }
+        wantedPalette = DotPalette.DARK
+        a.paletteChanged(DotPalette.DARK)
+        b.paletteChanged(DotPalette.DARK)
+        assertEquals(2, regenStarted.size)
+        regenPipeline = { _, _, _, _, _ ->
+            ok(diagram("top a FSM", listOf("new a"), DotPalette.DARK), diagram("top b FSM", listOf("new b"), DotPalette.DARK))
+        }
+        val notes = collectNotifications { regenStarted.toList().forEach { runRegen(it) } }
+        assertTrue(notes.toString(), notes.isEmpty())
+        assertEquals(listOf("new a"), a.diagram.notes)
+        assertEquals(listOf("new b"), b.diagram.notes)
+    }
+
+    fun testOpeningSeveralOutdatedTabsRegeneratesEachOfThem() {
+        wantedPalette = DotPalette.DARK
+        runTask(
+            task(SchematicMode.FSM) { _, _, _, _, _ ->
+                ok(diagram("top a FSM", listOf("old a")), diagram("top b FSM", listOf("old b")))
+            },
+        )
+        val a = diagramFiles().single { it.name == "top a FSM" }
+        val b = diagramFiles().single { it.name == "top b FSM" }
+        assertEquals(regenStarted.toString(), 2, regenStarted.size)
+        regenPipeline = { _, _, _, _, _ ->
+            ok(diagram("top a FSM", listOf("new a"), DotPalette.DARK), diagram("top b FSM", listOf("new b"), DotPalette.DARK))
+        }
+        val notes = collectNotifications { regenStarted.toList().forEach { runRegen(it) } }
+        assertTrue(notes.toString(), notes.isEmpty())
+        assertEquals(listOf("new a"), a.diagram.notes)
+        assertEquals(listOf("new b"), b.diagram.notes)
+    }
+
+    fun testARegenerationThatCannotStartDoesNotKeepTheTabsFromOpening() {
+        wantedPalette = DotPalette.DARK
+        var starts = 0
+        val regen = DiagramRegen(
+            "top", SchematicMode.FSM, { wantedPalette }, { { _, _, _, _, _ -> throw AssertionError("not run") } },
+            { starts++; throw IllegalStateException("cannot start") },
+        )
+        val t = SchematicTask(
+            project, "top", SchematicMode.FSM, buildFile, DotPalette.LIGHT,
+            { _, _, _, _, _ -> ok(diagram("top a FSM", listOf("old a")), diagram("top b FSM", listOf("old b"))) },
+            { it.putUserData(FileEditorProvider.KEY, RtlumeDiagramEditorProvider()) },
+            regen,
+        )
+        try {
+            runTask(t)
+        } catch (e: IllegalStateException) {
+            assertEquals("cannot start", e.message)
+        }
+        assertEquals(1, starts)
+        assertEquals(setOf("top a FSM", "top b FSM"), diagramFiles().map { it.name }.toSet())
+    }
+
+    fun testSamePaletteEventWhileRegeneratingStartsNothingMore() {
+        wantedPalette = DotPalette.DARK
+        runTask(task { _, _, _, _, _ -> ok(diagram(notes = listOf("light"), palette = DotPalette.LIGHT)) })
+        val file = diagramFiles().single()
+        assertEquals(1, regenStarted.size)
+        // A same-color event (a font or zoom change fires the LAF listener too) before the regeneration ends.
+        file.paletteChanged(DotPalette.DARK)
+        assertEquals(1, regenStarted.size)
+        regenPipeline = { _, _, _, _, _ -> ok(diagram(notes = listOf("dark"), palette = DotPalette.DARK)) }
+        runRegen(regenStarted[0])
+        assertEquals(listOf("dark"), file.diagram.notes)
+    }
+
+    fun testBackAndForthDoesNotRegenerateAndDropsTheInFlightResult() {
+        val file = openTab()
+        wantedPalette = DotPalette.DARK
+        file.paletteChanged(DotPalette.DARK)
+        assertEquals(1, regenStarted.size)
+        // Back to LIGHT: the tab still shows LIGHT, so no task starts and no notification comes.
+        wantedPalette = DotPalette.LIGHT
+        val notes = collectNotifications {
+            file.paletteChanged(DotPalette.LIGHT)
+            assertEquals(1, regenStarted.size)
+            // The DARK regeneration finishes now: superseded, dropped.
+            regenPipeline = { _, _, _, _, _ -> ok(diagram(notes = listOf("dark"), palette = DotPalette.DARK)) }
+            runRegen(regenStarted[0])
+        }
+        assertTrue(notes.toString(), notes.isEmpty())
+        assertEquals(listOf("old"), file.diagram.notes)
+        assertEquals(DotPalette.LIGHT, file.diagram.palette)
+    }
+
+    /** The default `start` (the real progress manager) and the default `pipelineFor` (the real runner on fakes). */
+    fun testThemeChangeRunsThroughTheRealProgressManagerAndRunner() {
+        fun res(path: String) = javaClass.getResource("/schematic/$path")!!.readText()
+        Files.writeString(work.resolve("top.json"), res("top.json"))
+        Files.writeString(work.resolve("schem.svg"), res("view/schem.svg"))
+        Files.writeString(work.resolve("schem.json"), res("view/schem.json"))
+        fun sh(s: String) = s.replace('§', '$')
+        fakeYosys.install(
+            sh(
+                """
+                out=; prev=
+                for a in "§@"; do
+                  if [ "§prev" = -p ]; then
+                    case "§a" in 'write_json "'*) out=§{a#'write_json "'}; out=§{out%'"'};; esac
+                  fi
+                  prev=§a
+                done
+                cp '${work.resolve("top.json")}' "§out"
+                """.trimIndent() + "\n",
+            ),
+        )
+        fakeDot.install(
+            sh(
+                """
+                cat > /dev/null
+                case "§1" in
+                  -Tsvg) cat '${work.resolve("schem.svg")}';;
+                  -Tjson) cat '${work.resolve("schem.json")}';;
+                  *) exit 5;;
+                esac
+                """.trimIndent() + "\n",
+            ),
+        )
+        // Only the palette source is a seam (the light fixture cannot switch the IDE theme).
+        runTask(
+            SchematicTask(
+                project, "top", SchematicMode.SCHEMATIC, buildFile, DotPalette.LIGHT,
+                { _, _, _, _, _ -> ok(diagram(notes = listOf("old"))) },
+                { it.putUserData(FileEditorProvider.KEY, RtlumeDiagramEditorProvider()) },
+                DiagramRegen("top", SchematicMode.SCHEMATIC, { wantedPalette }),
+            ),
+        )
+        val file = diagramFiles().single()
+        wantedPalette = DotPalette.DARK
+        val seen = mutableListOf<Notification>()
+        val notes = collectNotifications(seen) {
+            file.paletteChanged(DotPalette.DARK)
+            // A failed regeneration shows up as a notification: stop waiting then, and say what it was.
+            PlatformTestUtil.waitWithEventsDispatching(
+                "the tab never took the dark diagram",
+                { file.diagram.palette == DotPalette.DARK || seen.isNotEmpty() },
+                20,
+            )
+        }
+        assertTrue(notes.joinToString { it.content }, notes.isEmpty())
+        assertEquals(DotPalette.DARK, file.diagram.palette)
+        assertEquals("top schematic", file.diagram.title)
+        assertEquals(res("view/schem.svg"), file.diagram.svg)
+        assertFalse(RtlumeSchematicState.getInstance(project).running.get())
     }
 }

@@ -6929,6 +6929,41 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   2. 下一步依序：
      - 派 E2b（`spec-E.md`「E2 拆刀」，含 E2a 冷讀 F1 的 `ownsFlag`）。派工方式同 E2a：逐字帶「執行紀律」，只用 Edit／Write，不准 `git add`。
   3. 然後 E3、F 刀。
+- 2026-11-08 第十四個 session（E2b）：
+  - ✅ E2b implementer 交件（34 次呼叫，`logs/m23/E2b.diff` 617 行，13 條新測試）。選「不碰旗標的子類 `ThemeRegenTask`」而非 `ownsFlag`。
+  - 主對話重跑綠：schematic 313 條、`RtlumeSchematicTaskTest` 40 條（`E2b-main-test.log`）。這批已用路徑 `git add plugin`。
+  - ✅ 冷讀第 1 輪 `E2b-review-round1.md`，mutation 表 `E2b-mutations.md`（M1–M29）。沒有高嚴重度。
+    - 行為缺陷 F1：手動 Show 不會讓進行中的重產過期，舊重產結果會蓋掉新圖。修法：`ThemeRegenTask` 記 `base = file.diagram`，`onSuccess` 比 `===`。
+    - 修：F1、F2（縫記 palette＋預設 `start` 的整合測試）、F3、F4、F5、F6、F7、F8、F9 前半（同色事件只遞增世代）、F10／F12 KDoc。
+    - 不修：F9 後半（取消舊世代 Task）、F10 的 N 分頁 N 則通知（規格沒要求）。F11 留給 F 刀 runIde（開分頁瞬間切主題）。
+    - M27 判讀前先確認平台 PCE 是否繼承 `CancellationException`。
+  - ✅ 修復輪 1 交件（36 次呼叫，`fix-E2b.diff` 439 行，unstaged）。T-F1 修前紅（`fix-E2b-red.log`：保留了 "stale"）。F9 改動打破 7 條既有測試、已改寫，尾段冷讀要看。
+  - 主對話重跑綠：schematic 321 條、`RtlumeSchematicTaskTest` 48 條（`fix-E2b-main-test.log`）。
+  - mutation 31 條開跑（背景，`E2b-mut.py`＋`E2b-mut-table.py`，結果 `E2b-main-mutations.log`）。中斷時 `logs/m23/E2b-IN_PROGRESS` 還在，備份在本 session scratchpad `E2b-mut-bak/`；開跑前雜湊 `E2b-mut-pre.sha`。
+  - ✅ mutation 跑完：27 紅、4 綠，雜湊與開跑前相同。綠的：
+    - M22：重用分頁重裝閉包，沒有測試，接受（冷讀判斷沿用舊閉包是對的）。
+    - M23：`currentDotPalette()` 預設值，light fixture 測不到。F 刀 runIde 換主題會現形。
+    - M27：等價。平台 PCE 是 `CancellationException`，`asProcessCanceled` 原樣回傳。
+    - N4：等價。世代遞增移到同色 skip 之後，舊結果仍被調色盤檢查丟掉。
+  - ✅ 尾段冷讀第 2 輪 `fix-E2b-review-round2.md`：沒有產品 bug，F9 改寫的 7 條測試沒變弱。修復輪 1 已用路徑 `git add plugin`。
+    - 修（修復輪 2，`spec-fix2-E2b.md`）：F-B（多分頁 post-check 與 `start` 丟例外兩條測試，對應 N5／N6）、F-D（同色事件＋build file 失效不通知）、F-E（KDoc：失敗後切回原色不重試）、F-A（註解）、F-F（整合測試診斷與 svg 斷言）。
+    - 不修 F-C：post-check 迴圈只在例外路徑少檢查，下一次換主題自癒。
+    - 修完要補跑 N5–N8（報告末的新 mutation）。
+  - ✅ 修復輪 2 交件（27 次呼叫，`fix2-E2b.diff` 157 行，unstaged）。只動測試、KDoc、註解；`collectNotifications` 多一個可選參數；F-D 調整了 untrusted 段 LIGHT 斷言的順序（理由見回報：新加的 LIGHT 事件會讓舊位置被去重吃掉）。
+  - 主對話重跑＋N5–N8 mutation（`E2b-mut-table.py` 已加 N5–N8，結果附加在 `E2b-main-mutations.log` 末尾，測試 log `fix2-E2b-main-test.log`）。✅ 結果全如預期：schematic 323 條、該類 50 條全綠；N5、N6、N7 紅，N8 只有 `testManualUpdateMakesALateRegenerationFailureSilent` 紅（T-F1 第二條不多餘）。雜湊與開跑前相同。
+- **接手點（2026-11-08 第十四個 session，context 過 150K）**：
+  1. git：E2b 第一批與修復輪 1 已 stage（冷讀過）。**修復輪 2（未 stage 部分，`git --no-pager diff -- plugin`）還沒冷讀**。不能 commit。
+  2. 測試與 N5–N8 都已跑完（上一條）。沒有背景任務。
+  3. 把修復輪 2 送尾段冷讀第 3 輪（只給未 stage 部分，說明前兩輪看過什麼、`spec-fix2-E2b.md`、N5–N8 結果），報告存 `fix2-E2b-review-round3.md`。沒要改的就 `./dev/gate.sh` → `git add plugin` → commit `M23 E2b: …`。有要改的照前面的流程再一輪。
+  4. 然後 E3（`spec-E.md` E3 段，含 E2a 冷讀 F6）、F 刀。F 刀 runIde 加：開分頁瞬間切主題（E2b 冷讀 F11）、換主題後顏色（M23 綠）。
+- 2026-11-08 第十五個 session（E2b 收尾）：
+  - ✅ 尾段冷讀第 3 輪 `fix2-E2b-review-round3.md`：沒有正確性問題，沒有測試被弱化。F-D 搬斷言順序經逐步推演，狀態與舊版相同，不是空斷言。
+  - 全部不修（這輪是最後一輪）：
+    - G-A：`testARegenerationThatCannotStart…` 的 `assertEquals(1, starts)` 釘住 F-C 現況。日後修 F-C 時這條會紅，正好提醒一起改，留著。
+    - G-B：F-A 註解寫的 `pipelinePalettes` 沒有斷言。低嚴重度，只是註解。
+    - G-C：`openDiagramTabs` KDoc 的「one regeneration」有歧義，在已審過的前一批，不是錯誤。
+    - G-D：`|| seen.isNotEmpty()` 只改善診斷，紅綠測不到（V5 不跑）。
+  - 主對話跑新 mutation V2b（世代計數器共用）、V3b（skip 移到 trust 之後）、V4（svg 不更新），結果附加在 `E2b-main-mutations.log` 末尾，runner 輸出 `E2b-mut-runner3.log`，開跑前雜湊 `E2b-mut-pre3.sha`。V1、V2 就是 N6、N5，已紅。V6 只是說明用，不跑。
 - D 刀拆成三刀，規格已寫：`spec-D1.md`（純邏輯）、`spec-D2a.md`（編輯器骨架、JSVG 與 provider 驗證）、`spec-D2b.md`（渲染、縮放、點擊、導覽）。順序 C → D1 → D2a → D2b，不平行（共用 gradle build 目錄）。
 - **更正 D2**：`svg_x = x+4` 只在預設 pad 成立。我們的圖有 `pad=0.2`，實測 SVG 是 `translate(14.4 51.4)`（`logs/m23/smoke-pad/`）。改成從 SVG 根 `<g>` 讀 `translate(tx ty)`：`svg_x = x+tx`、`svg_y = ty-y`。
 
