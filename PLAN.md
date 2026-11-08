@@ -7021,7 +7021,18 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - ✅ gate 綠（`logs/m23/F-gate.log`），commit `b4e898f`，已 push。
   - CI run 42464349233 前 3 次都卡在 GitHub 下載 504（verible、bender、slang-server，`logs/m23/F-ci-failed*.log`），還沒跑到 Gate，**0.33＋2.42 還沒驗到**。有上限的背景重試 `logs/m23/F-ci-retry.sh`，結果在 `logs/m23/F-ci-retry.log`：attempt 4–7 仍全是下載 504。本機連 github.com release 頁也 504，是 GitHub 端問題，不改 workflow。改用先探測再重跑的 `logs/m23/F-ci-retry2.sh`（連 3 次 200 才重跑，最多 3 次，總上限 2 小時），log `logs/m23/F-ci-retry2.log`。
   - runIde 冒煙專案 `logs/m23/runide/proj`（`design.sv`、`design.f`、`.idea/workspace.xml` 設 BUILD_FILE），GUI 工具 `logs/m23/runide/{mouse,winlist}`。帶 `.idea` 仍跳了 Trust 對話框，沒人點，IDE 在 90 分鐘上限（18:34）結束。要重開 `timeout 5400 ./gradlew :plugin:runIde --args=/Users/jerrychen/My_Projects/RTLume/logs/m23/runide/proj`，等使用者在場點 Trust 再開。
-- **接手點（2026-11-08 F commit 後）**：工作樹只有 PLAN.md 未 commit，沒有未冷讀的程式碼。CI run 42464349233 第 8 次綠（GitHub 504 於 18:52 恢復，`logs/m23/F-ci-full.log`），0.33＋graphviz 2.43.0 真跑通過，`RealSchematicRunnerTest` ran 6 of 6。剩一件：runIde 冒煙，清單在 `spec-F.md` 末段，加開分頁瞬間切主題（E2b F11）。
+- ✅ 2026-11-08 runIde 冒煙完成（`logs/m23/runide/proj`，截圖 `s*.png`，真 slang-server、yosys、dot）：
+  - 右鍵 `u_leaf`：Show Schematic、Show State Machines 兩個動作都在且可按（E3 F6）。`u_arr`（`INSTANCE_ARRAY`）兩個動作反灰，符合 `diagramTopOrNull` 只接受 Module instance。
+  - `u_leaf` Show Schematic：分頁開出，暗色，真 server 的 `declKind`／`declName` 有給。
+  - 兩個 Split，圖在非作用中那邊，再按一次：聚焦原分頁，沒有第二個。
+  - 換主題（Islands Dark → Islands Light）：已開的圖自動重畫成亮色。
+  - 開 `fsm schematic` 分頁的同時切回暗色（E2b F11）：新分頁暗色，log 沒有 RTLume 的錯誤。只跑一次，按鍵間隔約 1 秒，**不保證真的撞到競態**，競態本身的防線是 E2b 的單元測試。
+  - 操作心得在 memory `project-ide-smoke-test-trust-dialog`。
+- 以下是冒煙暫停時的紀錄：第一次操作時合成的點擊和按鍵沒生效，當時滑鼠在被別人移動、IDE 失去焦點。
+  - 重開：`timeout 5400 ./gradlew :plugin:runIde --args=/Users/jerrychen/My_Projects/RTLume/logs/m23/runide/proj`（background）。
+  - 工具 `logs/m23/runide/`：`g.sh`（front／cap／c／d／r／m，座標是視窗 points，**pid 寫死，要改成新的**）、`top <x> <y>`（該點最上層視窗與目前滑鼠位置）、`mouse`、`winlist`。
+  - 開工前請使用者放開滑鼠和鍵盤。每次送按鍵前先確認最前面的程序是 `java`，否則按鍵會進使用者的視窗。截圖用 `sips -Z 800` 省 token。
+- **接手點（2026-11-08 F commit 後）**：工作樹只有 PLAN.md 未 commit，沒有未冷讀的程式碼。CI run 42464349233 第 8 次綠（GitHub 504 於 18:52 恢復，`logs/m23/F-ci-full.log`），0.33＋graphviz 2.43.0 真跑通過，`RealSchematicRunnerTest` ran 6 of 6。runIde 冒煙也已完成（見上）。原本剩的一件：runIde 冒煙，清單在 `spec-F.md` 末段，加開分頁瞬間切主題（E2b F11）。
 - D 刀拆成三刀，規格已寫：`spec-D1.md`（純邏輯）、`spec-D2a.md`（編輯器骨架、JSVG 與 provider 驗證）、`spec-D2b.md`（渲染、縮放、點擊、導覽）。順序 C → D1 → D2a → D2b，不平行（共用 gradle build 目錄）。
 - **更正 D2**：`svg_x = x+4` 只在預設 pad 成立。我們的圖有 `pad=0.2`，實測 SVG 是 `translate(14.4 51.4)`（`logs/m23/smoke-pad/`）。改成從 SVG 根 `<g>` 讀 `translate(tx ty)`：`svg_x = x+tx`、`svg_y = ty-y`。
 
