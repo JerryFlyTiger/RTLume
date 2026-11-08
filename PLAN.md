@@ -6964,6 +6964,33 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - G-C：`openDiagramTabs` KDoc 的「one regeneration」有歧義，在已審過的前一批，不是錯誤。
     - G-D：`|| seen.isNotEmpty()` 只改善診斷，紅綠測不到（V5 不跑）。
   - 主對話跑新 mutation V2b（世代計數器共用）、V3b（skip 移到 trust 之後）、V4（svg 不更新），結果附加在 `E2b-main-mutations.log` 末尾，runner 輸出 `E2b-mut-runner3.log`，開跑前雜湊 `E2b-mut-pre3.sha`。V1、V2 就是 N6、N5，已紅。V6 只是說明用，不跑。
+  - ✅ V2b、V3b、V4 全紅，雜湊與開跑前相同。`./dev/gate.sh` 綠（`E2b-gate.log`，兩產品 Compatible，4 個 experimental 是既有的）。commit `48736b5 M23 E2b`。
+  - 注意：`E2b-mut.py` 的備份路徑寫死在 session scratchpad，新 session 重用前要改路徑。
+- **接手點（2026-11-08 E2b commit 後）**：工作樹乾淨，沒有背景任務，沒有未冷讀的程式碼。下一步 E3（`spec-E.md` E3 段，含 E2a 冷讀 F6）：先核對規格是否還符合 E2b 之後的程式碼，再派 implementer（逐字帶執行紀律與 60 次預算，只用 Edit／Write，不准 `git add`）。之後 F 刀，runIde 加：開分頁瞬間切主題（E2b 冷讀 F11）、換主題後顏色（M23 綠）。
+- **E3 已派工（2026-11-08）**：規格核對後補三點，寫在 `logs/m23/spec-E3.md`（面板傳 `start` 縫、`SchematicTask.top` 改 internal、啟用規則抽成 `diagramTopOrNull` 純函式做表格測）。implementer 在背景跑，不准 `git add`。交件後存 diff 送冷讀。
+  - ✅ implementer 交件：hierarchy 79 條綠、`RtlumeSchematicTaskTest` 綠，M1–M5 全紅。第一批已 `git add -A`，diff 在 `logs/m23/E3.diff`。
+  - 冷讀第一輪（`logs/m23/E3-review-round1.md`，mutation 表 `E3-mutations.md`）：產品碼沒有 bug，F1–F11 全是測試缺口或資訊。
+  - 要修：F1（灰掉不隱藏）、F2（Module 無 declName）、F3（不符節點打 actionPerformed）、F4（縫為 null 的產品路徑）、F5（確認選取落在目標）、F7（EDT）。只動測試檔，規格 `spec-fix-E3.md`，修復輪不准 `git add`。
+  - 不修：
+    - F6：popup 實際安裝的 group 沒驗。要改產品碼才測得到，既有兩個動作也沒這層。F 刀 runIde 右鍵看得到。
+    - F8：不是 `DumbAware`。與既有兩個動作一致，規格沒要求。
+    - F9：`declName == ""` 會啟用。符合規格，背景段 `TOP_PATTERN` 會擋並發失敗通知。
+    - F10：`tearDown` 每條都清 `running`，無害。
+    - F11：implementer 已量過測試專案預設 trusted＝true，測試仍明設，不靠預設。
+  - 修復輪後主對話跑 mutation：N1、N6、N7、N8、N12（補的測試要紅），加 N9a、N9b、N10、N11、N13、N14、N17、N20。N2–N5 表測已涵蓋，N15 已由 F11 回答，N16、N18、N19 不跑（無法觀察／編譯級）。
+  - ✅ 修復輪（implementer）補 F1–F5、F7，只動 `RtlumeHierarchyFakeServerTest.kt`。冷讀第二輪 `logs/m23/fix-E3-review-round2.md`：
+    - 修 R1（F4 加 trust 前置斷言）、R2（F3 迴圈跑 pk／u_ifc／u_anon）、R6（兩個測試改名）。主對話自己改，diff `logs/m23/fix2-E3.diff`。
+    - 不修：R3（`diagramStartForTest ?: {}` 測不到，要真起 task）、R4（空選取下 `update()`，既有動作也沒測）、R5（內聯規則漏 kind，只有表測守，目前規則沒內聯）、R7（trust 切換的 tearDown 偶發，靠 mutation 多次執行觀察）。
+  - ✅ 冷讀第三輪 `logs/m23/fix2-E3-review-round3.md`：沒有要改的，迴圈結束。發現 1：`E3-mutations.md` 裡的舊測試名與行號過時，判讀時用新名（`…DisabledOnNonModuleOrUnnamedNodes`、`…ActionPerformedOnNonQualifyingNodesDoesNothing`）。發現 2–4 資訊性。發現 5 的 R2 變體已加進 runner。
+  - 三批全部 `git add -A`，沒有未冷讀的程式碼。
+  - 偶發：既有 `testUsersSelectionWhilePendingWinsAtNextRefresh` 一次 `Thread leaked: DefaultDispatcher-worker`（卡在 `RtlumeHierarchyLspCommands.getScope` 的 `sendRequestSync`），`logs/m23/fix2-E3.log` 被覆寫前那次。hierarchy 共 10 次中 1 次，與 E3 無關。
+  - 進行中：主對話 mutation runner `logs/m23/E3-mut.py`（26 條，每條附預期 RED/GREEN，判讀欄 OK/UNEXPECTED），結果 `logs/m23/E3-main-mutations.log`，開跑前雜湊 `E3-mut-pre.sha`，被砍時留 `logs/m23/E3-IN_PROGRESS`、備份在 session scratchpad `E3-mut-bak/`（新 session 路徑不同，被砍時要從該路徑手動 `cp` 還原）。
+  - ✅ mutation 26 條：25 條第一次就 OK，T9 第一次被偶發的 `testUsersSelectionWhilePendingWinsAtNextRefresh` 弄紅，單獨重跑 GREEN（OK）。雜湊與開跑前相同。N1、N14 另外多紅 `testRefreshDisposesPreviousTreeModels`，也是偶發。兩條在 E3 之前就紅過（`logs/m10-2b-mutA.log`、`logs/mut-c.log`），不是 E3 造成的。hierarchy 這兩條偶發合計約 36 次中 4 次。
+  - ❌→✅ 第一次 gate 紅：verifyPlugin `Override-only method DefaultActionGroup.getChildren(AnActionEvent) is invoked in RtlumeHierarchyPanel.contextActionsForTest()`。單類測試與三輪冷讀都抓不到，只有 gate 抓得到。
+    - 主對話修：抽出 `contextActionList(client)`，group 與測試縫都用它（`logs/m23/fix3-E3.diff`）。
+    - 冷讀第四輪 `logs/m23/fix3-E3-review-round4.md`：沒有正確性問題。發現 1（縫不再經過 `contextActions` 包裝層，popup 那層不可觀測）不修：包裝層一行，F6 已決定 popup 層不驗，改用 `childActionsOrStubs` 只換來再一輪冷讀。發現 2：runner 的 N17 字串已失效，要重跑時改成 `return contextActionList(client)`；`E3-mut-pre.sha` 的 panel 雜湊也已過時（預期）。
+  - ✅ 第二次 gate 綠（`logs/m23/E3-gate.log`，兩產品 Compatible，4 個 experimental 是既有的）。commit `M23 E3`。
+- **接手點（2026-11-08 E3 commit 後）**：工作樹乾淨，沒有背景任務，沒有未冷讀的程式碼。下一步 F 刀（`spec-E.md`「F 刀 runIde 要驗」段，加上 E2b 冷讀 F11 開分頁瞬間切主題、換主題後顏色、真 server 的 `declKind`／`INSTANCE_ARRAY.declName`、右鍵選單實際出現兩個動作（E3 F6）、CI yosys 0.33 的 `write_json` 含空白路徑）。先派 surveyor 或直接寫 F 刀規格。
 - D 刀拆成三刀，規格已寫：`spec-D1.md`（純邏輯）、`spec-D2a.md`（編輯器骨架、JSVG 與 provider 驗證）、`spec-D2b.md`（渲染、縮放、點擊、導覽）。順序 C → D1 → D2a → D2b，不平行（共用 gradle build 目錄）。
 - **更正 D2**：`svg_x = x+4` 只在預設 pad 成立。我們的圖有 `pad=0.2`，實測 SVG 是 `translate(14.4 51.4)`（`logs/m23/smoke-pad/`）。改成從 SVG 根 `<g>` 讀 `translate(tx ty)`：`svg_x = x+tx`、`svg_y = ty-y`。
 

@@ -6,7 +6,15 @@ import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.google.gson.JsonPrimitive
+import com.intellij.ide.trustedProjects.TrustedProjects
 import com.intellij.notification.Notification
+import com.intellij.openapi.actionSystem.ActionUpdateThread
+import com.intellij.openapi.actionSystem.AnAction
+import com.intellij.openapi.actionSystem.Presentation
+import com.intellij.openapi.progress.Task
+import com.intellij.testFramework.TestActionEvent
+import dev.rtlume.schematic.RtlumeSchematicState
+import dev.rtlume.schematic.SchematicTask
 import com.intellij.notification.Notifications
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
@@ -1399,6 +1407,139 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
         waitForNodeNamed(fresh, "top")
         pushActiveInstance("top.top", source = "codeLensGotoInstantiation")
         awaitSelected(fresh, "top.top")
+    }
+
+    /** Set by [diagramPanel]; [tearDown] puts the trust flag and the per-project running flag back. */
+    private var trustedBefore: Boolean? = null
+
+    override fun tearDown() {
+        try {
+            trustedBefore?.let { TrustedProjects.setProjectTrusted(project, it) }
+            RtlumeSchematicState.getInstance(project).running.set(false)
+        } finally {
+            super.tearDown()
+        }
+    }
+
+    private val diagramScope = mapOf(
+        "slang.getScope" to JsonParser.parseString(
+            """[
+                {"kind":"Instance","instName":"u_top","declName":"top_mod","declKind":"Module","hasChildren":false,"children":[]},
+                {"kind":"Instance","instName":"u_ifc","declName":"ifc_decl","declKind":"Interface","hasChildren":false,"children":[]},
+                {"kind":"Package","instName":"pk"},
+                {"kind":"Instance","instName":"u_anon","declKind":"Module"}
+            ]""",
+        ),
+    )
+
+    /** Builds the panel on [diagramScope], switches to a build file and returns the panel with its two diagram actions. */
+    private fun diagramPanel(source: RtlumeCompilationSource = RtlumeCompilationSource.BUILD_FILE): Triple<RtlumeHierarchyPanel, AnAction, AnAction> {
+        fakeServer.executeCommandResponses = diagramScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "u_top")
+        val settings = RtlumeProjectSettings.getInstance(project)
+        settings.compilationSource = source
+        settings.buildFile = "/nonexistent/rtlume-e3/build.f"
+        trustedBefore = TrustedProjects.isProjectTrusted(project)
+        TrustedProjects.setProjectTrusted(project, true)
+        val actions = panel.contextActionsForTest()
+        return Triple(panel, actions.single { it.templateText == "Show Schematic" }, actions.single { it.templateText == "Show State Machines" })
+    }
+
+    private fun updated(action: AnAction): Presentation {
+        val event = TestActionEvent.createTestEvent(action)
+        action.update(event)
+        return event.presentation
+    }
+
+    private fun enabled(action: AnAction): Boolean = updated(action).isEnabled
+
+    /** Selects [name] and checks the selection really landed on it (a rebuilt tree would leave it empty and make "disabled" assertions vacuous). */
+    private fun selectDiagramNode(panel: RtlumeHierarchyPanel, name: String) {
+        val tree = selectNodeNamed(panel, name)
+        assertSame(tree, panel.currentTree())
+        val selected = TreeUtil.getAbstractTreeNode(tree.selectionPath) as? RtlumeHierItemTreeNode
+        assertEquals("selection must be on $name", name, selected?.value?.instName)
+    }
+
+    fun testDiagramActionsStartTaskWithDeclNameAndModeTitle() {
+        val (panel, schematic, fsm) = diagramPanel()
+        val started = mutableListOf<Task.Backgroundable>()
+        panel.diagramStartForTest = { started.add(it) }
+        selectDiagramNode(panel, "u_top")
+        for (action in listOf(schematic, fsm)) {
+            assertEquals(ActionUpdateThread.EDT, action.actionUpdateThread)
+        }
+
+        for ((action, title) in listOf(schematic to "Generating schematic", fsm to "Extracting state machines")) {
+            started.clear()
+            assertTrue("${action.templateText} must be enabled", enabled(action))
+            action.actionPerformed(TestActionEvent.createTestEvent(action))
+            val task = started.single() as SchematicTask
+            assertEquals("the declName, not the instName u_top", "top_mod", task.top)
+            assertEquals(title, task.title)
+            RtlumeSchematicState.getInstance(project).running.set(false)
+        }
+    }
+
+    fun testDiagramActionsAreDisabledOnNonModuleOrUnnamedNodes() {
+        val (panel, schematic, fsm) = diagramPanel()
+        for (name in listOf("pk", "u_ifc", "u_anon")) {
+            selectDiagramNode(panel, name)
+            for ((label, action) in listOf("Show Schematic" to schematic, "Show State Machines" to fsm)) {
+                val presentation = updated(action)
+                assertFalse("$label on $name", presentation.isEnabled)
+                assertTrue("$label on $name is greyed out, not hidden", presentation.isVisible)
+            }
+        }
+    }
+
+    fun testDiagramActionPerformedOnNonQualifyingNodesDoesNothing() {
+        val (panel, schematic, fsm) = diagramPanel()
+        val started = mutableListOf<Task.Backgroundable>()
+        panel.diagramStartForTest = { started.add(it) }
+        val notifications = captureNotifications()
+
+        // u_ifc has a declName, so it catches a guard that skips the rule. u_anon is a Module with no declName, so it
+        // catches a guard that only checks declKind and falls back to the instName. pk is a non-instance.
+        for (name in listOf("pk", "u_ifc", "u_anon")) {
+            selectDiagramNode(panel, name)
+            for (action in listOf(schematic, fsm)) {
+                action.actionPerformed(TestActionEvent.createTestEvent(action))
+            }
+        }
+
+        assertEquals(emptyList<Task.Backgroundable>(), started)
+        assertEquals(emptyList<Notification>(), notifications)
+    }
+
+    fun testShowSchematicInUntrustedProjectNotifiesUntrustedWithDefaultStart() {
+        val (panel, schematic, _) = diagramPanel()
+        assertNull("the product default path: no test seam", panel.diagramStartForTest)
+        TrustedProjects.setProjectTrusted(project, false)
+        assertFalse(TrustedProjects.isProjectTrusted(project))
+        selectDiagramNode(panel, "u_top")
+        val notifications = captureNotifications()
+
+        schematic.actionPerformed(TestActionEvent.createTestEvent(schematic))
+
+        val n = notifications.single()
+        assertTrue(n.content, n.content.contains("runs yosys only in trusted projects"))
+    }
+
+    fun testShowSchematicUnderTopFileNotifiesNeedsBuildFile() {
+        val (panel, schematic, _) = diagramPanel(RtlumeCompilationSource.TOP_FILE)
+        var started = 0
+        panel.diagramStartForTest = { started++ }
+        selectDiagramNode(panel, "u_top")
+        val notifications = captureNotifications()
+
+        schematic.actionPerformed(TestActionEvent.createTestEvent(schematic))
+
+        assertEquals(0, started)
+        val n = notifications.single()
+        assertTrue(n.content, n.content.contains("change the source to build file"))
     }
 
     /** e: with no panel built, the push does nothing (and the registry stays empty). */

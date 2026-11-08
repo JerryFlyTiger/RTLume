@@ -336,7 +336,7 @@ private fun installThemeRegen(project: Project, file: RtlumeDiagramFile, regen: 
  */
 internal class SchematicTask(
     project: Project,
-    private val top: String,
+    internal val top: String,
     private val mode: SchematicMode,
     buildFile: Path,
     palette: DotPalette,

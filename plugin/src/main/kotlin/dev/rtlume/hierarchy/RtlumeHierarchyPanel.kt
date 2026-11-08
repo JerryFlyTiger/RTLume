@@ -12,6 +12,7 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.options.ShowSettingsUtil
+import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.util.Key
@@ -37,6 +38,8 @@ import dev.rtlume.lsp.RtlumeLspNotifications
 import dev.rtlume.project.RtlumeCompilationSource
 import dev.rtlume.project.RtlumeProjectSettings
 import dev.rtlume.project.RtlumeProjectSettingsConfigurable
+import dev.rtlume.schematic.SchematicMode
+import dev.rtlume.schematic.showDiagram
 import org.jetbrains.annotations.TestOnly
 import org.jetbrains.concurrency.AsyncPromise
 import org.jetbrains.concurrency.Promise
@@ -438,7 +441,13 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
     )
 
     /** Spec 4's right-click actions, bound to the [client] the tree was built with. */
-    private fun contextActions(client: LspClient): DefaultActionGroup = DefaultActionGroup(
+    private fun contextActions(client: LspClient): DefaultActionGroup = DefaultActionGroup(contextActionList(client))
+
+    /**
+     * The actions of [contextActions], as a list. The test seam reads this instead of the group's children:
+     * `ActionGroup.getChildren` is override-only, and verifyPlugin rejects a call to it.
+     */
+    private fun contextActionList(client: LspClient): List<AnAction> = listOf(
         object : AnAction("Set as Active Instance") {
             override fun actionPerformed(e: AnActionEvent) {
                 val node = selectedItemNode()
@@ -471,7 +480,39 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
 
             override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
         },
+        diagramAction("Show Schematic", SchematicMode.SCHEMATIC),
+        diagramAction("Show State Machines", SchematicMode.FSM),
     )
+
+    /** PLAN.md M23 E3: enabled only on a Module instance with a declName; the top passed on is the declName, not the instName. */
+    private fun diagramAction(text: String, mode: SchematicMode): AnAction = object : AnAction(text) {
+        override fun actionPerformed(e: AnActionEvent) {
+            val top = diagramTopOrNull(selectedItemNode()?.value)
+            if (top == null) {
+                thisLogger().debug("$text: the selected node is not a Module instance with a declName")
+                return
+            }
+            val start = diagramStartForTest
+            if (start == null) showDiagram(project, top, mode) else showDiagram(project, top, mode, start)
+        }
+
+        override fun update(e: AnActionEvent) {
+            e.presentation.isEnabled = diagramTopOrNull(selectedItemNode()?.value) != null
+        }
+
+        override fun getActionUpdateThread(): ActionUpdateThread = ActionUpdateThread.EDT
+    }
+
+    /** [TestOnly] seam: receives the diagram task instead of [com.intellij.openapi.progress.ProgressManager.run]; null means the default. */
+    @TestOnly
+    internal var diagramStartForTest: ((Task.Backgroundable) -> Unit)? = null
+
+    /** [TestOnly] seam: the same actions [contextActions] builds, for tests that drive `update()` / `actionPerformed`. */
+    @TestOnly
+    fun contextActionsForTest(): List<AnAction> {
+        val client = runningClient(project) ?: return emptyList()
+        return contextActionList(client)
+    }
 
     private fun emptyStateCard(message: String, showConfigureLink: Boolean): JPanel {
         val panel = JPanel(BorderLayout())
@@ -523,3 +564,10 @@ class RtlumeHierarchyPanel(private val project: Project) : BorderLayoutPanel(), 
         const val NO_CLIENT_MESSAGE = "No running RTLume language server connection for this project."
     }
 }
+
+/**
+ * PLAN.md M23 E3: the top module for Show Schematic / Show State Machines, or null when the node does not qualify.
+ * Only a Module instance qualifies; the result is its declName (the module), never its instName.
+ */
+internal fun diagramTopOrNull(item: RtlumeHierItem?): String? =
+    if (item?.kind == RtlumeSlangKind.INSTANCE && item.declKind == RtlumeDeclKind.MODULE) item.declName else null
