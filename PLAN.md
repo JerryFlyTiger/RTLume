@@ -7066,7 +7066,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
      - 探針改成空函式 → 回歸測試應該綠（證明守衛就是探針）。
      - dispose 移到探針之後 → 回歸測試紅。
      - 加上 reviewer 的清單。
-  5. 重跑基準：`logs/m24/flake-loop.sh`（先把舊的 `summary.log`、`fail-37/`、`run-37.log` 搬到 `logs/m24/baseline/`，跑的時候不開別的 gradle）。40 輪全綠在 1/40 的基準下只有約 64% 的機率是修好造成的，**不能單獨當證據**，主要證據是確定性注入與機制。順便看輪時間，白等 10 秒的情況應該消失。
+  5. 重跑基準：`logs/m24/flake-loop.sh`（先把舊的 `summary.log`、`fail-37/`、`run-37.log` 搬到 `logs/m24/baseline/`，跑的時候不開別的 gradle）。基準 1/40 時，就算沒修，40 輪全綠的機率也有約 36%，**不能單獨當證據**，主要證據是確定性注入與機制。順便看輪時間，白等 10 秒的情況應該消失。
   6. `./dev/gate.sh`（log `logs/m24/A-gate.log`）→ `git add -A` → commit `M24 A: cancel in-flight getScope before tearing down the fake server` → push（含 `6b23343`）→ 看 CI。
 - 另案（不併入 M24-A）：
   - `RtlumeFakeServerLspTestCase.kt:57` 在 client 真正 shutdown 前就關 socket，每條 fake-server 測試都留一條 pooled 執行緒卡 10 秒，`:11–21` 的 KDoc 與實際不符。目前沒看到紅燈。
