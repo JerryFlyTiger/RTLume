@@ -7055,6 +7055,19 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 附帶的小產品 bug：`RtlumeHierarchyLspCommands` 三處 `runCatching` 吞掉 PCE（log 有 `Control-flow exceptions should never be logged`）。
 - ✅ 主對話驗證注入點（`logs/m24/inject.py`、`inject.sh`、`inject-red.log`）：未修的程式碼上單條測試紅，訊息 `getScope still blocked after fakeServer.stop(): [DefaultDispatcher-worker-56 …]`。測試檔已還原。
 - 規格 `logs/m24/spec-A.md`：tearDown 先 dispose panel，加探針（5 秒），新增確定性回歸測試，PCE 重新拋出加測試。implementer 背景跑，不准 `git add`。
+- ✅ implementer 交件：hierarchy 83 條綠（`logs/m24/A-test.log`）。紅綠：拿掉 tearDown dispose → `testGetScopeInFlightAtTearDownIsCancelled` 紅（`A-red1.log`）；拿掉三處 PCE 重新拋出 → `testLspCommandsRethrowProcessCanceledException` 紅（`A-red2.log`，**只紅到 getScope，另外兩個命令沒驗到**）。沒有偏離規格。
+- **接手點（2026-11-09，context 過 150K）**：
+  1. git：A 批（`RtlumeHierarchyLspCommands.kt`、`RtlumeHierarchyFakeServerTest.kt`）已 stage，diff `logs/m24/A.diff`，**還沒冷讀**。沒有背景任務。
+  2. 下一步：派 reviewer，prompt 直接用 `logs/m24/review-A-brief.md`。報告存 `logs/m24/A-review-round1.md`（用 memory `reference-subagent-report-in-transcript` 的做法），mutation 表存 `logs/m24/A-mutations.md`。
+  3. 修復輪照慣例：implementer 不准 `git add`，新一批就是 `git diff`；尾段送冷讀到沒有改動為止。
+  4. 主對話自己跑 mutation（備份加 trap 還原，`cmp` 確認，結果 `logs/m24/A-main-mutations.log`，單類別 `--rerun`）：
+     - 拿掉 tearDown 的 dispose → `testGetScopeInFlightAtTearDownIsCancelled` 紅。
+     - 三處 PCE 重新拋出**逐一**拿掉 → `testLspCommandsRethrowProcessCanceledException` 各紅在對應命令（implementer 只驗到 getScope）。
+     - 探針改成空函式 → 回歸測試應該綠（證明守衛就是探針）。
+     - dispose 移到探針之後 → 回歸測試紅。
+     - 加上 reviewer 的清單。
+  5. 重跑基準：`logs/m24/flake-loop.sh`（先把舊的 `summary.log`、`fail-37/`、`run-37.log` 搬到 `logs/m24/baseline/`，跑的時候不開別的 gradle）。40 輪全綠在 1/40 的基準下只有約 64% 的機率是修好造成的，**不能單獨當證據**，主要證據是確定性注入與機制。順便看輪時間，白等 10 秒的情況應該消失。
+  6. `./dev/gate.sh`（log `logs/m24/A-gate.log`）→ `git add -A` → commit `M24 A: cancel in-flight getScope before tearing down the fake server` → push（含 `6b23343`）→ 看 CI。
 - 另案（不併入 M24-A）：
   - `RtlumeFakeServerLspTestCase.kt:57` 在 client 真正 shutdown 前就關 socket，每條 fake-server 測試都留一條 pooled 執行緒卡 10 秒，`:11–21` 的 KDoc 與實際不符。目前沒看到紅燈。
   - `RtlumeHierItemTreeNode` 可覆寫 `getLeafState` 省掉展開時多一次 `slang.getScope`（效能）。
