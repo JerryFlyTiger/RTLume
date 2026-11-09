@@ -7067,12 +7067,14 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 探針排到 dispose 之前紅；探針字串打錯由正向對照抓到；`failure` 兩處拿掉轉綠（證明例外靠它們帶出去）；`drainSlowRequests` 條件改壞紅。
   - 黑箱測不出、沒跑：M10–M13、N8–N10。
 - ✅ 確定性注入：同一個注入，未修紅（`inject-red.log`）、已修綠（`inject-fixed.log`，`inject-fixed.sh`）。
-- **接手點（2026-11-09）**：
+- **接手點（2026-11-10）**：
   1. git：A 批含修復輪已全部 stage，冷讀已收斂。
   2. ✅ 重跑 120 輪（2026-11-09 23:30～11-10 01:32，`logs/m24/summary.log`；舊基準在 `logs/m24/baseline/`）：118 綠、2 紅。
      - 原本的兩條偶發測試 0/120。基準 1/40 下，沒修也全綠的機率約 5%。加上確定性注入（未修紅、已修綠），M24-A 成立。
      - 2 紅是另一個既有問題，見下面 M24-B。
-  3. 之後：`./dev/gate.sh`（log `logs/m24/A-gate.log`）→ `git add -A` → commit `M24 A: cancel in-flight getScope before tearing down the fake server` → push（含 `6b23343` 之後的 PLAN commit）→ 看 CI。
+  3. ✅ 閘門綠（`logs/m24/A-gate.log`，5m 21s）。commit `3ff0dd9` 已 push。
+  4. ✅ CI 綠（run 42666812820，commit `3ff0dd9`）。**M24-A 結案。**
+  5. 下一步：開 M24-B。先查 socket 為什麼一連上就斷，從 `logs/m24/fail-86/` 的 XML system-out 和 `RtlumeFakeLspServer.start` 下手。
 - **M24-B（還沒開工）：`LSP client shut down before opening top.sv` 偶發紅。** 這次 120 輪中 2 次（第 76 輪 `testLspCommandsRethrowProcessCanceledException`、第 86 輪 `testShowSchematicUnderTopFileNotifiesNeedsBuildFile`），堆疊 `logs/m24/fail-76/`、`fail-86/`，log `run-76.log`、`run-86.log`。
   - 不是 M24-A 造成的：M22 就出現過（`logs/m22/C2-gate.log`，本檔 M22 C2 那段記為「新症狀」）；第 86 輪紅在第 3 條測試，早於 7 秒測試（第 17 條）與 PCE 測試（第 58 條）。
   - 線索（第 86 輪 XML system-out）：client `Starting LSP server` 後 8 ms 就 `LSP server listener thread finished` → `Stopping LSP server unexpectedly`，同一時間有 `Broken pipe`。也就是連上之後 socket 立刻斷。根因還沒查。
