@@ -7056,18 +7056,27 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ 主對話驗證注入點（`logs/m24/inject.py`、`inject.sh`、`inject-red.log`）：未修的程式碼上單條測試紅，訊息 `getScope still blocked after fakeServer.stop(): [DefaultDispatcher-worker-56 …]`。測試檔已還原。
 - 規格 `logs/m24/spec-A.md`：tearDown 先 dispose panel，加探針（5 秒），新增確定性回歸測試，PCE 重新拋出加測試。implementer 背景跑，不准 `git add`。
 - ✅ implementer 交件：hierarchy 83 條綠（`logs/m24/A-test.log`）。紅綠：拿掉 tearDown dispose → `testGetScopeInFlightAtTearDownIsCancelled` 紅（`A-red1.log`）；拿掉三處 PCE 重新拋出 → `testLspCommandsRethrowProcessCanceledException` 紅（`A-red2.log`，**只紅到 getScope，另外兩個命令沒驗到**）。沒有偏離規格。
-- **接手點（2026-11-09，context 過 150K）**：
-  1. git：A 批（`RtlumeHierarchyLspCommands.kt`、`RtlumeHierarchyFakeServerTest.kt`）已 stage，diff `logs/m24/A.diff`，**還沒冷讀**。沒有背景任務。
-  2. 下一步：派 reviewer，prompt 直接用 `logs/m24/review-A-brief.md`。報告存 `logs/m24/A-review-round1.md`（用 memory `reference-subagent-report-in-transcript` 的做法），mutation 表存 `logs/m24/A-mutations.md`。
-  3. 修復輪照慣例：implementer 不准 `git add`，新一批就是 `git diff`；尾段送冷讀到沒有改動為止。
-  4. 主對話自己跑 mutation（備份加 trap 還原，`cmp` 確認，結果 `logs/m24/A-main-mutations.log`，單類別 `--rerun`）：
-     - 拿掉 tearDown 的 dispose → `testGetScopeInFlightAtTearDownIsCancelled` 紅。
-     - 三處 PCE 重新拋出**逐一**拿掉 → `testLspCommandsRethrowProcessCanceledException` 各紅在對應命令（implementer 只驗到 getScope）。
-     - 探針改成空函式 → 回歸測試應該綠（證明守衛就是探針）。
-     - dispose 移到探針之後 → 回歸測試紅。
-     - 加上 reviewer 的清單。
-  5. 重跑基準：`logs/m24/flake-loop.sh`（先把舊的 `summary.log`、`fail-37/`、`run-37.log` 搬到 `logs/m24/baseline/`，跑的時候不開別的 gradle）。基準 1/40 時，就算沒修，40 輪全綠的機率也有約 36%，**不能單獨當證據**，主要證據是確定性注入與機制。順便看輪時間，白等 10 秒的情況應該消失。
-  6. `./dev/gate.sh`（log `logs/m24/A-gate.log`）→ `git add -A` → commit `M24 A: cancel in-flight getScope before tearing down the fake server` → push（含 `6b23343`）→ 看 CI。
+- ✅ 冷讀兩輪收斂（`logs/m24/A-review-round1.md`、`A-review-round2.md`）。第 1 輪：產品碼沒有問題，弱點在測試防線。
+  - 修（`logs/m24/spec-A-fix1.md`，diff `A-fix1.diff`）：F1 延遲 7 秒（大於探針 5 秒視窗）；F5 `getScopeThreads` 加正向對照；F8 只計 `slang.getScope`；F6 測試 2 結尾 `drainSlowRequests()`；F3 `tearDown` 用 `addSuppressed`；F2 KDoc 寫明限制。
+  - 不修：F4（dispose 迴圈逐個隔離例外，機率極低且當時本來就紅）；F7（探針在 EDT `sleep`，只有紅燈路徑）；F9（其他 `ControlFlowException`，規格只要 PCE）；F6 的延遲不降（降了會有新的偶發紅）。
+  - 已知缺口（F2）：基底類別 tearDown 抽事件才發出的請求，探針看不到。要動基底類別才補得到，靠 dispose 本身擋下。
+  - 第 2 輪：沒有要改的。4 則觀察（`drainSlowRequests` 不在 `finally`、探針也是 5 秒 drain、7 秒和 5 秒兩個數字沒連動、最終樹要重編）只記錄。
+- ✅ mutation（`logs/m24/A-mut.py`，結果 `A-main-mutations.log`）：全部符合預期。
+  - 拿掉 tearDown dispose 10/10 紅；延遲 3 秒版 5/5 紅（F1 不是必要，是加保險）。
+  - 三處 PCE 逐一拿掉，各紅在對應命令。
+  - 探針排到 dispose 之前紅；探針字串打錯由正向對照抓到；`failure` 兩處拿掉轉綠（證明例外靠它們帶出去）；`drainSlowRequests` 條件改壞紅。
+  - 黑箱測不出、沒跑：M10–M13、N8–N10。
+- ✅ 確定性注入：同一個注入，未修紅（`inject-red.log`）、已修綠（`inject-fixed.log`，`inject-fixed.sh`）。
+- **接手點（2026-11-09）**：
+  1. git：A 批含修復輪已全部 stage，冷讀已收斂。
+  2. ✅ 重跑 120 輪（2026-11-09 23:30～11-10 01:32，`logs/m24/summary.log`；舊基準在 `logs/m24/baseline/`）：118 綠、2 紅。
+     - 原本的兩條偶發測試 0/120。基準 1/40 下，沒修也全綠的機率約 5%。加上確定性注入（未修紅、已修綠），M24-A 成立。
+     - 2 紅是另一個既有問題，見下面 M24-B。
+  3. 之後：`./dev/gate.sh`（log `logs/m24/A-gate.log`）→ `git add -A` → commit `M24 A: cancel in-flight getScope before tearing down the fake server` → push（含 `6b23343` 之後的 PLAN commit）→ 看 CI。
+- **M24-B（還沒開工）：`LSP client shut down before opening top.sv` 偶發紅。** 這次 120 輪中 2 次（第 76 輪 `testLspCommandsRethrowProcessCanceledException`、第 86 輪 `testShowSchematicUnderTopFileNotifiesNeedsBuildFile`），堆疊 `logs/m24/fail-76/`、`fail-86/`，log `run-76.log`、`run-86.log`。
+  - 不是 M24-A 造成的：M22 就出現過（`logs/m22/C2-gate.log`，本檔 M22 C2 那段記為「新症狀」）；第 86 輪紅在第 3 條測試，早於 7 秒測試（第 17 條）與 PCE 測試（第 58 條）。
+  - 線索（第 86 輪 XML system-out）：client `Starting LSP server` 後 8 ms 就 `LSP server listener thread finished` → `Stopping LSP server unexpectedly`，同一時間有 `Broken pipe`。也就是連上之後 socket 立刻斷。根因還沒查。
+  - 失敗都約 10.2 秒，綠的時候這些測試 0.2–9 秒。多出的時間來源還沒確認。
 - 另案（不併入 M24-A）：
   - `RtlumeFakeServerLspTestCase.kt:57` 在 client 真正 shutdown 前就關 socket，每條 fake-server 測試都留一條 pooled 執行緒卡 10 秒，`:11–21` 的 KDoc 與實際不符。目前沒看到紅燈。
   - `RtlumeHierItemTreeNode` 可覆寫 `getLeafState` 省掉展開時多一次 `slang.getScope`（效能）。

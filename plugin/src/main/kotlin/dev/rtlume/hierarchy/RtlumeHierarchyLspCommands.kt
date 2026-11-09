@@ -2,6 +2,7 @@ package dev.rtlume.hierarchy
 
 import com.google.gson.GsonBuilder
 import com.intellij.openapi.diagnostic.thisLogger
+import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.platform.lsp.api.LspClient
 import org.eclipse.lsp4j.ExecuteCommandParams
 
@@ -39,6 +40,7 @@ object RtlumeHierarchyLspCommands {
         }
         RtlumeHierItem.parseScope(GSON.toJsonTree(result))
     }.getOrElse {
+        if (it is ProcessCanceledException) throw it
         thisLogger().warn("RtlumeHierarchyLspCommands.getScope($hierPath) failed", it)
         null
     }
@@ -50,6 +52,7 @@ object RtlumeHierarchyLspCommands {
         } ?: return@runCatching null
         result as? Boolean
     }.getOrElse {
+        if (it is ProcessCanceledException) throw it
         thisLogger().warn("RtlumeHierarchyLspCommands.setActiveInstance($hierPath) failed", it)
         null
     }
@@ -62,6 +65,9 @@ object RtlumeHierarchyLspCommands {
                     ExecuteCommandParams("slang.showHierLocation", listOf(mapOf("hierPath" to hierPath, "takeFocus" to takeFocus))),
                 )
             }
-        }.onFailure { thisLogger().warn("RtlumeHierarchyLspCommands.showHierLocation($hierPath) failed", it) }
+        }.onFailure {
+            if (it is ProcessCanceledException) throw it
+            thisLogger().warn("RtlumeHierarchyLspCommands.showHierLocation($hierPath) failed", it)
+        }
     }
 }

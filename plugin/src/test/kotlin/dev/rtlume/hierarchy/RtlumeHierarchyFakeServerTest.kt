@@ -18,6 +18,10 @@ import dev.rtlume.schematic.SchematicTask
 import com.intellij.notification.Notifications
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.progress.EmptyProgressIndicator
+import com.intellij.openapi.progress.ProcessCanceledException
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.util.Computable
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.ToolWindowEP
@@ -164,7 +168,7 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
     /** PLAN.md §4 M6 第 1 輪冷讀 要修 5: pins which of the two empty-state cards this scenario shows, not just "no tree". */
     fun testNoneCompilationSourceShowsEmptyStateWithoutTree() {
         RtlumeProjectSettings.getInstance(project).compilationSource = RtlumeCompilationSource.NONE
-        val panel = RtlumeHierarchyPanel(project)
+        val panel = newPanel()
         assertNull("no client is running and no compilation source is set - the tree must never be built", panel.currentTree())
         assertEquals(RtlumeHierarchyPanel.CARD_NONE, panel.currentCardForTest())
     }
@@ -173,7 +177,7 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
     fun testNoRunningClientShowsEmptyStateWithoutTree() {
         RtlumeProjectSettings.getInstance(project).compilationSource = RtlumeCompilationSource.TOP_FILE
         RtlumeProjectSettings.getInstance(project).topFile = "/does/not/matter.sv"
-        val panel = RtlumeHierarchyPanel(project)
+        val panel = newPanel()
         assertNull(panel.currentTree())
         assertEquals(RtlumeHierarchyPanel.CARD_NO_CLIENT, panel.currentCardForTest())
     }
@@ -187,7 +191,7 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
         )
         openTopFileAndWaitForClient()
 
-        val panel = RtlumeHierarchyPanel(project)
+        val panel = newPanel()
 
         assertNotNull("expected a root-level \"top\" instance node", waitForNodeNamed(panel, "top"))
         assertNotNull("expected a root-level \"pkg\" package node", waitForNodeNamed(panel, "pkg"))
@@ -207,7 +211,7 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
         )
         openTopFileAndWaitForClient()
 
-        val panel = RtlumeHierarchyPanel(project)
+        val panel = newPanel()
         waitForNodeNamed(panel, "top")
         val tree = panel.currentTree()!!
 
@@ -240,7 +244,7 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
         )
         openTopFileAndWaitForClient()
 
-        val panel = RtlumeHierarchyPanel(project)
+        val panel = newPanel()
         val tree = selectNodeNamed(panel, "top")
 
         assertSame("the panel rebuilt its tree behind the test's back", tree, panel.currentTree())
@@ -308,7 +312,7 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
         )
         openTopFileAndWaitForClient()
 
-        val panel = RtlumeHierarchyPanel(project)
+        val panel = newPanel()
         // Anchor the baseline after the initial fetch has actually landed:
         // constructing the panel only sees the synchronously-started fetch,
         // and a late initial getScope("") would otherwise satisfy the wait
@@ -347,7 +351,7 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
         fakeServer.executeCommandDelaysMillis = mapOf("slang.setTopLevel" to 150L)
         openTopFileAndWaitForClient()
 
-        val panel = RtlumeHierarchyPanel(project)
+        val panel = newPanel()
         waitForNodeNamed(panel, "top")
         PlatformTestUtil.expand(panel.currentTree()!!, 0)
         val tree = selectNodeNamed(panel, "c")
@@ -384,7 +388,7 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
         )
         openTopFileAndWaitForClient()
 
-        val panel = RtlumeHierarchyPanel(project)
+        val panel = newPanel()
         val tree = selectNodeNamed(panel, "target")
 
         assertSame("the panel rebuilt its tree behind the test's back", tree, panel.currentTree())
@@ -413,7 +417,7 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
         )
         openTopFileAndWaitForClient()
 
-        val panel = RtlumeHierarchyPanel(project)
+        val panel = newPanel()
         waitForNodeNamed(panel, "arr")
         PlatformTestUtil.expand(panel.currentTree()!!, 0)
         val tree = selectNodeNamed(panel, "[0]")
@@ -446,8 +450,94 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
     private fun pathOfHierPath(tree: Tree, hierPath: String): javax.swing.tree.TreePath? =
         (0 until tree.rowCount).map { tree.getPathForRow(it) }.firstOrNull { hierPathAt(tree, it) == hierPath }
 
+    private val panels = mutableListOf<RtlumeHierarchyPanel>()
+
     private fun newPanel(): RtlumeHierarchyPanel =
-        RtlumeHierarchyPanel(project).also { Disposer.register(testRootDisposable, it) }
+        RtlumeHierarchyPanel(project).also {
+            Disposer.register(testRootDisposable, it)
+            panels += it
+        }
+
+    private fun getScopeThreads(): List<String> =
+        Thread.getAllStackTraces().filter { (_, st) ->
+            st.any { it.className == "dev.rtlume.hierarchy.RtlumeHierarchyLspCommands" && it.methodName == "getScope" }
+        }.map { it.key.name }
+
+    /**
+     * M24-A: a tree still has a `getScope` in flight when a test body ends; `fakeServer.stop()` then
+     * closes the socket, the response can't be written, and the worker blocks until TIMEOUT_MILLIS -
+     * which the platform's ThreadLeakTracker catches before the panel is disposed. Disposing the panels
+     * first cancels it; this probe turns a regression into a named failure instead of a leak report.
+     *
+     * Limits: the probe only sees a `getScope` that is already in flight when the test body ends. A request
+     * issued only while the base class's tearDown pumps events is not seen here; disposing the panels is
+     * what stops it (after dispose no task issues a request), the probe cannot observe it.
+     */
+    private fun assertNoGetScopeBlocked() {
+        val deadline = System.nanoTime() + 5_000_000_000L
+        var stuck: List<String>
+        do {
+            stuck = getScopeThreads()
+            if (stuck.isEmpty()) return
+            Thread.sleep(20)
+        } while (System.nanoTime() < deadline)
+        check(stuck.isEmpty()) { "getScope still blocked after panels were disposed: $stuck" }
+    }
+
+    fun testGetScopeInFlightAtTearDownIsCancelled() {
+        fakeServer.executeCommandResponses = selfNestingScope
+        openTopFileAndWaitForClient()
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val requestsBefore = fakeServer.executeCommandRequests.count { it.command == "slang.getScope" }
+        // The delay must exceed the probe's 5 s window so a single request spans the whole window;
+        // otherwise the catching power depends on the platform's LeafState prefetch.
+        fakeServer.executeCommandDelaysMillis = mapOf("slang.getScope" to 7_000L)
+        panel.refresh()
+        PlatformTestUtil.waitWithEventsDispatching(
+            "root getScope never reached the server",
+            { fakeServer.executeCommandRequests.count { it.command == "slang.getScope" } > requestsBefore },
+            15,
+        )
+        PlatformTestUtil.waitWithEventsDispatching(
+            "no thread ever blocked in getScope - the scenario did not form",
+            { getScopeThreads().isNotEmpty() },
+            15,
+        )
+        // Deliberately not disposed here: tearDown must cancel it (see assertNoGetScopeBlocked).
+    }
+
+    /** M24-A: each command must let a ProcessCanceledException through instead of swallowing it into null. */
+    fun testLspCommandsRethrowProcessCanceledException() {
+        openTopFileAndWaitForClient()
+        val client = LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java).first()
+        val calls: Map<String, () -> Any?> = mapOf(
+            "slang.getScope" to { RtlumeHierarchyLspCommands.getScope(client, "top") },
+            "slang.setActiveInstance" to { RtlumeHierarchyLspCommands.setActiveInstance(client, "top") },
+            "slang.showHierLocation" to { RtlumeHierarchyLspCommands.showHierLocation(client, "top", false) },
+        )
+        for ((command, call) in calls) {
+            fakeServer.executeCommandDelaysMillis = mapOf(command to 3_000L)
+            val before = fakeServer.executeCommandRequests.count { it.command == command }
+            val indicator = EmptyProgressIndicator()
+            val future = ApplicationManager.getApplication().executeOnPooledThread(Callable {
+                try {
+                    ProgressManager.getInstance().runProcess(Computable { call() }, indicator)
+                    "returned normally"
+                } catch (e: ProcessCanceledException) {
+                    "PCE"
+                }
+            })
+            PlatformTestUtil.waitWithEventsDispatching(
+                "$command never reached the server",
+                { fakeServer.executeCommandRequests.count { it.command == command } > before },
+                15,
+            )
+            indicator.cancel()
+            assertEquals("$command must rethrow ProcessCanceledException", "PCE", future.get(10, TimeUnit.SECONDS))
+        }
+        drainSlowRequests()
+    }
 
     fun testRefreshKeepsSelectionAndExpansionOnRebuiltTree() {
         fakeServer.executeCommandResponses = selfNestingScope
@@ -1413,12 +1503,29 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
     private var trustedBefore: Boolean? = null
 
     override fun tearDown() {
+        var failure: Throwable? = null
         try {
-            trustedBefore?.let { TrustedProjects.setProjectTrusted(project, it) }
-            RtlumeSchematicState.getInstance(project).running.set(false)
+            try {
+                trustedBefore?.let { TrustedProjects.setProjectTrusted(project, it) }
+                RtlumeSchematicState.getInstance(project).running.set(false)
+            } finally {
+                try {
+                    panels.filterNot { Disposer.isDisposed(it) }.forEach { Disposer.dispose(it) }
+                } finally {
+                    panels.clear()
+                }
+            }
+            assertNoGetScopeBlocked()
+        } catch (t: Throwable) {
+            failure = t
         } finally {
-            super.tearDown()
+            try {
+                super.tearDown()
+            } catch (t: Throwable) {
+                failure?.addSuppressed(t) ?: run { failure = t }
+            }
         }
+        failure?.let { throw it }
     }
 
     private val diagramScope = mapOf(
