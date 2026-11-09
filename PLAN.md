@@ -7036,6 +7036,30 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - D 刀拆成三刀，規格已寫：`spec-D1.md`（純邏輯）、`spec-D2a.md`（編輯器骨架、JSVG 與 provider 驗證）、`spec-D2b.md`（渲染、縮放、點擊、導覽）。順序 C → D1 → D2a → D2b，不平行（共用 gradle build 目錄）。
 - **更正 D2**：`svg_x = x+4` 只在預設 pad 成立。我們的圖有 `pad=0.2`，實測 SVG 是 `translate(14.4 51.4)`（`logs/m23/smoke-pad/`）。改成從 SVG 根 `<g>` 讀 `translate(tx ty)`：`svg_x = x+tx`、`svg_y = ty-y`。
 
+- ✅ **M23 結案（2026-11-09 記錄）**：A–F 都已 commit、push，CI run 42464349233 綠（`ef9200a` 的 run 42478189602 也綠），runIde 冒煙通過。
+
+### M24 — hierarchy 測試的兩條偶發失敗（2026-11-09 開工）
+
+使用者 2026-11-09 /clear 後說「請繼續」，M23 已結案，接手點是挑下一個。主對話選這一項，理由同 M19、M21：已知問題先於新功能；內嵌 Surfer 前提仍不足；M8 沒有證據。
+
+- 範圍：`RtlumeHierarchyFakeServerTest` 的 `testUsersSelectionWhilePendingWinsAtNextRefresh`（`Thread leaked: DefaultDispatcher-worker`，卡在 `RtlumeHierarchyLspCommands.getScope` 的 `sendRequestSync`）、`testRefreshDisposesPreviousTreeModels`。M23 E3 期間合計約 36 次中 4 次。
+- 注意：M23 紀錄引用的舊 log（`logs/m10-2b-mutA.log`、`logs/mut-c.log`）是 mutation 期間的紅燈，不能當偶發的證據。完整堆疊沒有存過。
+- 第一步：HEAD 上連跑 40 輪 `dev.rtlume.hierarchy.*`（`logs/m24/flake-loop.sh`，每輪上限 300 秒，總上限 1 小時），`logs/m24/summary.log` 記每輪結果，紅的那輪留 `run-N.log` 與 `fail-N/`（XML，因為 console 不印 Suppressed）。**跑的時候不要開別的 gradle。**
+- ✅ 基準量測（2026-11-09，HEAD `ef9200a`，無負載）：40 輪 39 綠、1 紅（第 37 輪，`logs/m24/summary.log`）。**約 1/40，比 M23 記的 4/36 低很多**（那份樣本是 mutation 跑測）。
+  - 第 37 輪同一輪紅兩條，訊息都是 `Thread leaked: DefaultDispatcher-worker`，都卡在 `RtlumeHierarchyLspCommands.getScope:33` → `sendRequestSync`，在 `AsyncTreeModel` 背景 Invoker 上。堆疊在 `logs/m24/fail-37/`、`run-37.log`。
+  - `testUsersSelectionWhilePendingWinsAtNextRefresh` 17.8 s（綠 7.8 s），`testRefreshDisposesPreviousTreeModels` 10.2 s（綠 0.17 s）。整個 suite 55 s（綠 36 s）。
+  - architect 已派（背景，唯讀，不跑 gradle），報告由主對話存 `logs/m24/architect-rootcause.md`。
+- ✅ architect 根因（`logs/m24/architect-rootcause.md`）：測試收尾競態，不是 refresh／dispose 的產品 bug。
+  - 測試結束時樹還有 `getScope` 在途，`fakeServer.stop()` 先關 socket，回應寫不出去，client future 不會完成，worker 等到 10 秒逾時。panel 掛 `testRootDisposable`，要到 `ThreadLeakTracker.checkLeak` 之後才 dispose，沒有東西取消它。
+  - 平台只查**新名字**的執行緒，每條等 10 秒，所以紅率低，且綠的時候也可能白等 10 秒。
+  - 附帶的小產品 bug：`RtlumeHierarchyLspCommands` 三處 `runCatching` 吞掉 PCE（log 有 `Control-flow exceptions should never be logged`）。
+- ✅ 主對話驗證注入點（`logs/m24/inject.py`、`inject.sh`、`inject-red.log`）：未修的程式碼上單條測試紅，訊息 `getScope still blocked after fakeServer.stop(): [DefaultDispatcher-worker-56 …]`。測試檔已還原。
+- 規格 `logs/m24/spec-A.md`：tearDown 先 dispose panel，加探針（5 秒），新增確定性回歸測試，PCE 重新拋出加測試。implementer 背景跑，不准 `git add`。
+- 另案（不併入 M24-A）：
+  - `RtlumeFakeServerLspTestCase.kt:57` 在 client 真正 shutdown 前就關 socket，每條 fake-server 測試都留一條 pooled 執行緒卡 10 秒，`:11–21` 的 KDoc 與實際不符。目前沒看到紅燈。
+  - `RtlumeHierItemTreeNode` 可覆寫 `getLeafState` 省掉展開時多一次 `slang.getScope`（效能）。
+  - PLAN 多處寫的 `~/Developer/intellij-community` 已不存在，查平台要重新 clone 或用 Gradle cache 的 jar `javap`。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
