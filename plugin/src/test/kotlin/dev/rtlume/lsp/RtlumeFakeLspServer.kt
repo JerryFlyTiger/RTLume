@@ -30,6 +30,7 @@ import org.eclipse.lsp4j.services.LanguageClient
 import org.eclipse.lsp4j.services.LanguageServer
 import org.eclipse.lsp4j.services.TextDocumentService
 import org.eclipse.lsp4j.services.WorkspaceService
+import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.concurrent.CompletableFuture
@@ -54,7 +55,10 @@ import java.util.concurrent.atomic.AtomicInteger
  */
 class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceService {
 
-    private val serverSocket = ServerSocket(0)
+    // Bind loopback only: a wildcard bind on macOS can get a port that another
+    // program already listens on at 127.0.0.1, and the platform client connects
+    // to loopback, so its connection would land in that other listener (M24-B).
+    private val serverSocket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
     val port: Int = serverSocket.localPort
 
     private lateinit var socket: Socket

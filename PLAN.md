@@ -7075,10 +7075,17 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   3. ✅ 閘門綠（`logs/m24/A-gate.log`，5m 21s）。commit `3ff0dd9` 已 push。
   4. ✅ CI 綠（run 42666812820，commit `3ff0dd9`）。**M24-A 結案。**
   5. 下一步：開 M24-B。先查 socket 為什麼一連上就斷，從 `logs/m24/fail-86/` 的 XML system-out 和 `RtlumeFakeLspServer.start` 下手。
-- **M24-B（還沒開工）：`LSP client shut down before opening top.sv` 偶發紅。** 這次 120 輪中 2 次（第 76 輪 `testLspCommandsRethrowProcessCanceledException`、第 86 輪 `testShowSchematicUnderTopFileNotifiesNeedsBuildFile`），堆疊 `logs/m24/fail-76/`、`fail-86/`，log `run-76.log`、`run-86.log`。
-  - 不是 M24-A 造成的：M22 就出現過（`logs/m22/C2-gate.log`，本檔 M22 C2 那段記為「新症狀」）；第 86 輪紅在第 3 條測試，早於 7 秒測試（第 17 條）與 PCE 測試（第 58 條）。
-  - 線索（第 86 輪 XML system-out）：client `Starting LSP server` 後 8 ms 就 `LSP server listener thread finished` → `Stopping LSP server unexpectedly`，同一時間有 `Broken pipe`。也就是連上之後 socket 立刻斷。根因還沒查。
-  - 失敗都約 10.2 秒，綠的時候這些測試 0.2–9 秒。多出的時間來源還沒確認。
+- **M24-B：`LSP client shut down before opening top.sv` 偶發紅。** 來源：120 輪中 2 次（第 76、86 輪，`logs/m24/fail-76/`、`fail-86/`），M22 閘門也出現過一次。
+  - ✅ architect 根因（`logs/m24/architect-B-rootcause.md`）：`RtlumeFakeLspServer` 的 `ServerSocket(0)` 綁 wildcard，macOS 會分到別的程式已在 `127.0.0.1` 監聽的 port。平台 client 連 loopback，連線進了別的 listener。
+    - 第 86 輪撞到 VS Code `Code Helper`（port 49201，回 HTTP 400）；第 76 輪撞到測試 JVM 自己的 `BuiltInServer`（固定 port 64463，直接關線）。主對話已逐行核對這些證據。M22 那次沒有 XML，只能推定同因。
+    - 多出的約 10 秒來自 `ThreadLeakTracker`：LSP Listener 卡在 `connectorLock`。
+    - 只影響測試基礎設施：產品走 stdio，不走 socket。
+  - ✅ 確定性注入（`logs/m24/inject-B.py`、`inject-B.sh`，結果 `inject-B-summary.log`）：在下一個 port 放 `127.0.0.1` decoy。HTTP 400 與直接關線兩種形狀，未修都紅（訊息相同），已修都綠（port 比 decoy 大 1）。
+  - ✅ 修法（`logs/m24/spec-B.md`，diff `B.diff`）：綁 `InetAddress.getLoopbackAddress()`，新增 `RtlumeFakeLspServerBindTest`。
+  - ✅ 冷讀一輪收斂（`logs/m24/B-review-round1.md`）：沒有要改的。5 則低或資訊等級的發現不修：任何 `BindException` 都算通過（實務上不可能是別的）；macOS 若改行為這條會變空測試（加對照組不划算）；只是代理檢查，端到端注入留在 `logs/`；Linux 上抓不到回歸（bug 也只發生在 macOS）；紅燈路徑沒實跑（已由 mutation 補上）。
+  - ✅ mutation（`logs/m24/B-mut.py`，結果 `B-main-mutations.log`）：m1 改回 wildcard、m2 `0.0.0.0`、m3 `::1`、m4 第二次 bind 用 port 0，全紅；m5 改回 wildcard 且拿掉 `fail` 轉綠。黑箱測不出、沒跑：拿掉測試的 `server.stop()`、改 backlog。
+  - 沒有重跑 120 輪：基準 2/120 下，沒修也全綠的機率約 13%，統計上證明不了什麼。證據靠確定性注入，且兩次失敗都有直接的撞 port 紀錄。
+  - ✅ 閘門綠（`logs/m24/B-gate.log`）。
 - 另案（不併入 M24-A）：
   - `RtlumeFakeServerLspTestCase.kt:57` 在 client 真正 shutdown 前就關 socket，每條 fake-server 測試都留一條 pooled 執行緒卡 10 秒，`:11–21` 的 KDoc 與實際不符。目前沒看到紅燈。
   - `RtlumeHierItemTreeNode` 可覆寫 `getLeafState` 省掉展開時多一次 `slang.getScope`（效能）。
