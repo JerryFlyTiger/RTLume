@@ -7154,10 +7154,9 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ 全套 `fix3a/b/c`（負載 8–10）：各 131 條全綠，2m 16–18s，逾時各 4 筆（crash 測試），都沒觸發 jstack。
   - 另案：`fix2` 的 900 秒卡住**未重現、未診斷**。修復輪 1 之後全套共 7 次：1 次卡住（`fix2`）、1 次 Waveform 紅（`fix2b`），兩次都在負載 17–21。3 次乾淨不足以排除約 20% 的間歇問題（0.8³ ≈ 0.51）。下次再卡用 `logs/m25/suite-watch.sh <tag>` 抓 jstack。
 - **接手點（2026-11-10）**：
-  1. git：全部已 `git add -A`（冷讀三輪收斂，沒有未冷讀的改動）。下一步閘門 `./dev/gate.sh` → commit → push → 看 CI。
-  2. 之後若再改產品或測試程式碼，那一批要再送冷讀。
-  3. 收斂後：`git add -A` → 跑閘門（見 §5）→ commit → push → 看 CI。
-  4. 收尾前用 `ps` 查殘留程序（`logs/m25/fake-suite.sh`、`mut.py`、gradle test executor）。
+  1. ✅ 閘門綠（`logs/m25/gate.log`，4m 49s），commit `c686c67`。
+  2. ✅ CI 綠（run 42846410788，17m 37s）。**M25 結案。**
+  3. 下一步：挑下一個里程碑。另案候選：`fix2` 的 900 秒卡住（未診斷，`suite-watch.sh` 可抓 jstack）、Waveform 那條 15 秒窗口在高負載下逾時。
 
 ### M8 — 淺層 PSI（有證據才做）
 
