@@ -36,6 +36,7 @@ import java.net.Socket
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -63,6 +64,9 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
 
     private lateinit var socket: Socket
     private lateinit var launcher: Launcher<LanguageClient>
+
+    @Volatile
+    private var listening: Future<Void>? = null
     private val acceptExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "rtlume-fake-lsp-accept").apply { isDaemon = true } }
 
     val referencesRequests = CopyOnWriteArrayList<ReferenceParams>()
@@ -150,6 +154,16 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
      */
     @Volatile
     var executeCommandDelaysMillis: Map<String, Long> = emptyMap()
+        set(value) {
+            val max = value.values.maxOrNull() ?: 0L
+            if (max > maxDelayEverMillis) maxDelayEverMillis = max
+            field = value
+        }
+
+    /** Largest single delay this server has ever been configured with (survives the map being replaced or cleared). */
+    @Volatile
+    var maxDelayEverMillis: Long = 0L
+        private set
 
     /** Bumped once each [executeCommand] has finished its (optional) delay: a test waits for it to reach `executeCommandRequests.size` to know no slowed request is still in flight. */
     val executeCommandCompleted = AtomicInteger(0)
@@ -167,9 +181,21 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
         acceptExecutor.submit {
             socket = serverSocket.accept()
             launcher = LSPLauncher.createServerLauncher(this, socket.getInputStream(), socket.getOutputStream())
-            launcher.startListening()
+            listening = launcher.startListening()
         }
     }
+
+    /**
+     * `true` once the platform client has connected and the lsp4j listener has not finished yet. The listener
+     * ends when the client shuts down gracefully (`shutdown` -> `exit` -> disconnect), when the client drops the
+     * connection without sending `shutdown`, or when [stop] closes the socket. So `false` only says the
+     * connection is closed, not that the whole shutdown sequence reached this server.
+     * Never connected (no file opened, no fake server installed): `false`.
+     * Only reflects the most recently accepted connection; a test that restarts the client in its body must
+     * wait for the old connection's `exit` itself.
+     */
+    val hasOpenConnection: Boolean
+        get() = listening?.let { !it.isDone } ?: false
 
     fun stop() {
         acceptExecutor.shutdownNow()

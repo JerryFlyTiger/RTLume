@@ -7093,6 +7093,72 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - `RtlumeHierItemTreeNode` 可覆寫 `getLeafState` 省掉展開時多一次 `slang.getScope`（效能）。
   - PLAN 多處寫的 `~/Developer/intellij-community` 已不存在，查平台要重新 clone 或用 Gradle cache 的 jar `javap`。
 
+### M25 — fake-server 測試收尾太早關 socket（2026-11-10 開工）
+
+使用者 2026-11-10 /clear 後說「請繼續」，M24 已結案，接手點是挑下一個。主對話選 M24 另案第一項，理由同 M19、M21、M24：已知問題先於新功能。
+
+- 問題（`logs/m24/architect-rootcause.md` Q2 末段、待決事項）：`RtlumeFakeServerLspTestCase.tearDown` 等 client 清單變空就 `fakeServer.stop()`（`:57`）。清單是同步清掉的，`shutdown` RPC 由 pooled 執行緒稍後才送，socket 已關，於是卡 10 秒，log 出現 `shutdown request failed`。`:11–21` 的 KDoc 說的順序並沒有達成。
+- 影響範圍：10 個子類別（trace×2、lsp×3、hierarchy、project×2、generator、waveform）。
+- 修法方向（architect）：清單變空後，有連線時再等 `fakeServer.exitRequests` 增加，才 `stop()`；修 KDoc。
+- 第一步：HEAD 上跑一次這 10 個類別（`logs/m25/fake-suite.sh base`），記每條耗時與 `shutdown request failed` 筆數，修完用同一支腳本對照。
+- ✅ 基準（2026-11-10，HEAD `09b4e86`，`logs/m25/suite-base.log`、`xml-base/`）：全綠，4m 7s。131 條測試共 **108** 筆 `` `shutdown` request failed: TimeoutException ``（字串有反引號，只在 XML system-out，console 沒有）。hierarchy 類別 96 s。
+- 規格 `logs/m25/spec.md`：fake server 加 `hasOpenConnection`，tearDown 等連線結束（5 秒）才 `stop()`，`stop()` 後加探針抓卡住的 shutdown 執行緒，重寫 KDoc。implementer 背景跑，不准 `git add`。
+- 第 1 次交件（`logs/m25/suite-fixed.log`、`xml-fixed/`）：逾時 108 → 5，各類別耗時下降（hierarchy 96 → 70 s、feature 50 → 37 s），但 1 紅：`testGetScopeInFlightAtTearDownIsCancelled` 紅在 5 秒連線等待。
+  - 原因：fake server 的 lsp4j launcher 單執行緒，`shutdown` 排在那條測試 7 秒延遲的 `getScope` 後面。
+  - 主對話決定：不改子類別，基底類別在 `stopClients` 前先等延遲中的命令跑完（上限 = 最長延遲 + 5 秒）。
+  - 殘留 5 筆用 descriptor 名歸屬：1 筆是那條紅的測試，另 4 筆是測試中途自己 `fakeServer.stop()` 的 crash 測試（feature×3、trace×1），預期會逾時，不處理。
+- 已接續同一個 implementer 做 drain、`fixed2`、red1（拿掉連線等待→探針紅）、red2（拿掉 drain→那條紅）。
+- ✅ 第 2 次交件（主對話已核對 log）：`stopClients` 前加 drain（上限 = 最長延遲 + 5 秒），外層 catch 改 `addSuppressed`。
+  - `fixed3` 全綠（`logs/m25/suite-fixed3.log`），建置 4m 7s → 2m 33s。逾時 108 → 4，剩下的全是 crash 測試。
+  - hierarchy 96 → 65 s、feature 50 → 39 s、generator 13.5 → 7.7 s。
+  - red1（拿掉連線等待）：撞到 900 秒上限沒跑完，到被砍為止 92 條紅，訊息都是探針的 `LSP client shutdown still blocked after fakeServer.stop()`。
+  - red2（拿掉 drain）：只有 `testGetScopeInFlightAtTearDownIsCancelled` 紅，訊息 `fake server connection still open after stopClients`。
+  - 已 `git add -A`，送冷讀第 1 輪。
+- ✅ 冷讀第 1 輪（`logs/m25/review-round1.md`，mutation 表 `review-round1-mutations.md`）：沒有確定 bug，8 則低嚴重度。
+  - 修（`logs/m25/spec-fix1.md`）：F1＋F2 drain 先清延遲表、上限改用曾設過的最大延遲；F3 settle 的例外不被 `stopClients` 蓋掉；F4 正向對照改走同一個 matcher（M9 要能紅），`Class.forName` 不初始化、找不到給自訂訊息；F6、F8 文字。
+  - 不修：F5（探針在 EDT 上 sleep，與 M24-A 同型，目前不會出事）；F7（`socket`／`launcher` 非 volatile，既有，觀察不到）。
+  - 修復輪 implementer 背景跑，不准 `git add`。之後主對話跑 mutation（M2、M3、M4、M5、M6、M8、M9），尾段 diff 再送冷讀。
+  - 待辦：升級平台版本時重跑 red1（拿掉連線等待，探針要紅），F4 的對照只驗得到方法名，驗不到阻塞是否還在那個方法裡。
+- ✅ 修復輪 1 交件（未 stage，`git diff` 就是這批）：`fix1` 全綠（2m 26s），逾時 4 筆（都是 crash 測試），`testGetScopeInFlightAtTearDownIsCancelled` 7.36 s（前 7.40 s）。
+  - 不修：settle 丟例外時 drain 會被跳過（同一個 try）。只發生在測試已紅時，後果只是多一則 suppressed。
+- mutation（`logs/m25/mut.py`，結果 `mut-results.log`，每條 log `mut-<id>.log`、XML `xml-mut-<id>/`）：M1–M10 共 11 條，主對話背景跑。中斷時看 `logs/m25/mut-in-progress`，備份在 `logs/m25/mut-backup/`。
+- ✅ mutation 11/11 紅在預期訊息（`logs/m25/mut-results.log`），兩檔已確認還原。
+  - M1 不存 listening → 探針紅 8/8；M2 getter 拿掉 `isDone` → 連線等待紅 8/8；M3 極性反轉 → crash 測試紅在連線等待、其餘紅在探針。
+  - M4 拿掉 drain → 連線等待紅；M5 上限固定 5 秒、M7 不記最大延遲 → drain 紅；M6 `>=` 改 `>` → drain 紅。
+  - M8 方法名、M8b 類別名拼錯 → 對照紅（自訂訊息）；M9 只改壞 matcher → 對照紅（冷讀 F4 修好了）；M10 settle 丟例外 → 帶出 `m10-settle`。
+  - 黑箱測不出、沒跑：`listening` 的 `@Volatile`；drain 開頭清延遲表（現有測試沒有排隊的延遲命令）；`+ 5` 寬限；探針 3 秒寬限。
+- 冷讀第 2 輪：只給修復輪那一批（未 stage 的 `git diff`）。
+  - 2026-11-10 已派 reviewer（背景）。報告存 `logs/m25/review-round2.md`。若 session 在報告存檔前被清掉：報告在 `/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/fc7250c5-15ba-4ac9-abe4-fc064d787343/tasks/` a4b92e55c86495de9.output（JSONL，抽最後一則 handback／長 text，不要整份印出）。
+- ✅ 冷讀第 2 輪交件（`logs/m25/review-round2.md`）：沒有確定 bug，4 則低嚴重度。修復輪 1 已 `git add -A`。
+  - 修 F-B：正向對照只認 `shutdownAndExit$lambda*`（池化執行緒真正跑的 frame）。原本平台的非 lambda `shutdownAndExit` 也算數，matcher 改成精確比對時對照仍綠、探針永遠綠。主對話自己改（`RtlumeFakeServerLspTestCase.kt` 的對照，4 行），未 stage，是下一輪冷讀的批次。
+  - 補 F-C：`mut.py` 新增 N1（精確比對 matcher → 對照要紅）、N2（settle 與 `stopClients` 都丟例外 → 主訊息 `m10-settle`、XML 有 `Suppressed: … m10-stop`）、N2b（N2 再把 catch 改成覆寫 → N2 的性質要破）。M8、M9 的預期訊息跟著新文字改。
+  - 不修 F-A：同修復輪 1 的紀錄（settle 失敗時 drain 被跳過，只在已紅時多一則 suppressed）。
+  - 不修 F-D：`this::class.java.classLoader` 在現行平台有效；max 的 check-then-set 目前沒有並行寫入者。
+  - 黑箱測不出：drain 開頭清延遲表那一行（現有測試沒有 2 個以上延遲命令同時在飛，加測試成本約 8 秒，不加）。
+  - 背景跑 `fake-suite.sh fix2` 加 `mut.py M8 M9 N1 N2 N2b`，輸出 `logs/m25/round2-run.out`、`suite-fix2.log`、`mut-results.log` 的「round2 run」段。
+- 結果（2026-11-10 22:49 起，`mut-results.log`「round2 run」段）：M8、M9、N1 KILLED（訊息都是新的 `shutdownAndExit$lambda*`）；N2 性質成立（主訊息 `m10-settle`、有 `Suppressed: … m10-stop`）；N2b 性質破掉（主訊息變 `m10-stop`），證明 N2 的檢查會紅。
+- suite 有兩次異常，當時機器負載 17–21（faultline 的 mutation 同時在跑）：
+  - `fix2`：撞 900 秒上限（`rc=124`），XML 被後面的 mutation 清掉，看不出卡在哪。
+  - `fix2b`（`suite-watch.sh`，300 秒還沒完就抓 jstack；這次沒觸發）：3m 37s，131 條 1 紅：`RtlumeWaveformOpenerFakeServerTest.testNoRunningClientNotifiesTheNoRunningClientReasonNotViewerUnavailable` 在本體 `:273` 等 15 秒通知逾時。逾時 4 筆（同前，crash 測試）。hierarchy 65 → 98 s。
+  - 判斷：F-B 只在 tearDown 讀 `declaredMethods`，碰不到測試本體。**原因還沒診斷**（冷讀第 3 輪 R3-4）：同樣高負載下 `fix2b` 只慢到 3m 37s，負載解釋不了 900 秒卡住。要懷疑的是修復輪 1 的 tearDown 重構在高負載下有沒有真的卡住路徑。背景重跑：Waveform 類別 ×3（`waveform-rerun-{1,2,3}.log`）＋全套 `fix2c`。
+- ✅ 重跑（負載 14–16）：Waveform 類別 3/3 綠；全套 `fix2c` 131 條全綠，2m 17s，逾時 4 筆（crash 測試），hierarchy 61 s，沒觸發 jstack。
+  - 另案：`testNoRunningClientNotifiesTheNoRunningClientReasonNotViewerUnavailable` 的 15 秒窗口在高負載下會逾時（本 session 5 次跑 1 紅）。沒有在低負載下紅過，不擋 M25。
+- 冷讀第 3 輪：只給 `git diff`（F-B 對照 4 行＋PLAN.md），附帶看 `mut.py` 的 N1、N2、N2b。報告存 `logs/m25/review-round3.md`。
+- ✅ 冷讀第 3 輪（`logs/m25/review-round3.md`）：沒有要改的產品或測試程式碼，4 則低嚴重度。reviewer 用 javap 直接驗證平台 jar：`shutdownAndExit()` 與 `shutdownAndExit$lambda$0` 都在，池化執行緒只跑後者，F-B 的條件有用。
+  - R3-1：`mut.py` 的「預期破掉」判決可被「什麼都沒跑」滿足 → 已改，每個性質都要求有失敗且主訊息正確（`mut.py` 不進 git）。
+  - R3-2：補 R3M1（舊對照＋精確比對 matcher，預期 SURVIVED，與 N1 配對證明 `$lambda` 條件承重）。
+  - R3-3：補 R3M3a（只有 `stopClients` 丟例外 → 主訊息 `m10-stop`）、R3M3b（再拿掉 `?: run { failure = t }` → `m10-stop` 從 XML 消失）。另外三處同型寫法不逐一證明。
+  - R3-4：900 秒逾時未診斷。全套再跑 3 次（`fix3a/b/c`，每次 300 秒沒完就抓 jstack 到 `logs/m25/jstack-<tag>-*.txt`）。
+  - 背景跑中，輸出 `logs/m25/round3-run.out` 與 `mut-results.log`「round3 run」段。
+- ✅ round3（`mut-results.log`「round3 run」段）：R3M1 SURVIVED（與 N1 KILLED 配對，`$lambda` 條件承重）；N2b、R3M3a、R3M3b 都 AS-EXPECTED（R3M3b 主訊息變成 client list 等待逾時，`m10-stop` 消失）。
+- ✅ 全套 `fix3a/b/c`（負載 8–10）：各 131 條全綠，2m 16–18s，逾時各 4 筆（crash 測試），都沒觸發 jstack。
+  - 另案：`fix2` 的 900 秒卡住**未重現、未診斷**。修復輪 1 之後全套共 7 次：1 次卡住（`fix2`）、1 次 Waveform 紅（`fix2b`），兩次都在負載 17–21。3 次乾淨不足以排除約 20% 的間歇問題（0.8³ ≈ 0.51）。下次再卡用 `logs/m25/suite-watch.sh <tag>` 抓 jstack。
+- **接手點（2026-11-10）**：
+  1. git：全部已 `git add -A`（冷讀三輪收斂，沒有未冷讀的改動）。下一步閘門 `./dev/gate.sh` → commit → push → 看 CI。
+  2. 之後若再改產品或測試程式碼，那一批要再送冷讀。
+  3. 收斂後：`git add -A` → 跑閘門（見 §5）→ commit → push → 看 CI。
+  4. 收尾前用 `ps` 查殘留程序（`logs/m25/fake-suite.sh`、`mut.py`、gradle test executor）。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
