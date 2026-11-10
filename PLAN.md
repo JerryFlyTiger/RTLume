@@ -7086,6 +7086,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - ✅ mutation（`logs/m24/B-mut.py`，結果 `B-main-mutations.log`）：m1 改回 wildcard、m2 `0.0.0.0`、m3 `::1`、m4 第二次 bind 用 port 0，全紅；m5 改回 wildcard 且拿掉 `fail` 轉綠。黑箱測不出、沒跑：拿掉測試的 `server.stop()`、改 backlog。
   - 沒有重跑 120 輪：基準 2/120 下，沒修也全綠的機率約 13%，統計上證明不了什麼。證據靠確定性注入，且兩次失敗都有直接的撞 port 紀錄。
   - ✅ 閘門綠（`logs/m24/B-gate.log`）。
+  - ✅ commit `4404142` 已 push，CI 綠（run 42723349429）。**M24-B 結案，M24 結案。**
+  - **接手點（2026-11-10）**：挑下一個里程碑。下面「另案」三項都沒有紅燈；M8 沒有證據；內嵌 Surfer 前提仍不足；公開發佈前的項目使用者決定延後。
 - 另案（不併入 M24-A）：
   - `RtlumeFakeServerLspTestCase.kt:57` 在 client 真正 shutdown 前就關 socket，每條 fake-server 測試都留一條 pooled 執行緒卡 10 秒，`:11–21` 的 KDoc 與實際不符。目前沒看到紅燈。
   - `RtlumeHierItemTreeNode` 可覆寫 `getLeafState` 省掉展開時多一次 `slang.getScope`（效能）。
