@@ -7158,6 +7158,38 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   2. ✅ CI 綠（run 42846410788，17m 37s）。**M25 結案。**
   3. 下一步：挑下一個里程碑。另案候選：`fix2` 的 900 秒卡住（未診斷，`suite-watch.sh` 可抓 jstack）、Waveform 那條 15 秒窗口在高負載下逾時。
 
+### M26 — 高負載下的兩個偶發問題（2026-11-11 開工）
+
+使用者 2026-11-11 /clear 後說「請繼續」。主對話選 M25 留下的兩個另案，理由同前：已知問題先於新功能。
+
+- 問題 A：`RtlumeWaveformOpenerFakeServerTest.testNoRunningClientNotifiesTheNoRunningClientReasonNotViewerUnavailable` 在負載 17–21 時等滿 15 秒沒收到通知（`fix2b`）。
+- 問題 B：`fix2` 全套撞 900 秒上限，XML 被清掉，沒有診斷資料。
+- 已查（`logs/m25/xml-fix2b/` 那份 XML）：
+  - 這條測試 15.24 s，同類別其他測試都不到 1 s。不是「慢」，是通知根本沒發。
+  - 每條測試有自己的 project（project 名含測試名），`RtlumeLspNotificationState` 去重不會跨測試。去重假說排除。
+  - fake viewer 是絕對路徑，`RtlumeExecutablePathResolver.resolve` 只做 `isFile`／`canExecute`，不走 login shell。
+  - 那 15 秒的 log 沒有 opener 的 warn，也沒有 auto-start 的「slang-server not found」。pooled 執行緒是沒跑還是卡住，看不出來。
+- 重現（`logs/m26/repro.sh`）：暫時在等待逾時處寫 thread dump 到 `logs/m26/dumps/`。14 個 `timeout` 上限的 `yes` 把負載推到約 19。全套跑 6 次，每次 300 秒沒完就 jstack。
+  - 中斷時看 `logs/m26/instrumented`（marker）；測試檔備份在 `logs/m26/backup/`。
+- ✅ 重現結果（`logs/m26/repro.out`）：6 次中 r2 撞 900 秒（問題 B 重現），其餘 5 次綠。問題 A 這 6 次沒出現（`dumps/` 是空的）。
+  - 負載實際衝到 70–130，遠高於 14 個 `yes`，機器上另有東西在跑。
+  - 已確認還原：marker 不在、測試檔與 HEAD 相同、`yes` 都收掉了。
+- ✅ **問題 B 根因（已用探針穩定重現）**：
+  - r2 的 jstack（`logs/m26/jstack-r2-96081.txt`）：EDT 卡在 `RtlumeStdinProcessRunner.kt:93` 無上限的 `handler.waitFor()`，測試是 `RtlumeGenerateBuildFileActionFakeServerTest.testCancelledEndsSilentlyAndLeavesEverythingAlone`。
+  - 平台的 ProcessWaitFor 執行緒停在 `ProcessWaitFor.java:51` 的 `take()`。程序已經結束，但 `setTerminationCallback` 從沒被呼叫。output／error reader 執行緒不存在。
+  - 機制：一個 JVM 裡第一次 `startNotify()` 時，`BaseOSProcessHandler$1.startNotified` → `createOutputDataReader` → `OSProcessHandler.readerOptions` → `hasPty` → 第一次 `LocalProcessService.getInstance()`。這時 indicator 若已取消，service 初始化丟 `CeProcessCanceledException`。平台的 listener 分派吞掉它，`startNotify()` 照常回來，handler 永遠不會 terminated。
+  - 那條測試的 race：假 bender `touch started` 的當下 canceller 就取消。高負載把「程序建立」到「`startNotify`」的窗口拉長，取消就落在 `startNotify` 之前。
+  - 探針（`logs/m26/M26ProbeTest.kt.txt`，跑完即刪，不進 git）：`GeneralCommandLine.createProcess()` 覆寫成建好程序就取消 indicator。JVM 第一次呼叫必卡（3 次 JVM 都是），第二次起正常。報告 `logs/m26/probe-report{,3,4}.txt`。`probe-report.txt` 裡「null 卡、"" 不卡」是排序造成的假象，`probe-report.txt`（第 2 次）已推翻。
+  - **產品影響**：5 個呼叫端都走這個 runner（Verible lint annotator、Verilator lint、schematic、filelist 生成、formatting）。annotator 常被取消。IDE 啟動後第一次外部工具呼叫若剛好在取消之後，那條背景執行緒就永遠卡住，程序 handle 也洩漏。
+  - 平台版本：IU-2026.2.3。原始碼 checkout `~/Developer/intellij-community` 已不在，靠 `javap` 讀 `lib/util-8.jar`。
+- **建議修法（下一個 session 開工）**：
+  1. `handler.startNotify()` 包在 `ProgressManager.getInstance().executeNonCancelableSection { }`，讓 service 初始化不被取消。
+  2. 第 93 行的 `waitFor()` 加上限（例如 destroy 後最多 10 秒），逾時記 warn 並設 `output.setTimeout()` 之類的旗標，不要永遠卡住。這是第二道防線。
+  3. 回歸測試：把探針改成正式測試，放在 `RtlumeStdinProcessRunnerTest`。注意「JVM 第一次」條件，測試順序不保證，所以要確保 service 還沒初始化，或改用別的方式。這點要先查證。
+  - mutation：拿掉 1 → 回歸測試要紅；拿掉 2 → 只有 1 拿掉時才看得出差別。
+- 問題 A 仍未診斷。儀表化留在 `logs/m26/repro.sh`，可再跑。可能是同一類「首次初始化撞上取消／負載」，但沒有證據。
+- **接手點（2026-11-11）**：問題 B 根因已確認，修法還沒動。下一步派 implementer 做上面 1–3（背景跑，不准 `git add`），之後冷讀。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
