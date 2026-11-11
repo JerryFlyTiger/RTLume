@@ -3,7 +3,10 @@ package dev.rtlume.exec
 import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.openapi.progress.EmptyProgressIndicator
 import com.intellij.openapi.progress.ProgressManager
+import com.intellij.execution.process.OSProcessHandler
 import com.intellij.execution.process.ProcessOutput
+import com.intellij.openapi.progress.ProcessCanceledException
+import com.intellij.util.io.BaseDataReader
 import dev.rtlume.RtlumePlatformTestCase
 import java.nio.charset.StandardCharsets
 import kotlin.concurrent.thread
@@ -67,7 +70,7 @@ class RtlumeStdinProcessRunnerTest : RtlumePlatformTestCase() {
     fun testIndicatorCancelKillsProcess() {
         val indicator = EmptyProgressIndicator()
         var result: Pair<ProcessOutput, Long>? = null
-        val canceller = thread {
+        val canceller = thread(isDaemon = true) {
             Thread.sleep(300)
             indicator.cancel()
         }
@@ -130,7 +133,7 @@ class RtlumeStdinProcessRunnerTest : RtlumePlatformTestCase() {
     fun testLargeStdinToNonReadingProcessStillTimesOut() {
         var result: Pair<ProcessOutput, Long>? = null
         val big = "x".repeat(1_000_000)
-        val t = thread {
+        val t = thread(isDaemon = true) {
             result = timed { RtlumeStdinProcessRunner.run(sleepCommand(), big, 500) }
         }
         t.join(10_000)
@@ -203,4 +206,233 @@ class RtlumeStdinProcessRunnerTest : RtlumePlatformTestCase() {
             marker.delete()
         }
     }
+
+    /**
+     * Handler whose [createOutputDataReader] stands in for the platform spot where the first
+     * `startNotify()` in a JVM throws (PLAN.md M26 problem B). [throwPce] simulates the swallowed
+     * exception (termination callback never set); otherwise it records whether `checkCanceled` throws.
+     */
+    private class FaultyHandler(
+        cmd: GeneralCommandLine,
+        private val throwPce: Boolean,
+        recursiveDestroy: Boolean = true,
+    ) : OSProcessHandler(cmd) {
+        @Volatile var checkCanceledThrew: Throwable? = null
+
+        init {
+            // false: destroyProcess() falls back to Process.destroy() (SIGTERM) instead of
+            // force-killing the whole tree, as a soft-kill or SelfKiller handler would.
+            setShouldDestroyProcessRecursively(recursiveDestroy)
+        }
+
+        override fun createOutputDataReader(): BaseDataReader {
+            if (throwPce) throw ProcessCanceledException()
+            try {
+                ProgressManager.checkCanceled()
+            } catch (t: Throwable) {
+                checkCanceledThrew = t
+                throw t
+            }
+            return super.createOutputDataReader()
+        }
+    }
+
+    /** T1: an indicator canceled right after the process is created must not break `startNotify()`. */
+    fun testCancelBeforeStartNotifyStillTerminatesHandler() {
+        val indicator = EmptyProgressIndicator()
+        val cmd = object : GeneralCommandLine("sleep", "30") {
+            override fun createProcess(): Process {
+                val p = super.createProcess()
+                indicator.cancel()
+                return p
+            }
+        }.withCharset(StandardCharsets.UTF_8)
+        var handler: FaultyHandler? = null
+        var result: Pair<ProcessOutput, Long>? = null
+        val worker = thread(isDaemon = true) {
+            ProgressManager.getInstance().runProcess({
+                result = timed {
+                    RtlumeStdinProcessRunner.run(cmd, "", 0, terminationGraceMs = 5_000L,
+                        handlerFactory = { FaultyHandler(it, false).also { h -> handler = h } })
+                }
+            }, indicator)
+        }
+        worker.join(15_000)
+        if (worker.isAlive) {
+            worker.interrupt()
+            fail("run() hung")
+        }
+        val h = handler!!
+        assertNull("checkCanceled threw inside startNotify: ${h.checkCanceledThrew}", h.checkCanceledThrew)
+        val (out, ms) = result!!
+        assertTrue(out.isCancelled)
+        assertTrue("took ${ms}ms", ms < 10_000)
+        assertProcessDeadSoon(h.process)
+    }
+
+    /** T2: handler never terminated, process exits by itself, no timeout and no indicator. */
+    fun testHandlerNeverTerminatedAfterProcessExitIsAbandoned() {
+        var handler: FaultyHandler? = null
+        var result: Pair<ProcessOutput, Long>? = null
+        var exitSetAtReturn = true
+        val worker = thread(isDaemon = true) {
+            result = timed {
+                RtlumeStdinProcessRunner.run(GeneralCommandLine("true").withCharset(StandardCharsets.UTF_8), "", 0,
+                    terminationGraceMs = 300L, handlerFactory = { FaultyHandler(it, true).also { h -> handler = h } })
+            }
+            exitSetAtReturn = result!!.first.isExitCodeSet
+        }
+        worker.join(15_000)
+        if (worker.isAlive) {
+            worker.interrupt()
+            fail("run() hung: no grace guard in the wait loop")
+        }
+        val (out, ms) = result!!
+        assertTrue(out.isTimeout)
+        assertFalse(out.isCancelled)
+        assertTrue("took ${ms}ms", ms < 5000)
+        assertFalse("exit code set after abandon", exitSetAtReturn)
+        // detachProcess() from RUNNING releases the platform's ProcessWaitFor pooled thread (bounded poll, max 3 s).
+        val name = "true"
+        var parked = processWaitForThreadNames(name)
+        for (i in 0 until 150) {
+            if (parked.isEmpty()) break
+            Thread.sleep(20)
+            parked = processWaitForThreadNames(name)
+        }
+        if (parked.isNotEmpty()) fail("ProcessWaitFor threads still parked for '$name': $parked")
+        // detach fires processTerminated(0); the capturing listener must already be removed.
+        assertTrue(handler!!.waitFor(3000))
+        assertFalse("detach overwrote exit code", out.isExitCodeSet)
+    }
+
+    /**
+     * T6: a process that ignores SIGTERM is force-killed when the run gives up. The default
+     * OSProcessHandler already SIGKILLs the tree on Unix, so the handler here destroys
+     * non-recursively (SIGTERM only); otherwise `trap '' TERM` is never tested.
+     */
+    fun testSigtermIgnoringProcessIsForceKilledOnAbandon() {
+        // Bounded (~30 s) so a hard-killed test JVM cannot leave an unkillable-by-SIGTERM orphan behind.
+        val cmd = GeneralCommandLine("sh", "-c", "trap '' TERM; i=0; while [ \$i -lt 30 ]; do sleep 1; i=\$((i+1)); done")
+            .withCharset(StandardCharsets.UTF_8)
+        var handler: FaultyHandler? = null
+        var result: Pair<ProcessOutput, Long>? = null
+        val worker = thread(isDaemon = true) {
+            result = timed {
+                RtlumeStdinProcessRunner.run(cmd, "", 300, terminationGraceMs = 300L,
+                    handlerFactory = { FaultyHandler(it, true, recursiveDestroy = false).also { h -> handler = h } })
+            }
+        }
+        try {
+            worker.join(15_000)
+            if (worker.isAlive) {
+                worker.interrupt()
+                fail("run() hung")
+            }
+            val (out, ms) = result!!
+            assertTrue("took ${ms}ms", ms < 5000)
+            assertTrue(out.isTimeout)
+            assertProcessDeadSoon(handler!!.process)
+        } finally {
+            handler?.process?.destroyForcibly()
+        }
+    }
+
+    /** T3: handler never terminated after a timeout kill; the post-loop wait is bounded too. */
+    fun testHandlerNeverTerminatedAfterTimeoutKillIsBounded() {
+        var handler: FaultyHandler? = null
+        var result: Pair<ProcessOutput, Long>? = null
+        val worker = thread(isDaemon = true) {
+            result = timed {
+                RtlumeStdinProcessRunner.run(sleepCommand(), "", 300, terminationGraceMs = 300L,
+                    handlerFactory = { FaultyHandler(it, true).also { h -> handler = h } })
+            }
+        }
+        worker.join(15_000)
+        if (worker.isAlive) {
+            worker.interrupt()
+            fail("run() hung: waitFor() after the loop is unbounded")
+        }
+        val (out, ms) = result!!
+        assertTrue(out.isTimeout)
+        assertTrue("took ${ms}ms", ms < 5000)
+        assertProcessDeadSoon(handler!!.process)
+    }
+
+    /** T4: canceled and the handler never terminates; reported as canceled (not timeout) and the process is dead. */
+    fun testCanceledAndHandlerNeverTerminatedStaysCanceled() {
+        val indicator = EmptyProgressIndicator()
+        val cmd = object : GeneralCommandLine("sleep", "30") {
+            override fun createProcess(): Process {
+                val p = super.createProcess()
+                indicator.cancel()
+                return p
+            }
+        }.withCharset(StandardCharsets.UTF_8)
+        var handler: FaultyHandler? = null
+        var result: Pair<ProcessOutput, Long>? = null
+        val worker = thread(isDaemon = true) {
+            ProgressManager.getInstance().runProcess({
+                result = timed {
+                    RtlumeStdinProcessRunner.run(cmd, "", 0, terminationGraceMs = 300L,
+                        handlerFactory = { FaultyHandler(it, true).also { h -> handler = h } })
+                }
+            }, indicator)
+        }
+        worker.join(15_000)
+        if (worker.isAlive) {
+            worker.interrupt()
+            fail("run() hung")
+        }
+        val (out, ms) = result!!
+        assertTrue("isCancelled", out.isCancelled)
+        assertFalse("grace expiry must not turn a cancel into a timeout", out.isTimeout)
+        assertTrue("took ${ms}ms", ms < 5000)
+        assertProcessDeadSoon(handler!!.process)
+    }
+
+    /** T5: a slow but legitimate termination (0.8 s) inside the grace window is not abandoned. */
+    fun testSlowButLegitimateTerminationIsNotAbandoned() {
+        var result: Pair<ProcessOutput, Long>? = null
+        val worker = thread(isDaemon = true) {
+            result = timed {
+                RtlumeStdinProcessRunner.run(GeneralCommandLine("true").withCharset(StandardCharsets.UTF_8), "", 0,
+                    terminationGraceMs = 3_000L, handlerFactory = { SlowTerminationHandler(it) })
+            }
+        }
+        worker.join(15_000)
+        if (worker.isAlive) {
+            worker.interrupt()
+            fail("run() hung")
+        }
+        val (out, ms) = result!!
+        assertFalse("misjudged as timeout after ${ms}ms: legitimate slow termination was abandoned", out.isTimeout)
+        assertFalse(out.isCancelled)
+        assertEquals(0, out.exitCode)
+        assertTrue("termination was not delayed: took ${ms}ms", ms >= 700)
+    }
+
+    private class SlowTerminationHandler(cmd: GeneralCommandLine) : OSProcessHandler(cmd) {
+        override fun onOSProcessTerminated(exitCode: Int) {
+            Thread.sleep(800)
+            super.onOSProcessTerminated(exitCode)
+        }
+    }
+
+    /** Bounded poll (max 3 s): the process is no longer alive. */
+    private fun assertProcessDeadSoon(process: Process) {
+        val end = System.nanoTime() + 3_000_000_000L
+        while (process.isAlive && System.nanoTime() < end) Thread.sleep(20)
+        assertFalse("process still alive", process.isAlive)
+    }
+
+    /**
+     * Pooled `ProcessWaitFor` threads whose name contains the file-name part of [exe] (`File(exe).name`).
+     * The platform renames them to a presentable command line whose exe part varies with a debug flag,
+     * so the full path is not matched.
+     */
+    private fun processWaitForThreadNames(exe: String): List<String> =
+        Thread.getAllStackTraces().filter { (t, frames) ->
+            t.name.contains(java.io.File(exe).name) && frames.any { it.className.startsWith("com.intellij.execution.process.ProcessWaitFor") }
+        }.keys.map { it.name }
 }

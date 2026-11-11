@@ -7188,7 +7188,53 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   3. 回歸測試：把探針改成正式測試，放在 `RtlumeStdinProcessRunnerTest`。注意「JVM 第一次」條件，測試順序不保證，所以要確保 service 還沒初始化，或改用別的方式。這點要先查證。
   - mutation：拿掉 1 → 回歸測試要紅；拿掉 2 → 只有 1 拿掉時才看得出差別。
 - 問題 A 仍未診斷。儀表化留在 `logs/m26/repro.sh`，可再跑。可能是同一類「首次初始化撞上取消／負載」，但沒有證據。
-- **接手點（2026-11-11）**：問題 B 根因已確認，修法還沒動。下一步派 implementer 做上面 1–3（背景跑，不准 `git add`），之後冷讀。
+- 規格 `logs/m26/spec.md`（2026-11-11 已派 implementer，背景跑）。主對話選的回歸測試做法：開 handler 工廠接縫，子類別在 `createOutputDataReader` 模擬平台丟例外的位置，不靠「JVM 第一次」。防線 2 同時涵蓋「程序正常結束但 handler 不 terminated」（迴圈內 grace），grace 逾時一律 `setTimeout()`。
+- ✅ 第 1 次交件：runner 加 `executeNonCancelableSection`、迴圈內與迴圈後各一道 grace（10 秒），`handlerFactory`／`terminationGraceMs` 接縫，T1–T3。13 條全綠（`logs/m26/impl-runner.log`），5 個呼叫端 9 類別全綠（`impl-callers.log`）。red-a 拿掉防線 1 → 只有 T1 紅；red-b 拿掉迴圈內 grace → 只有 T2 紅。已 `git add -A`。
+- ✅ 冷讀第 1 輪（`logs/m26/review-round1.md`，mutation 表 `review-round1-mutations.md`）：沒有確定 bug。
+  - 修（`logs/m26/spec-fix1.md`，修復輪 implementer 背景跑，不准 `git add`）：F2 補 T4（已取消＋grace 逾時要維持 `isCancelled`）、T5（慢但合法的終止不被放棄）；F3 放棄時 `detachProcess()` 釋放平台 `ProcessWaitFor` 執行緒（先查 TERMINATING 狀態下有沒有效）；F4 放棄時程序還活著就 `destroyForcibly()`；F6 T1 grace 放寬；F7 worker 設 daemon。
+  - 不修 F5：Verilator lint 會快取 grace 逾時的空結果、schematic／filelist 的逾時秒數不準。都比修前（永遠卡住）好，分旗標是設計取捨。
+  - 主對話自己跑：M0 端到端探針（fresh JVM 只跑探針，用真 handler；有防線 1 要 <2 秒，拿掉要約 10 秒），以及 mutation M1、M2、M5。
+- ✅ 修復輪 1 交件（未 stage，`git diff` 就是這批）：新增 `abandon()`（還活著就 `destroyForcibly()`、移除 capturing listener、`detachProcess()`），T4、T5，T1 放寬，worker 設 daemon。15 條全綠（`logs/m26/fix1-runner.log`）。red：T4、T5 各紅在預期訊息；拿掉 `detachProcess()` → T2 紅（`ProcessWaitFor threads still parked`）。
+  - F3 只做到一半：`detachProcess()` 與 `destroyProcess()` 是同一個 `compareAndSet(RUNNING, TERMINATING)`，所以迴圈後（已 destroy）放棄時是 no-op，平台的 `ProcessWaitFor` 執行緒仍卡在 `take()`。公開 API 做不到，不碰 protected 成員，接受。
+- ✅ 主對話驗證（`logs/m26/fix1-run.sh`，結果 `mut-results.log`「fix1 run」段）：
+  - 5 個呼叫端＋runner 共 211 條全綠（`fix1-callers.log`）。
+  - M0 端到端（真 handler、fresh JVM）：有防線 1 → 59 ms、`isCancelled`；拿掉防線 1 → 10,072 ms（防線 2 接住）。真實平台路徑的證據。
+  - M1 迴圈後 `waitFor()` 無上限 → T3 紅（`run() hung: waitFor() after the loop is unbounded`），連帶 T4、`testLargeStdin…`（卡住的執行緒還在 runner 裡）。M2 拿掉 `setTimeout` 保護 → T2 紅（斷言無訊息）。M5 反轉 `isAlive` → T2 紅。
+  - 當時以為黑箱測不出的 `destroyForcibly()`、`if (!graceExpired)`，冷讀第 2 輪指出都測得到（見下）。
+- ✅ 冷讀第 2 輪（`logs/m26/review-round2.md`，mutation 表 `review-round2-mutations.md`）：沒有產品碼 bug。bytecode 確認 `CapturingProcessAdapter` 會被 detach 改成 exit code 0、`detachProcessImpl` 是非同步的，所以「先移除 listener 再 detach」的順序必要且正確。修復輪 1 已 `git add -A`。
+  - 修（`logs/m26/spec-fix2.md`，修復輪 2 implementer 背景跑，不准 `git add`）：F1 補 T6（忽略 SIGTERM 的 `sh`，守 `destroyForcibly()` 與迴圈後的 `abandon()`）；F2＋F3 T2 加 `isExitCodeSet` 斷言（守 `removeProcessListener` 與 `if (!graceExpired)`）；F4 執行緒名比對改用 exe 檔名；F5 `abandon()` 包 try/catch；F8 KDoc。
+  - 不修 F6：迴圈後放棄會留一條 `ProcessWaitFor` 執行緒。要釋放得在子類別碰 protected 的 `myWaitFor`，不值得。
+  - 不修 F7：grace 邊界上剛好合法終止仍判逾時，窗口是微秒級。
+  - 之後主對話跑 mutation M-A、M-B、M-C、M-D、M-E、M-I，修復輪 2 的 diff 送冷讀第 3 輪。
+- ✅ 修復輪 2 交件（**未 stage，`git diff` 就是這批，還沒冷讀**）：T6 `testSigtermIgnoringProcessIsForceKilledOnAbandon`、T2 兩個 `isExitCodeSet` 斷言、helper 改比對 exe 檔名、`abandon()` 包 try/catch、KDoc。16 條全綠（`logs/m26/fix2-runner.log`）。
+- mutation（`logs/m26/fix2-run.sh`，結果 `mut-results.log`「fix2 run」段，對照組 16 條全綠）：
+  - KILLED：M-A 拿掉 `removeProcessListener` → T2 `detach overwrote exit code`；M-D 拿掉迴圈內 `abandon` → T2 `ProcessWaitFor threads still parked`；M-E `if (!graceExpired)` 改 `if (true)` → T2 `exit code set after abandon`；M-I grace ÷10 → T5 `misjudged as timeout`。
+  - **SURVIVED：M-B 拿掉 `destroyForcibly()`、M-C 拿掉迴圈後的 `abandon()`，T6 照樣綠。T6 沒測到它要測的東西。**
+  - 猜測（未查證）：`OSProcessHandler.doDestroyProcess` 不只送 SIGTERM（可能 `shouldKillProcessSoftly` 先送 SIGINT，或殺整棵樹），`trap '' TERM` 擋不住。
+- **接手點（2026-11-11，context 過 150K 在此停）**：
+  1. 用 `javap -c -p` 查 `OSProcessHandler.doDestroyProcess`／`shouldKillProcessSoftly` 實際送的訊號（平台 jar：`~/.gradle/caches/9.7.1/transforms/6762fd22414d8d8b33a762bd984ad365/transformed/idea-2026.2.3-aarch64/lib/util.jar`）。
+  2. 依結果改 T6 的命令（例如 `trap '' TERM INT HUP`），讓 M-B、M-C 會紅。重跑 `logs/m26/fix2-run.sh` 只需 MB、MC 與對照組（腳本內註解掉其他行即可）。
+  3. 修復輪 2＋T6 修正一起送冷讀第 3 輪（未 stage 的 `git diff`）。報告存 `logs/m26/review-round3.md`。
+  4. 沒有要改的才跑全套閘門、commit、看 CI。之後是問題 A（Waveform 15 秒窗口）。
+- ✅ 2026-11-11 /clear 後接手，查證 M-B、M-C 存活的原因（`javap`，`util.jar` 的 `OSProcessHandler`／`OSProcessUtil`）：
+  - `OSProcessHandler` 建構子把 `myDestroyRecursively` 設成 true。`doDestroyProcess()` 在 recursive 且程序不是 `SelfKiller` 時走 `killProcessTree`，否則 `Process.destroy()`。
+  - 非 Windows 的 `OSProcessUtil.killProcessTree(Process)`：子孫由深到淺 `destroyForcibly()`，再對主程序 `destroyForcibly()`。也就是 **SIGKILL，不是 SIGTERM**。所以 T6 的 `trap '' TERM` 從沒被考驗，猜測（SIGINT／殺整棵樹）大致對。
+  - `abandon()` 的 `destroyForcibly()` 對預設 handler 是多餘的，只對非遞迴 destroy 的 handler（soft kill、`SelfKiller`）有用。保留，當成防線。KDoc 原本寫「`destroyProcess()` 只送 SIGTERM」是錯的，已改。
+  - T6 改法：`FaultyHandler` 加 `recursiveDestroy` 參數，T6 傳 false（`setShouldDestroyProcessRecursively(false)`），destroy 退回 SIGTERM。
+  - 重跑：`logs/m26/fix3-run.sh`（只有 MB、MC、對照組；MB 行號改成 157），結果寫在 `mut-results.log` 的「fix3 run」段。
+  - ✅ fix3：MB、MC 都紅在 T6 `process still alive`，對照組 16 條綠。
+- ✅ 冷讀第 3 輪（`logs/m26/review-round3.md`，mutation 表 `review-round3-mutations.md`）：沒有產品碼 bug，javap 結論 reviewer 自己驗證過。這一批（修復輪 2＋T6 修正）已 `git add -A`。
+  - 修 F1：T6 的 `sh` 迴圈改成有上限（約 30 秒）。原本 JVM 被硬殺時會留下忽略 SIGTERM 的孤兒。
+  - 修 F4（部分）：`abandon()` KDoc 拆段、改掉 163 字元的長行；`SelfKiller` 改寫成「跑它自己的 `destroy()`」。
+  - 不修 F2（T6 加 `exitValue()==137`）：極端負載下會讓 T6 誤紅，換來的鑑別力很小。
+  - 不修 F3（`abandon()` 接到 PCE 時 `LOG.warn` 措辭誤導）：只影響 log 文字。
+  - 不修 F4 的 T2 重複字面值 `"true"`：純風格。
+  - 不補 `abandon()` try/catch 的可觀測測試：保護的是平台本來不會丟例外的路徑。
+  - 主對話跑 `logs/m26/fix4-run.sh`：MB、MC、MB2（`destroyForcibly()`→`destroy()`）、MDT（拿掉 `detachProcess()`）＋對照組，結果在 `mut-results.log` 的「fix4 run」段。
+  - ✅ fix4：MB、MC、MB2 紅在 T6 `process still alive`，MDT 紅在 T2 `ProcessWaitFor threads still parked`，對照組 16 條綠。
+- ✅ 冷讀第 4 輪（`logs/m26/review-round4.md`）：通過。reviewer 實測新 T6 字串在 macOS `/bin/sh` 與 dash 都合法，`timeout -k 1 2 sh -c …` 回 137（SIGTERM 被忽略）。
+  - 不修 N1（KDoc 的 `SelfKiller` 括號掛在「非遞迴」那句下，其實遞迴 handler 也會走 `destroy()`）、N2（KDoc 斷行）：純措辭與排版。這是最後一輪。
+  - 已 `git add -A`。全套閘門 `logs/m26/gate.log`。
 
 ### M8 — 淺層 PSI（有證據才做）
 
