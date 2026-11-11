@@ -7235,6 +7235,10 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ 冷讀第 4 輪（`logs/m26/review-round4.md`）：通過。reviewer 實測新 T6 字串在 macOS `/bin/sh` 與 dash 都合法，`timeout -k 1 2 sh -c …` 回 137（SIGTERM 被忽略）。
   - 不修 N1（KDoc 的 `SelfKiller` 括號掛在「非遞迴」那句下，其實遞迴 handler 也會走 `destroy()`）、N2（KDoc 斷行）：純措辭與排版。這是最後一輪。
   - 已 `git add -A`。全套閘門 `logs/m26/gate.log`。
+- ✅ **問題 B 結案**：commit `8e70f47`，本機閘門綠（5 分 50 秒），CI run 43026348764 綠。
+- **接手點（問題 A，下一個 session 開工）**：`RtlumeWaveformOpenerFakeServerTest.testNoRunningClientNotifiesTheNoRunningClientReasonNotViewerUnavailable` 在高負載下等滿 15 秒沒收到通知。
+  - 已知事實見本段開頭「已查」。重現腳本 `logs/m26/repro.sh` 會在等待逾時處寫 thread dump 到 `logs/m26/dumps/`。上次 6 次都沒重現 A，負載 70–130。
+  - 下一步：先讀 opener 從「沒有執行中的 client」到發通知的路徑，看有沒有首次初始化、取消、或沒上限的等待（同 B 那一類）。有具體懷疑點再跑 repro，次數依 base rate 估（memory `feedback-flaky-symptoms-need-statistical-power`）。
 
 ### M8 — 淺層 PSI（有證據才做）
 
