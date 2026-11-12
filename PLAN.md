@@ -7302,6 +7302,10 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - H（`decideAndOpen` 在 stream frame 之下睡）：棧頂 8 個之後出現 `...`，接著 `decideAndOpen(:84)`、`openWaveform$lambda$0(:73)`，再 `...`。
   - H2（H 加上拿掉 `|| startsWith("dev.rtlume.")`）：第一個 `...` 之後就沒了，`decideAndOpen` 消失。證明保留分支有效。
 - 修復輪 2 已 `git add -A`，沒有未冷讀的程式碼。下一步全套閘門、commit、CI。
+- ✅ **問題 A 結案**：commit `20d23c9`，本機閘門綠（5 分 55 秒，`logs/m26/a-gate.log`），CI run 43124861783 綠。CI log 確認守衛在 Linux runner 上跑過、self-test 也跑過。**M26 結案。**
+- **接手點（2026-11-12，M26 結案後）**：挑下一個里程碑。主對話建議 M26 A 冷讀 F10，理由同前：已知問題先於新功能，而且這是產品程式碼的正確性問題，不是測試問題。
+  - F10：`RtlumeLspNotifications` 先消耗 dedup key 再發通知。`fileOpened` 在可重啟的 read action 內，PCE 落在兩者之間時，「slang-server not found」永遠不會補發。
+  - 其他候選：M24 另案的 `getLeafState`（效能）、PLAN 裡過時的 `~/Developer/intellij-community` 路徑；M26 A 冷讀第 2 輪 F5 的 `runningClient()` 沒有 read action 就呼叫 `getClients`（未證實）。
 
 ### M8 — 淺層 PSI（有證據才做）
 
