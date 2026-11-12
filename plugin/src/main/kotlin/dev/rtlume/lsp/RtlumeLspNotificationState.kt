@@ -21,6 +21,11 @@ class RtlumeLspNotificationState {
     /** Returns true the first time a given [reason] is asked about since the last [reset]. */
     fun shouldNotify(reason: String): Boolean = shownReasons.add(reason)
 
+    /** Only for [RtlumeLspNotifications], to give the key back when sending the notification failed. */
+    internal fun release(reason: String) {
+        shownReasons.remove(reason)
+    }
+
     fun reset() {
         shownReasons.clear()
     }

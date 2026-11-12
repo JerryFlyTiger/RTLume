@@ -1,13 +1,17 @@
 package dev.rtlume.lsp
 
 import com.intellij.notification.Notification
+import com.intellij.notification.NotificationGroupManager
 import com.intellij.notification.Notifications
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClientDescriptor
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspIntegrationProvider
+import com.intellij.testFramework.replaceService
 import dev.rtlume.RtlumePlatformTestCase
 import dev.rtlume.settings.RtlumeSettings
 import java.io.File
@@ -67,6 +71,104 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
             Disposer.dispose(disposable)
         }
         return notifications
+    }
+
+    /**
+     * PLAN.md M27: `shouldNotify` records the dedup key before the
+     * notification is built and sent; if sending throws (typically a
+     * `ProcessCanceledException`), the key must be released again or the
+     * reason never notifies again. Runs every dedup entry point through
+     * throw -> retry (must notify) -> third call (must be deduped).
+     */
+    fun testDedupKeyIsReleasedWhenSendingThrows() {
+        val p = project
+        val entries: List<Pair<String, () -> Unit>> = listOf(
+            "notifyServerNotFound" to { RtlumeLspNotifications.notifyServerNotFound(p, "/does/not/exist") },
+            "notifyDarkfieldNotFound" to {
+                RtlumeLspNotifications.notifyDarkfieldNotFound(p, RtlumeDarkfieldPathResolver.Field.DARKFIELD_LSP, "/nope")
+            },
+            "notifyCompilationSourceFileMissing" to { RtlumeLspNotifications.notifyCompilationSourceFileMissing(p, "/nope.f") },
+            "notifyPersonalDefinesWriteFailed" to { RtlumeLspNotifications.notifyPersonalDefinesWriteFailed(p, "bad json") },
+            "notifyFormatExecutableNotFound" to { RtlumeLspNotifications.notifyFormatExecutableNotFound(p, "/nope") },
+            "notifyLintExecutableNotFound" to { RtlumeLspNotifications.notifyLintExecutableNotFound(p, "/nope") },
+            "notifyVerilatorNotFound" to { RtlumeLspNotifications.notifyVerilatorNotFound(p, "/nope") },
+            "notifyVerilatorNeedsBuildFile" to { RtlumeLspNotifications.notifyVerilatorNeedsBuildFile(p) },
+            "notifyVerilatorLintFailed" to { RtlumeLspNotifications.notifyVerilatorLintFailed(p, "boom") },
+            "notifyWaveformViewerUnavailable" to { RtlumeLspNotifications.notifyWaveformViewerUnavailable(p) },
+            "notifyNoRunningLspClientForWaveform" to { RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(p) },
+        )
+        assertEquals("expected all 11 dedup entry points to be covered", 11, entries.size)
+
+        val testThread = Thread.currentThread()
+        val injected: List<Pair<String, () -> Throwable>> = listOf(
+            "ProcessCanceledException" to { ProcessCanceledException() },
+            "IllegalStateException" to { IllegalStateException("injected") },
+            "AssertionError" to { AssertionError("injected") },
+        )
+
+        for ((exName, makeThrowable) in injected) {
+            for ((name, call) in entries) {
+                val label = "$name/$exName"
+                val state = RtlumeLspNotificationState.getInstance(project)
+                state.reset()
+                assertTrue("$label: sentinel key must be free", state.shouldNotify("sentinel-$name"))
+                val thrown = makeThrowable()
+                val original = NotificationGroupManager.getInstance()
+                val failNext = java.util.concurrent.atomic.AtomicBoolean(true)
+                // A Notifications.TOPIC subscriber's PCE is swallowed by the message bus (verified), so the
+                // exception is injected at the service layer instead: first getNotificationGroup throws.
+                val failingOnce = Proxy.newProxyInstance(
+                    NotificationGroupManager::class.java.classLoader,
+                    arrayOf(NotificationGroupManager::class.java),
+                ) { proxy, method, args ->
+                    when (method.name) {
+                        "equals" -> return@newProxyInstance proxy === args?.get(0)
+                        "hashCode" -> return@newProxyInstance System.identityHashCode(proxy)
+                        "toString" -> return@newProxyInstance "failing-once-notification-group-manager"
+                    }
+                    if (method.name == "getNotificationGroup" && Thread.currentThread() === testThread &&
+                        failNext.compareAndSet(true, false)
+                    ) {
+                        throw thrown
+                    }
+                    try {
+                        method.invoke(original, *(args ?: emptyArray()))
+                    } catch (e: java.lang.reflect.InvocationTargetException) {
+                        throw e.targetException
+                    }
+                } as NotificationGroupManager
+                val replaceDisposable = Disposer.newDisposable()
+                try {
+                    ApplicationManager.getApplication().replaceService(
+                        NotificationGroupManager::class.java,
+                        failingOnce,
+                        replaceDisposable,
+                    )
+                    val notifications = collectNotifications {
+                        var propagated: Throwable? = null
+                        try {
+                            call()
+                        } catch (e: Throwable) {
+                            propagated = e
+                        }
+                        assertNotNull("$label: expected the injected exception to propagate", propagated)
+                        assertSame("$label: the injected exception must be rethrown unchanged", thrown, propagated)
+                        call()
+                    }
+                    assertEquals("$label: retry after a failed send must notify", 1, notifications.size)
+                    val third = collectNotifications { call() }
+                    assertEquals("$label: third call must be deduped", 0, third.size)
+                    assertFalse("$label: sentinel key must stay held", state.shouldNotify("sentinel-$name"))
+                } finally {
+                    Disposer.dispose(replaceDisposable)
+                }
+                val after = NotificationGroupManager.getInstance()
+                assertFalse(
+                    "$label: NotificationGroupManager must be restored, not the proxy",
+                    Proxy.isProxyClass(after.javaClass),
+                )
+            }
+        }
     }
 
     fun testServerNotFoundNotifiesOnceWithConfigureAction() {
@@ -141,6 +243,12 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         RtlumeLspNotifications.notifyVerilatorNotFound(disposedProject, "/does/not/exist")
         RtlumeLspNotifications.notifyVerilatorNeedsBuildFile(disposedProject)
         RtlumeLspNotifications.notifyVerilatorLintFailed(disposedProject, "x")
+        RtlumeLspNotifications.notifyCompilationSourceFileMissing(disposedProject, "/does/not/exist.f")
+        RtlumeLspNotifications.notifyPersonalDefinesWriteFailed(disposedProject, "x")
+        RtlumeLspNotifications.notifyFormatExecutableNotFound(disposedProject, "/does/not/exist")
+        RtlumeLspNotifications.notifyLintExecutableNotFound(disposedProject, "/does/not/exist")
+        RtlumeLspNotifications.notifyWaveformViewerUnavailable(disposedProject)
+        RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(disposedProject)
     }
 
     /** PLAN.md §4 M3b spec 3: dedup mirrors [RtlumeLspNotifications.notifyServerNotFound]. */

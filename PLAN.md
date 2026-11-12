@@ -7307,6 +7307,59 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - F10：`RtlumeLspNotifications` 先消耗 dedup key 再發通知。`fileOpened` 在可重啟的 read action 內，PCE 落在兩者之間時，「slang-server not found」永遠不會補發。
   - 其他候選：M24 另案的 `getLeafState`（效能）、PLAN 裡過時的 `~/Developer/intellij-community` 路徑；M26 A 冷讀第 2 輪 F5 的 `runningClient()` 沒有 read action 就呼叫 `getClients`（未證實）。
 
+### M27 — 去重 key 被吃掉但通知沒發出（2026-11-12 開工）
+
+使用者 2026-11-12 /clear 後說「請繼續」。主對話選 M26 A 冷讀 F10，理由：已知問題先於新功能，而且是產品程式碼的正確性問題。
+
+- 問題：`RtlumeLspNotifications` 的 11 個去重入口都是「`shouldNotify(reason)` 先把 key 加進集合，再建通知、發通知」。兩者之間丟例外（例如 PCE），key 已經被吃掉，通知卻沒發出。之後同一個 project 同一個原因永遠不會再跳，直到使用者按 Apply 或 generate build file。
+  - 實際觸發點：`fileOpened` 在可重啟的 read action 內呼叫 `notifyServerNotFound`。read action 被重啟時丟 PCE，重跑時 key 已被吃掉，「slang-server not found」就再也不跳。
+  - 例外的可能來源：`NotificationGroupManager.getInstance()` 是 app service。M26 mutation D 的 dump 看到它在 pooled 執行緒上做首次初始化（讀 jar），已取消的 indicator 下會丟 PCE（和 M26 B 的 `LocalProcessService` 同一類）。
+- 修法（主對話選的）：
+  - `RtlumeLspNotificationState` 加 `release(reason)`。
+  - `RtlumeLspNotifications` 加一個共用 helper：`shouldNotify` 為 true 才往下，發通知時丟任何 `Throwable` 就 `release` 再原樣重丟。11 個入口全部改走它。
+  - 不改成「發成功才記 key」：那樣兩條執行緒會同時發。
+  - 已知的取捨：A 持有 key 期間 B 被擋下，A 接著失敗並釋放，這次就兩個都沒發。下一次觸發會補。記錄，不處理。
+- 回歸測試：逐一跑 11 個入口，第一次發通知時注入例外，要求例外傳出來、第二次呼叫要真的發出通知。漏改任何一個入口都要紅。
+- 規格 `logs/m27/spec.md`，implementer 背景跑，不准 `git add`。
+
+- ✅ implementer 交件：`RtlumeLspNotificationState.release`、private `notifyOnce` helper（`catch (t: Throwable)` 先 release 再原樣重丟），11 個入口全改走它，`isDisposed` 守衛保留在前。
+  - 回歸測試 `RtlumeLspNotificationTest.testDedupKeyIsReleasedWhenSendingThrows`：先斷言清單長度 11，每個入口「丟例外 → `assertSame` 原樣傳出、重試收到一則、第三次被擋」。
+  - 注入點：A（`Notifications.TOPIC` 訂閱者丟 PCE）實測不行，message bus 把它吞了。改用 B：`replaceService` 換 `NotificationGroupManager`，`java.lang.reflect.Proxy` 第一次 `getNotificationGroup` 丟 PCE。
+  - 紅測：`notifyVerilatorNeedsBuildFile` 改回舊形狀 → 紅並點名（`logs/m27/red1.log`）；拿掉 `release` → 紅（`red2.log`）。已還原。
+  - 5 個類別全綠（`logs/m27/impl.log`），`dev/check-notification-lists.sh` rc=0。已 `git add -A`，送冷讀第 1 輪。
+
+- ✅ 冷讀第 1 輪（`logs/m27/review-round1.md`，mutation 表 `review-round1-mutations.md`）：沒有正確性 bug。11 個入口逐一對照無行為改變；javap 確認 message bus 預設吞掉訂閱者的 PCE，正式環境背景執行緒的 `Bus.notify` 走 `invokeLater`，所以 PCE 只會從 `getNotificationGroup`／`createNotification` 那段出來，注入點 B 貼近真實。
+  - 修（修復輪 1，規格 `logs/m27/spec-fix1.md`，implementer 背景跑，不准 `git add`）：F1 `notifyOnce` 搬位置，讓 `notifyWithProjectSettings` 的 KDoc 歸位；F2 sentinel key，抓 `release` 誤寫成 `clear()`；F6 注入限定測試執行緒、斷言 service 已還原、proxy 的 equals/hashCode 以自己為準；F7 注入 PCE／`IllegalStateException`／`AssertionError` 三種；F10 disposed 測試補 6 個入口；F11 `release` 改 internal、檔頭措辭、import 順序。
+  - 不修 F3：「先佔 key 再發」沒有測試鎖。要鎖得做重入測試，換來的鑑別力小，靠結構與 KDoc。
+  - 不修 F4：`reset()` 剛好落在 A 失敗窗口內時，A 會釋放 B 的 key，多發一則。窗口極窄，修要加世代號。
+  - 不修 F5：`catch Throwable` 讓確定性錯誤（例如群組沒註冊）從「丟一次就靜音」變成「每次都丟」。接受：靜音才是原本的 bug。
+  - 不修 F8，列後續候選：`RtlumeLspClientDescriptor.kt:295-296` 的 `hasNotifiedShutdownUnexpectedly.compareAndSet` 也是先設旗標再發，同形狀。不在可重啟 read action 內，機率低。
+  - 不修 F9：第 12 個入口用舊形狀不會被抓。要做的話是 `dev/` 的 `rg` 守衛，不值得。
+  - F12：impl.log 沒有條數。全套閘門補證據。
+  - 修復輪 1 交件後，主對話跑 mutation（M1、M2、M3a、M5、M6、M9、M4 抽 2 個入口），再送冷讀第 2 輪。
+
+- ✅ 修復輪 1 交件（**未 stage，`git diff` 就是這批，還沒冷讀**）：F1、F2、F6、F7、F10、F11 都做了。三個類別 52 條全綠（`logs/m27/fix1.log`；條數從紅測 log 反推）。
+  - 紅測：`release`→`clear()` 紅在 `sentinel key must stay held`；`catch Throwable`→`catch PCE` 紅在 `IllegalStateException` 那輪；刪 `notifyLintExecutableNotFound` 的 `isDisposed` → disposed 測試紅。都已還原並 diff 確認。
+  - 偏離規格：「例外傳出」改用 `propagated: Throwable?` 再 `assertSame`，因為要涵蓋三種例外。
+  - 主對話 mutation 電池 `logs/m27/mut-run.sh`（結果 `mut-results.log`，中斷看 marker `logs/m27/mut-in-progress`，備份 `logs/m27/mut-backup/`）：M1、M2、M3a、M5、M6b（helper 改呼叫 `reset()`）、M4a／M4b（`notifyCompilationSourceFileMissing`／`notifyNoRunningLspClientForWaveform` 改回舊形狀）＋對照組。
+
+- ✅ mutation 電池（`mut-results.log`「mut run 2026-11-12 22:49」段）：對照組綠，7 條全 KILLED，檔案已還原、marker 已清。
+  - M1 拿掉 release → `retry after a failed send must notify`；M2 吞例外 → `expected the injected exception to propagate`；M3a 換例外 → `must be rethrown unchanged`；M5 改 `finally` → 7 條「NotifiesOnce」測試一起紅；M6b 改 `reset()` → `sentinel key must stay held`；M4a、M4b → 紅並點名該入口。
+  - 修復輪 1 的未 stage diff（不含 PLAN.md）送冷讀第 2 輪，報告存 `logs/m27/review-round2.md`。
+
+- ✅ 冷讀第 2 輪（`logs/m27/review-round2.md`，mutation 表 `review-round2-mutations.md`）：沒有發現。六項都做到第 1 輪的目的。`propagated` 寫法不會把測試自己的斷言誤當注入例外（`try` 只包 `call()`，且用 `assertSame` 比身分）。修復輪 1 已 `git add -A`。**這是最後一輪，三項都不修**：
+  - N1：測試 KDoc 與 `:119` 註解沒提三種例外、sentinel、執行緒條件。只影響可讀性。
+  - N2：還原斷言只查「不是 proxy」，沒 `assertSame(original, after)`。理論缺口。
+  - N3：`AtomicBoolean` 寫全名。風格。
+  - 黑箱測不到：`Thread.currentThread() === testThread`（只防背景執行緒競態）、proxy 的 equals/hashCode。
+  - 主對話跑第二個電池 `logs/m27/mut2-run.sh`（M-a 拿掉還原 dispose、M-b 執行緒條件接線、M-c 旗標不清、M-d `catch Exception`、M-e～M-i 刪 5 個新補入口的 `isDisposed` 守衛），結果在 `mut-results.log`「mut2 run」段，marker `logs/m27/mut2-in-progress`。之後全套閘門、commit、CI。
+
+- ✅ 第二個電池（`mut-results.log`「mut2 run 2026-11-12 22:57」段）：對照組綠，9 條全 KILLED，兩個檔案已還原、marker 已清。
+  - M-a → `NotificationGroupManager must be restored, not the proxy`；M-b → `expected the injected exception to propagate`；M-c → 未帶標籤的原始 PCE；M-d → 只紅在 `AssertionError` 那輪；M-e～M-i → `expected no calls past the isDisposed guard`。
+  - 沒有未冷讀的程式碼。全套閘門 `logs/m27/gate.log`。
+
+- **接手點（2026-11-12，context 過 150K）**：全套閘門在跑（`logs/m27/gate.log`）。綠就 commit 已 stage 的這批（3 個 plugin 檔＋PLAN.md）、push、看 CI。紅就讀 gate.log 的 FAIL。之後 M27 結案；下一個候選是本段的 F8（`RtlumeLspClientDescriptor.kt:295-296` 同形狀）。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。

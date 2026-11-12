@@ -23,7 +23,8 @@ import dev.rtlume.settings.RtlumeSettingsConfigurable
  *
  * The guard is load-bearing in every function that dedups through
  * [RtlumeLspNotificationState.getInstance] ([notifyServerNotFound],
- * [notifyDarkfieldNotFound], and the other `shouldNotify` callers):
+ * [notifyDarkfieldNotFound], and every other function that dedups through
+ * `notifyOnce`):
  * `project.service()` throws `AlreadyDisposedException` on a disposed
  * container, uncaught (`ComponentManagerImpl.doGetService`).
  * [notifyServerShutdownUnexpectedly] touches no project service, and the
@@ -32,6 +33,9 @@ import dev.rtlume.settings.RtlumeSettingsConfigurable
  * belt-and-braces - kept so all entry points follow the same rule, and
  * deliberately not covered by a test that cannot observe it (PLAN.md records
  * the surviving mutation).
+ *
+ * The dedup key is released again when sending fails (see `notifyOnce`,
+ * PLAN.md M27), so a cancelled attempt doesn't silence the reason for good.
  */
 object RtlumeLspNotifications {
 
@@ -55,16 +59,16 @@ object RtlumeLspNotifications {
 
     fun notifyServerNotFound(project: Project, configuredPath: String) {
         if (project.isDisposed) return
-        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_SERVER_NOT_FOUND)) return
-
-        val content = if (configuredPath.isBlank()) {
-            "RTLume couldn't find slang-server bundled with the plugin or on PATH. Verilog/SystemVerilog language features (diagnostics, " +
-                "go to definition, rename, ...) won't be available until it's configured."
-        } else {
-            "RTLume's configured slang-server path (\"$configuredPath\") doesn't exist or isn't executable. " +
-                "Verilog/SystemVerilog language features won't be available until it's fixed."
+        notifyOnce(project, REASON_SERVER_NOT_FOUND) {
+            val content = if (configuredPath.isBlank()) {
+                "RTLume couldn't find slang-server bundled with the plugin or on PATH. Verilog/SystemVerilog language features (diagnostics, " +
+                    "go to definition, rename, ...) won't be available until it's configured."
+            } else {
+                "RTLume's configured slang-server path (\"$configuredPath\") doesn't exist or isn't executable. " +
+                    "Verilog/SystemVerilog language features won't be available until it's fixed."
+            }
+            notify(project, content)
         }
-        notify(project, content)
     }
 
     /**
@@ -74,17 +78,17 @@ object RtlumeLspNotifications {
      */
     fun notifyDarkfieldNotFound(project: Project, field: RtlumeDarkfieldPathResolver.Field, configuredValue: String) {
         if (project.isDisposed) return
-        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_DARKFIELD_NOT_FOUND)) return
-
-        val content = when (field) {
-            RtlumeDarkfieldPathResolver.Field.DARKFIELD_LSP ->
-                "RTLume's configured darkfield-lsp path (\"$configuredValue\") doesn't exist or isn't executable. " +
-                    "The language server was not started; clear the setting to use slang-server directly."
-            RtlumeDarkfieldPathResolver.Field.UVM_SRC ->
-                "RTLume's configured Darkfield UVM source directory (\"$configuredValue\") doesn't exist or isn't a directory. " +
-                    "The language server was not started; clear the setting to start darkfield-lsp without --uvm-src."
+        notifyOnce(project, REASON_DARKFIELD_NOT_FOUND) {
+            val content = when (field) {
+                RtlumeDarkfieldPathResolver.Field.DARKFIELD_LSP ->
+                    "RTLume's configured darkfield-lsp path (\"$configuredValue\") doesn't exist or isn't executable. " +
+                        "The language server was not started; clear the setting to use slang-server directly."
+                RtlumeDarkfieldPathResolver.Field.UVM_SRC ->
+                    "RTLume's configured Darkfield UVM source directory (\"$configuredValue\") doesn't exist or isn't a directory. " +
+                        "The language server was not started; clear the setting to start darkfield-lsp without --uvm-src."
+            }
+            notify(project, content)
         }
-        notify(project, content)
     }
 
     /**
@@ -119,24 +123,24 @@ object RtlumeLspNotifications {
      */
     fun notifyCompilationSourceFileMissing(project: Project, path: String) {
         if (project.isDisposed) return
-        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_COMPILATION_SOURCE_MISSING_PREFIX + path)) return
-
-        notifyWithProjectSettings(
-            project,
-            "RTLume's configured build/top file (\"$path\") doesn't exist. The compilation source won't take " +
-                "effect until it's fixed.",
-        )
+        notifyOnce(project, REASON_COMPILATION_SOURCE_MISSING_PREFIX + path) {
+            notifyWithProjectSettings(
+                project,
+                "RTLume's configured build/top file (\"$path\") doesn't exist. The compilation source won't take " +
+                    "effect until it's fixed.",
+            )
+        }
     }
 
     /** PLAN.md §4 M3a spec 3: "JSON 解析失敗就不寫，跳錯誤通知". */
     fun notifyPersonalDefinesWriteFailed(project: Project, reason: String) {
         if (project.isDisposed) return
-        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_PERSONAL_DEFINES_WRITE_FAILED)) return
-
-        notify(
-            project,
-            "RTLume couldn't update .slang/local/server.json: $reason. Personal defines were not written.",
-        )
+        notifyOnce(project, REASON_PERSONAL_DEFINES_WRITE_FAILED) {
+            notify(
+                project,
+                "RTLume couldn't update .slang/local/server.json: $reason. Personal defines were not written.",
+            )
+        }
     }
 
     /**
@@ -147,15 +151,15 @@ object RtlumeLspNotifications {
      */
     fun notifyFormatExecutableNotFound(project: Project, configuredPath: String) {
         if (project.isDisposed) return
-        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_FORMAT_EXECUTABLE_NOT_FOUND)) return
-
-        val content = if (configuredPath.isBlank()) {
-            "RTLume couldn't find verible-verilog-format bundled with the plugin or on PATH. Reformat Code won't work until it's configured."
-        } else {
-            "RTLume's configured verible-verilog-format path (\"$configuredPath\") doesn't exist or isn't executable. " +
-                "Reformat Code won't work until it's fixed."
+        notifyOnce(project, REASON_FORMAT_EXECUTABLE_NOT_FOUND) {
+            val content = if (configuredPath.isBlank()) {
+                "RTLume couldn't find verible-verilog-format bundled with the plugin or on PATH. Reformat Code won't work until it's configured."
+            } else {
+                "RTLume's configured verible-verilog-format path (\"$configuredPath\") doesn't exist or isn't executable. " +
+                    "Reformat Code won't work until it's fixed."
+            }
+            notify(project, content)
         }
-        notify(project, content)
     }
 
     /**
@@ -167,15 +171,15 @@ object RtlumeLspNotifications {
      */
     fun notifyLintExecutableNotFound(project: Project, configuredPath: String) {
         if (project.isDisposed) return
-        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_LINT_EXECUTABLE_NOT_FOUND)) return
-
-        val content = if (configuredPath.isBlank()) {
-            "RTLume couldn't find verible-verilog-lint bundled with the plugin or on PATH. Lint warnings won't be available until it's configured."
-        } else {
-            "RTLume's configured verible-verilog-lint path (\"$configuredPath\") doesn't exist or isn't executable. " +
-                "Lint warnings won't be available until it's fixed."
+        notifyOnce(project, REASON_LINT_EXECUTABLE_NOT_FOUND) {
+            val content = if (configuredPath.isBlank()) {
+                "RTLume couldn't find verible-verilog-lint bundled with the plugin or on PATH. Lint warnings won't be available until it's configured."
+            } else {
+                "RTLume's configured verible-verilog-lint path (\"$configuredPath\") doesn't exist or isn't executable. " +
+                    "Lint warnings won't be available until it's fixed."
+            }
+            notify(project, content)
         }
-        notify(project, content)
     }
 
     /**
@@ -184,37 +188,37 @@ object RtlumeLspNotifications {
      */
     fun notifyVerilatorNotFound(project: Project, configuredPath: String) {
         if (project.isDisposed) return
-        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_VERILATOR_NOT_FOUND)) return
-
-        val content = if (configuredPath.isBlank()) {
-            "RTLume couldn't find verilator on PATH. Verilator lint warnings won't be available until it's configured."
-        } else {
-            "RTLume's configured verilator path (\"$configuredPath\") doesn't exist or isn't executable. " +
-                "Verilator lint warnings won't be available until it's fixed."
+        notifyOnce(project, REASON_VERILATOR_NOT_FOUND) {
+            val content = if (configuredPath.isBlank()) {
+                "RTLume couldn't find verilator on PATH. Verilator lint warnings won't be available until it's configured."
+            } else {
+                "RTLume's configured verilator path (\"$configuredPath\") doesn't exist or isn't executable. " +
+                    "Verilator lint warnings won't be available until it's fixed."
+            }
+            notify(project, content)
         }
-        notify(project, content)
     }
 
     /** PLAN.md §4 M11 D2: lint enabled outside build-file mode; offers the project settings page. */
     fun notifyVerilatorNeedsBuildFile(project: Project) {
         if (project.isDisposed) return
-        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_VERILATOR_NEEDS_BUILD_FILE)) return
-
-        NotificationGroupManager.getInstance()
-            .getNotificationGroup(GROUP_ID)
-            .createNotification(
-                "Verilator lint needs a build file (.f). In RTLume project settings, set the compilation source to a build file and choose the .f file.",
-                NotificationType.WARNING,
-            )
-            .addAction(
-                object : NotificationAction("Open project settings") {
-                    override fun actionPerformed(e: AnActionEvent, notification: Notification) {
-                        if (project.isDisposed) return
-                        ShowSettingsUtil.getInstance().showSettingsDialog(project, RtlumeProjectSettingsConfigurable::class.java)
-                    }
-                },
-            )
-            .notify(project)
+        notifyOnce(project, REASON_VERILATOR_NEEDS_BUILD_FILE) {
+            NotificationGroupManager.getInstance()
+                .getNotificationGroup(GROUP_ID)
+                .createNotification(
+                    "Verilator lint needs a build file (.f). In RTLume project settings, set the compilation source to a build file and choose the .f file.",
+                    NotificationType.WARNING,
+                )
+                .addAction(
+                    object : NotificationAction("Open project settings") {
+                        override fun actionPerformed(e: AnActionEvent, notification: Notification) {
+                            if (project.isDisposed) return
+                            ShowSettingsUtil.getInstance().showSettingsDialog(project, RtlumeProjectSettingsConfigurable::class.java)
+                        }
+                    },
+                )
+                .notify(project)
+        }
     }
 
     /**
@@ -229,23 +233,23 @@ object RtlumeLspNotifications {
      */
     fun notifyVerilatorLintFailed(project: Project, text: String) {
         if (project.isDisposed) return
-        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_VERILATOR_LINT_FAILED)) return
-
-        NotificationGroupManager.getInstance()
-            .getNotificationGroup(GROUP_ID)
-            .createNotification(
-                "Verilator lint failed: ${StringUtil.escapeXmlEntities(text)}",
-                NotificationType.WARNING,
-            )
-            .addAction(
-                object : NotificationAction("Open project settings") {
-                    override fun actionPerformed(e: AnActionEvent, notification: Notification) {
-                        if (project.isDisposed) return
-                        ShowSettingsUtil.getInstance().showSettingsDialog(project, RtlumeProjectSettingsConfigurable::class.java)
-                    }
-                },
-            )
-            .notify(project)
+        notifyOnce(project, REASON_VERILATOR_LINT_FAILED) {
+            NotificationGroupManager.getInstance()
+                .getNotificationGroup(GROUP_ID)
+                .createNotification(
+                    "Verilator lint failed: ${StringUtil.escapeXmlEntities(text)}",
+                    NotificationType.WARNING,
+                )
+                .addAction(
+                    object : NotificationAction("Open project settings") {
+                        override fun actionPerformed(e: AnActionEvent, notification: Notification) {
+                            if (project.isDisposed) return
+                            ShowSettingsUtil.getInstance().showSettingsDialog(project, RtlumeProjectSettingsConfigurable::class.java)
+                        }
+                    },
+                )
+                .notify(project)
+        }
     }
 
     /**
@@ -267,16 +271,16 @@ object RtlumeLspNotifications {
      */
     fun notifyWaveformViewerUnavailable(project: Project, unreadableConfigFile: String? = null) {
         if (project.isDisposed) return
-        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_WAVEFORM_VIEWER_UNAVAILABLE)) return
-
-        val content = if (unreadableConfigFile != null) {
-            "RTLume couldn't read \"$unreadableConfigFile\", so it doesn't know the effective wcpCommand and won't " +
-                "guess. Opening the waveform file with an external viewer or the system default program instead."
-        } else {
-            "RTLume couldn't start a WCP waveform viewer (e.g. Surfer). Opening the waveform file with " +
-                "an external viewer or the system default program instead."
+        notifyOnce(project, REASON_WAVEFORM_VIEWER_UNAVAILABLE) {
+            val content = if (unreadableConfigFile != null) {
+                "RTLume couldn't read \"$unreadableConfigFile\", so it doesn't know the effective wcpCommand and won't " +
+                    "guess. Opening the waveform file with an external viewer or the system default program instead."
+            } else {
+                "RTLume couldn't start a WCP waveform viewer (e.g. Surfer). Opening the waveform file with " +
+                    "an external viewer or the system default program instead."
+            }
+            notify(project, content)
         }
-        notify(project, content)
     }
 
     /**
@@ -288,14 +292,14 @@ object RtlumeLspNotifications {
      */
     fun notifyNoRunningLspClientForWaveform(project: Project) {
         if (project.isDisposed) return
-        if (!RtlumeLspNotificationState.getInstance(project).shouldNotify(REASON_NO_RUNNING_CLIENT_FOR_WAVEFORM)) return
-
-        notify(
-            project,
-            "RTLume has no running slang-server connection for this project, so it can't ask it to open the " +
-                "waveform viewer. Opening the waveform file with an external viewer or the system default program " +
-                "instead.",
-        )
+        notifyOnce(project, REASON_NO_RUNNING_CLIENT_FOR_WAVEFORM) {
+            notify(
+                project,
+                "RTLume has no running slang-server connection for this project, so it can't ask it to open the " +
+                    "waveform viewer. Opening the waveform file with an external viewer or the system default program " +
+                    "instead.",
+            )
+        }
     }
 
     /**
@@ -505,6 +509,25 @@ object RtlumeLspNotifications {
                 NotificationType.INFORMATION,
             )
             .notify(project)
+    }
+
+    /**
+     * Dedups on [reason], and releases the key again if [show] throws
+     * (PLAN.md M27): `shouldNotify` already recorded it, so a failure after
+     * that (typically a `ProcessCanceledException`) would otherwise silence
+     * this reason for good. The exception is rethrown unchanged so the
+     * platform can restart the read action. The key is deliberately claimed
+     * *before* [show], not after: claiming after lets two threads both show.
+     */
+    private inline fun notifyOnce(project: Project, reason: String, show: () -> Unit) {
+        val state = RtlumeLspNotificationState.getInstance(project)
+        if (!state.shouldNotify(reason)) return
+        try {
+            show()
+        } catch (t: Throwable) {
+            state.release(reason)
+            throw t
+        }
     }
 
     /** Like [notify] but the action opens the project settings page (PLAN.md §4 M18 G9). */
