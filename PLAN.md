@@ -7358,7 +7358,10 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - M-a → `NotificationGroupManager must be restored, not the proxy`；M-b → `expected the injected exception to propagate`；M-c → 未帶標籤的原始 PCE；M-d → 只紅在 `AssertionError` 那輪；M-e～M-i → `expected no calls past the isDisposed guard`。
   - 沒有未冷讀的程式碼。全套閘門 `logs/m27/gate.log`。
 
-- **接手點（2026-11-12，context 過 150K）**：全套閘門在跑（`logs/m27/gate.log`）。綠就 commit 已 stage 的這批（3 個 plugin 檔＋PLAN.md）、push、看 CI。紅就讀 gate.log 的 FAIL。之後 M27 結案；下一個候選是本段的 F8（`RtlumeLspClientDescriptor.kt:295-296` 同形狀）。
+- ✅ **M27 結案**：commit `a6896bb`，本機閘門綠（5 分 47 秒，`logs/m27/gate.log`），CI run 43244269866 綠。
+- **接手點（2026-11-12，M27 結案後）**：挑下一個里程碑。主對話建議本段的 F8，理由同前：已知的產品正確性問題先於新功能。
+  - F8：`RtlumeLspClientDescriptor.kt:295-296` 的 `hasNotifiedShutdownUnexpectedly.compareAndSet(false, true)` 先設旗標才發 `notifyServerShutdownUnexpectedly`，發送丟例外時這個 descriptor 永遠不再通知。跑在 lsp4j／pooled 執行緒，不在可重啟 read action 內，機率比 M27 低。
+  - 其他候選見 M26 結案後的接手點（`getLeafState` 效能、`runningClient()` 沒有 read action 就 `getClients`、PLAN 裡過時的 `~/Developer/intellij-community` 路徑）。
 
 ### M8 — 淺層 PSI（有證據才做）
 
