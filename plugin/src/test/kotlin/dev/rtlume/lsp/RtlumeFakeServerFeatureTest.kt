@@ -16,6 +16,7 @@ import com.intellij.platform.lsp.util.getLsp4jPosition
 import com.intellij.refactoring.actions.RenameElementAction
 import com.intellij.testFramework.PlatformTestUtil
 import dev.rtlume.settings.RtlumeSettingsConfigurable
+import java.util.concurrent.CopyOnWriteArrayList
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.DiagnosticSeverity
 import org.eclipse.lsp4j.Location
@@ -263,7 +264,7 @@ class RtlumeFakeServerFeatureTest : RtlumeFakeServerLspTestCase() {
         myFixture.configureFromExistingVirtualFile(psiFile.virtualFile)
         openFileAndWaitForLspClient(psiFile.virtualFile)
 
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(
@@ -310,7 +311,7 @@ class RtlumeFakeServerFeatureTest : RtlumeFakeServerLspTestCase() {
         myFixture.configureFromExistingVirtualFile(psiFile.virtualFile)
         openFileAndWaitForLspClient(psiFile.virtualFile)
 
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(
@@ -380,7 +381,7 @@ class RtlumeFakeServerFeatureTest : RtlumeFakeServerLspTestCase() {
         // testSettingsApplyRestartsRunningClient.
         fakeServer.start()
 
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(
@@ -445,7 +446,7 @@ class RtlumeFakeServerFeatureTest : RtlumeFakeServerLspTestCase() {
         myFixture.configureFromExistingVirtualFile(psiFile.virtualFile)
         openFileAndWaitForLspClient(psiFile.virtualFile)
 
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(

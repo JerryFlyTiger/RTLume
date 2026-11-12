@@ -986,7 +986,7 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
     }
 
     private fun captureNotifications(): MutableList<Notification> {
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         project.messageBus.connect(testRootDisposable).subscribe(
             Notifications.TOPIC,
             object : Notifications {

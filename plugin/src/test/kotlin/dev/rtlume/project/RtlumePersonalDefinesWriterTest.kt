@@ -7,6 +7,7 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VfsUtil
 import dev.rtlume.RtlumePlatformTestCase
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * PLAN.md §4 M3a spec 3: "不動 .slang/server.json" - [RtlumePersonalDefinesWriter]
@@ -66,7 +67,7 @@ class RtlumePersonalDefinesWriterTest : RtlumePlatformTestCase() {
 
         RtlumeProjectSettings.getInstance(project).defines = listOf("FOO")
 
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         val wrote = try {
             project.messageBus.connect(disposable).subscribe(

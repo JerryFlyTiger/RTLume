@@ -12,6 +12,7 @@ import dev.rtlume.RtlumePlatformTestCase
 import dev.rtlume.settings.RtlumeSettings
 import java.io.File
 import java.lang.reflect.Proxy
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * PLAN.md §4 M2 spec 2: a slang-server that can't be started must never
@@ -50,7 +51,7 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
     }
 
     private fun collectNotifications(block: () -> Unit): List<Notification> {
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(

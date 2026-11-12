@@ -9,6 +9,7 @@ import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.testFramework.PlatformTestUtil
 import dev.rtlume.lsp.RtlumeFakeServerLspTestCase
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import org.eclipse.lsp4j.ExecuteCommandParams
 
 /** lsp4j deserializes generic `List<Object>` command arguments as [JsonPrimitive], not raw Strings. */
@@ -225,7 +226,7 @@ class RtlumeProjectSettingsFakeServerTest : RtlumeFakeServerLspTestCase() {
 
         installFakeServer()
 
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(

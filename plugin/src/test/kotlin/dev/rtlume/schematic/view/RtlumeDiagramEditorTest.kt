@@ -18,6 +18,7 @@ import java.awt.event.InputEvent
 import java.awt.event.MouseEvent
 import java.nio.charset.Charset
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.swing.JButton
 import com.intellij.ide.ui.LafManagerListener
 import com.intellij.openapi.application.ApplicationManager
@@ -378,7 +379,7 @@ class RtlumeDiagramEditorTest : RtlumePlatformTestCase() {
      */
     private fun notFoundNotificationsAfterClick(src: String, setup: (Path) -> Unit = {}): List<Notification> {
         var dir: Path? = null
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             dir = Files.createTempDirectory("rtlume-nav").toRealPath()

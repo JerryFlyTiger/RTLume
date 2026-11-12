@@ -17,6 +17,7 @@ import dev.rtlume.settings.RtlumeSettings
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 /**
@@ -71,7 +72,7 @@ class RtlumeVerilatorLintAnnotatorTest : RtlumePlatformTestCase() {
     }
 
     private fun collectNotifications(block: () -> Unit): List<Notification> {
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(

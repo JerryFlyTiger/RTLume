@@ -15,6 +15,7 @@ import dev.rtlume.settings.RtlumeSettings
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * Drives a real verible-verilog-format process end-to-end through
@@ -164,7 +165,7 @@ class RtlumeRealVeribleFormatTest : RtlumePlatformTestCase() {
         val missingPath = File(myFixture.tempDirFixture.tempDirPath, "does-not-exist").absolutePath
         RtlumeSettings.getInstance().veribleFormatPath = missingPath
 
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         val original = "module   foo;\nendmodule\n"
         val result = try {

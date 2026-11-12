@@ -7169,6 +7169,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 每條測試有自己的 project（project 名含測試名），`RtlumeLspNotificationState` 去重不會跨測試。去重假說排除。
   - fake viewer 是絕對路徑，`RtlumeExecutablePathResolver.resolve` 只做 `isFile`／`canExecute`，不走 login shell。
   - 那 15 秒的 log 沒有 opener 的 warn，也沒有 auto-start 的「slang-server not found」。pooled 執行緒是沒跑還是卡住，看不出來。
+    - 更正（M26 A 冷讀 F6）：`notifyServerNotFound` 成功時本來就不寫 log，「沒有那一行」不是證據。只有「沒有 opener 的 warn」有資訊。
 - 重現（`logs/m26/repro.sh`）：暫時在等待逾時處寫 thread dump 到 `logs/m26/dumps/`。14 個 `timeout` 上限的 `yes` 把負載推到約 19。全套跑 6 次，每次 300 秒沒完就 jstack。
   - 中斷時看 `logs/m26/instrumented`（marker）；測試檔備份在 `logs/m26/backup/`。
 - ✅ 重現結果（`logs/m26/repro.out`）：6 次中 r2 撞 900 秒（問題 B 重現），其餘 5 次綠。問題 A 這 6 次沒出現（`dumps/` 是空的）。
@@ -7239,6 +7240,68 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - **接手點（問題 A，下一個 session 開工）**：`RtlumeWaveformOpenerFakeServerTest.testNoRunningClientNotifiesTheNoRunningClientReasonNotViewerUnavailable` 在高負載下等滿 15 秒沒收到通知。
   - 已知事實見本段開頭「已查」。重現腳本 `logs/m26/repro.sh` 會在等待逾時處寫 thread dump 到 `logs/m26/dumps/`。上次 6 次都沒重現 A，負載 70–130。
   - 下一步：先讀 opener 從「沒有執行中的 client」到發通知的路徑，看有沒有首次初始化、取消、或沒上限的等待（同 B 那一類）。有具體懷疑點再跑 repro，次數依 base rate 估（memory `feedback-flaky-symptoms-need-statistical-power`）。
+- ✅ 2026-11-11 /clear 後接手，讀完路徑（`RtlumeWaveformOpener.kt:67–109`、`RtlumeLspNotifications.kt:289`、`RtlumeLspIntegrationProvider.kt:34–38`）：
+  - opener 路徑沒有無上限等待。找不到取消來源，但不能排除首次初始化：每條測試是新 project，`RtlumeLspNotificationState`、`LspClientManager` 都可能在 opener 的 pooled 執行緒上第一次取得（冷讀 F2 更正）。
+  - 不留 log 的出口不只一個（冷讀 F2 更正）：`:75` 重丟 PCE（pooled Future 吞掉）、`readTextOrNull`／`projectRootPath` 的 `runCatching` 把 PCE 吞成 null、`client != null` 分支、`isDisposed` 與 dedup 早退。
+  - **最可能的原因（未證實）**：測試的 `notifications` 是普通 `ArrayList`。`javap` 確認 unit-test 模式下 `Notifications.Bus.notify` 直接在呼叫端執行緒 `doNotify`（`intellij.platform.ide.core.jar`，`Notifications$Bus.notify` bytecode `17–50`），所以訂閱者的 `add` 跑在 pooled 執行緒。
+  - 同時會有兩條執行緒 `add`：opener 的 pooled 執行緒，和平台呼叫 `fileOpened` → `notifyServerNotFound` 的執行緒（測試 `:267–272` 的註解自己寫了這個 race）。兩個 `add` 交錯會掉一筆。高負載下執行緒常在 `add` 中途被換下，窗口變大。
+  - 同一類問題 M15 修過一次（PLAN.md M15 冷讀段：「通知清單改 `CopyOnWriteArrayList`」），只修了 trace 測試（當時防的是 EDT 迭代時 CME，不是掉一筆）。其餘 18 處訂閱者清單沒跟上：17 處 `mutableListOf<Notification>()`、1 處預設參數 `mutableListOf()`（冷讀 F4 更正數字）。
+  - 證據不足以證明這就是那次的原因：XML 沒有 system-out，失敗訊息也沒帶通知內容。所以修法同時補診斷。
+  - 修法（規格 `logs/m26/spec-a.md`）：所有 `Notifications.TOPIC` 訂閱者的收集清單改 `CopyOnWriteArrayList`；waveform 測試的 `RecordingFallback` 清單同樣改；waveform 那條的逾時訊息帶出已收到的通知內容與 fallback 呼叫，下次再紅能分辨「通知掉了」與「opener 沒跑完」。
+  - 不重現驗證：只觀察到 1 次（M25 修復輪 1 之後 5 次 1 紅、M26 重現 6 次 0 紅，合計 11 次 1 紅，紅的那次負載 17–21）。要有統計力得在高負載下跑約 50 次，不值得。修法本身是正確性修正，不靠重現成立。
+- ✅ implementer 交件：18 處清單＋`RecordingFallback` 兩個清單改 `CopyOnWriteArrayList`，逾時訊息用 `Supplier<String>` 多載帶診斷。改到的 16 個類別全綠（`logs/m26/a-impl.log`、`a-impl-generate.log`）。已 `git add -A`。
+- ✅ 冷讀第 1 輪（`logs/m26/a-review-round1.md`，mutation 表 `a-review-round1-mutations.md`）：沒有 bug。
+  - reviewer 用 bytecode 補強 F1：平台在 `ReadAction.nonBlocking(...).submit(AppExecutorUtil…)` 內呼叫 `fileOpened`，是 app pool 執行緒，和 opener 幾乎同時起跑。空 `ArrayList` 第一次 `add` 會 `grow()`，兩條同時進來必掉一筆。仍是「最可能（未證實）」，信心約 50%。
+  - 修 F3（修復輪 1）：逾時訊息再帶 client 狀態與含 `dev.rtlume.` frame 的執行緒堆疊，註解不再說「dropped」。
+  - 修 F9（修復輪 1）：新增 `dev/check-notification-lists.sh`＋self-test，接進 `dev/gate.sh`，禁止測試用普通 list 收通知。這是主修法唯一能做確定性 mutation 的方式。
+  - PLAN.md 措辭 F2、F4、F5、F6 主對話已改。
+  - 不修 F10：`RtlumeLspNotifications` 先消耗 dedup key 再發通知，`fileOpened` 在可重啟 read action 內，PCE 落在中間會讓「slang-server not found」永遠不補發。與 A 無關，記錄。
+  - F7（`CopyOnWriteArrayList` 沒有語意風險）、F8（沒找到同型缺口）不需要動作。
+  - 修復輪 1 規格 `logs/m26/spec-a-fix1.md`，implementer 背景跑，不准 `git add`。
+  - 之後主對話跑 mutation A、B、C、D（診斷鑑別力），加守衛 mutation（任一處改回 `mutableListOf<Notification>()` → 守衛 FAIL）。修復輪 1 的 diff 送冷讀第 2 輪。
+- ✅ 修復輪 1 交件（**未 stage，`git diff` 就是這批，還沒冷讀**；PLAN.md 的未 stage 部分是主對話自己的紀錄）：
+  - waveform 測試：supplier 加 `clientStates` 與 `rtlumeThreadStacks()`（含 `dev.rtlume.` frame 的其他執行緒，每條 25 frame），包 `runCatching`，註解改寫。6 條全綠（`logs/m26/a-fix1-waveform.log`）。逾時路徑的輸出格式還沒實際觸發過，mutation A 會觸發。
+  - 新增 `dev/check-notification-lists.sh`：抓 `mutableListOf<Notification>`、`ArrayList<Notification>`、`arrayListOf<Notification>`，以及同一行 `MutableList<Notification>` 加 `mutableListOf()`。名字前要求非字母，所以不會誤抓 `CopyOnWriteArrayList`。掃描目錄可用 `RTLUME_NOTIFICATION_SCAN_DIR` 覆寫，目錄不存在時 exit 1。
+  - 新增 `dev/check-notification-lists.test.sh`（全過）。`dev/gate.sh` 在 gradle 前跑守衛，self-test 加進 `RTLUME_GATE_SELFTEST` 那段。`dev/gate.test.sh` 的假 repo 多複製守衛並建空測試目錄（47 passed，`logs/m26/a-fix1-gatetest.log`）。
+  - 守衛沒抓的形狀（implementer 自報）：宣告與初始化分兩行、typealias、`LinkedList<Notification>`。
+- **接手點（2026-11-11，context 過 150K 在此停）**：
+  1. 背景跑 `bash logs/m26/a-mut-run.sh`（包 `timeout 1800`，不要和別的 gradle 同時跑）。結果在 `mut-results.log` 的「a-mut run」段。中斷時看 marker `logs/m26/a-mut-in-progress`，備份在 `logs/m26/a-mut-backup/`。
+     - A／B／C 的訊息要兩兩不同：A 有「no running」且 `systemDefaultCalls` 有值；B `systemDefaultCalls=[]`；C `systemDefaultCalls` 有值但沒有「no running」。D 的 `notifications`／`systemDefaultCalls` 要是空的（證明惰性必要）。
+     - G1、G2 守衛 rc=1 並點名檔案；control 綠、守衛 rc=0。跑完確認 5 個檔案與備份相同。
+  2. 修復輪 1 的 `git diff`（不含 PLAN.md）送冷讀第 2 輪，報告存 `logs/m26/a-review-round2.md`。附帶請它看守衛沒抓的形狀值不值得補。
+  3. 沒有要改的就 `git add -A`，跑全套 `dev/gate.sh`、commit、看 CI。
+- ✅ 2026-11-12 mutation 電池（`mut-results.log`「a-mut run」段，07:34–07:37）：全部符合預期，5 個檔案與備份相同，marker 已清。
+  - A：`notifications` 有「no running」，`systemDefaultCalls` 有 `wave.vcd`，`rtlumeThreads=none`。
+  - B：`notifications=[]`、`systemDefaultCalls=[]`。
+  - C：`systemDefaultCalls` 有值，只有 slang-server path 那則，沒有「no running」。A／B／C 兩兩可分辨。
+  - D（訊息提早求值）：`notifications=[]`、`systemDefaultCalls=[]`，證明惰性必要。附帶：`rtlumeThreads` 抓到 opener 的 pooled 執行緒正在做 `NotificationGroupManagerImpl` 首次初始化（讀 jar）。
+  - G1、G2：守衛 rc=1 並點名檔案與行號。control 綠、守衛 rc=0。
+- ✅ 冷讀第 2 輪（`logs/m26/a-review-round2.md`，mutation 表在報告末段）：沒有 bug。修復輪 1 已 `git add -A`。
+  - 修（修復輪 2，規格 `logs/m26/spec-a-fix2.md`，implementer 背景跑，不准 `git add`）：
+    - 發現 1：`gate.test.sh` 加 c9，證明守衛失敗時閘門在 gradle 前停。
+    - 發現 2：守衛第二分支改抓 `MutableList<Notification> = ArrayList()／arrayListOf()／LinkedList()／mutableListOf(x)`，第一分支加 `LinkedList`。
+    - 發現 3：`rtlumeThreadStacks()` 改成棧頂 8 個加上所有 `dev.rtlume.` frame。
+    - 發現 6：self-test 補行首、FQN、`missing_dir` 訊息斷言。
+  - 不修：
+    - 發現 4：診斷的正向路徑沒有自動測試能鎖住。改用主對話 mutation E 手動驗。
+    - 發現 5：「丟例外後只 log」和「提早 return」分不出來。只記錄。下次重現若是 `systemDefaultCalls=[]` 且 `rtlumeThreads=none`，先看 XML system-out 有沒有 `failed to decide how to open`。另一個未證實的嫌疑：`runningClient()` 在 pooled 執行緒、沒有 read action 就呼叫 `getClients`。
+    - 發現 7：零檔掃描、註解行與 `synchronizedList` 誤報。目前樹上零誤報。
+    - 發現 8：`runCatching` 只在失敗路徑吞 PCE，無害。
+    - 分兩行宣告、typealias：不補。檔案層級守衛（含 TOPIC 的檔必須有 COW）留作之後有空再說。
+  - 修復輪 2 交件後，主對話跑 mutation E（opener `Thread.sleep(17_000)`，訊息要含 `decideAndOpen` frame）與 G（拿掉 `t !== self`）。之後送冷讀第 3 輪。
+- ✅ 修復輪 2 交件（**未 stage，`git diff` 就是這批**）：守衛 self-test 17 案全過，`gate.test.sh` 50 passed，waveform 測試全綠（`logs/m26/a-fix2-waveform.log`）。implementer 驗過 c9：守衛加 `|| true` → 9a、9c FAIL。
+- ✅ mutation E、G（`mut-results.log`「a-mut2 run」段，腳本 `logs/m26/a-mut2-run.sh`，檔案已還原）：
+  - E：`rtlumeThreads:` 列出 `ApplicationImpl pooled thread 2`，帶 `Thread.sleep` → `RtlumeWaveformOpener.decideAndOpen(:84)` → `openWaveform$lambda$0(:73)`，之後 `...`。
+  - G：`rtlumeThreads:` 列出 `AWT-EventQueue-0`（測試自己），證明 `t !== self` 有作用。
+- ✅ 冷讀第 3 輪（`logs/m26/a-review-round3.md`）：沒有 bug，可以 commit。**這是最後一輪，四項都不修**：
+  - 發現 1：GNU grep（Linux CI）遇到被判成 binary 的 `.kt` 會把命中印到 stderr，守衛 fail-open。舊有行為。不修，因為 Kotlin 原始碼不會含 NUL；修了也在 macOS 上無法觀測。
+  - 發現 2：`|| startsWith("dev.rtlume.")` 那半邊沒被 E、G 觸及。不改程式，改由主對話跑 mutation H（深處的 `decideAndOpen`）與 H2（拿掉那半邊）驗證。
+  - 發現 3：`[^=]*`→`.*`、`[[:space:]]*`→`+`、拿掉 `--include`、`-gt 1`→`-gt 9` 四條 mutation 存活。實務上無害，記錄。
+  - 發現 4：守衛已知漏報與誤報（`List<Notification> = ArrayList()`、右側帶套件名、`Notification?`、註解行等）。真實樹上都沒有。記錄。
+- ✅ mutation H、H2（`mut-results.log`「a-mut3 run」段，腳本 `logs/m26/a-mut3-run.sh`，檔案已還原）：
+  - H（`decideAndOpen` 在 stream frame 之下睡）：棧頂 8 個之後出現 `...`，接著 `decideAndOpen(:84)`、`openWaveform$lambda$0(:73)`，再 `...`。
+  - H2（H 加上拿掉 `|| startsWith("dev.rtlume.")`）：第一個 `...` 之後就沒了，`decideAndOpen` 消失。證明保留分支有效。
+- 修復輪 2 已 `git add -A`，沒有未冷讀的程式碼。下一步全套閘門、commit、CI。
 
 ### M8 — 淺層 PSI（有證據才做）
 

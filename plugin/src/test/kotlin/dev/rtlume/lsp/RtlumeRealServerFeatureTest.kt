@@ -14,6 +14,7 @@ import com.intellij.platform.lsp.api.LspClientManagerListener
 import com.intellij.platform.lsp.util.getLsp4jPosition
 import com.intellij.refactoring.actions.RenameElementAction
 import com.intellij.testFramework.PlatformTestUtil
+import java.util.concurrent.CopyOnWriteArrayList
 import org.eclipse.lsp4j.HoverParams
 import org.eclipse.lsp4j.ReferenceContext
 import org.eclipse.lsp4j.ReferenceParams
@@ -179,7 +180,7 @@ class RtlumeRealServerFeatureTest : RtlumeHeavyLspTestCase() {
         myFixture.configureFromExistingVirtualFile(psiFile.virtualFile)
         openFileAndWaitForLspClient(psiFile.virtualFile)
 
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(

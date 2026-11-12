@@ -6,10 +6,13 @@ import com.intellij.notification.Notifications
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VfsUtil
+import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.testFramework.PlatformTestUtil
 import dev.rtlume.lsp.RtlumeFakeServerLspTestCase
+import dev.rtlume.lsp.RtlumeLspIntegrationProvider
 import dev.rtlume.settings.RtlumeSettings
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 import org.eclipse.lsp4j.ExecuteCommandParams
 
 private fun ExecuteCommandParams.stringArguments(): List<String> = arguments.map { (it as JsonPrimitive).asString }
@@ -24,8 +27,9 @@ private fun ExecuteCommandParams.stringArguments(): List<String> = arguments.map
 class RtlumeWaveformOpenerFakeServerTest : RtlumeFakeServerLspTestCase() {
 
     private class RecordingFallback : RtlumeWaveformOpener.Fallback {
-        val externalViewerCalls = mutableListOf<Pair<String, String>>()
-        val systemDefaultCalls = mutableListOf<String>()
+        // Written on the opener's pooled thread, read on the EDT (M26 problem A).
+        val externalViewerCalls = CopyOnWriteArrayList<Pair<String, String>>()
+        val systemDefaultCalls = CopyOnWriteArrayList<String>()
 
         override fun openWithExternalViewer(path: String, viewerPath: String) {
             externalViewerCalls.add(path to viewerPath)
@@ -55,6 +59,31 @@ class RtlumeWaveformOpenerFakeServerTest : RtlumeFakeServerLspTestCase() {
             RtlumeSettings.getInstance().slangServerPath = ""
         } finally {
             super.tearDown()
+        }
+    }
+
+    /**
+     * Stacks of the other threads that are inside dev.rtlume. code; "rtlumeThreads=none" if there are none.
+     * Each stack is the top 8 frames plus every later dev.rtlume. frame; skipped runs of frames show as "...".
+     */
+    private fun rtlumeThreadStacks(): String {
+        val self = Thread.currentThread()
+        val found = Thread.getAllStackTraces().entries
+            .filter { (t, frames) -> t !== self && frames.any { it.className.startsWith("dev.rtlume.") } }
+        if (found.isEmpty()) return "rtlumeThreads=none"
+        return found.joinToString("\n", prefix = "rtlumeThreads:\n") { (t, frames) ->
+            val lines = mutableListOf<String>()
+            var skipping = false
+            frames.forEachIndexed { i, f ->
+                if (i < 8 || f.className.startsWith("dev.rtlume.")) {
+                    lines += "    at $f"
+                    skipping = false
+                } else if (!skipping) {
+                    lines += "    ..."
+                    skipping = true
+                }
+            }
+            "  ${t.name}:\n" + lines.joinToString("\n")
         }
     }
 
@@ -251,7 +280,7 @@ class RtlumeWaveformOpenerFakeServerTest : RtlumeFakeServerLspTestCase() {
         myFixture.configureFromExistingVirtualFile(psiFile.virtualFile)
 
         val vcdPath = File(psiFile.virtualFile.parent.path, "wave.vcd").absolutePath
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(
@@ -270,8 +299,24 @@ class RtlumeWaveformOpenerFakeServerTest : RtlumeFakeServerLspTestCase() {
             // auto-start attempt fail, on its own pooled thread, with an unrelated
             // "slang-server not found" notification - a second, uncontrolled
             // notification racing this one.
+            // The message is a Supplier; each part rules something out (M26 problem A):
+            // - fallback called, notification missing: the opener got past the fallback, so the
+            //   notification was not sent in or before notifyNoRunningLspClientForWaveform.
+            // - fallback not called: the opener never reached it; see client states and stacks.
+            // - not even "slang-server not found": fileOpened did not finish either, likely a JVM stall.
             PlatformTestUtil.waitWithEventsDispatching(
-                "expected the 'no running client' notification to fire",
+                {
+                    val base = "expected the 'no running client' notification to fire"
+                    runCatching {
+                        "$base; notifications=${notifications.map { it.content }}, " +
+                            "systemDefaultCalls=${recordingFallback.systemDefaultCalls}, " +
+                            "externalViewerCalls=${recordingFallback.externalViewerCalls}, " +
+                            "clientStates=${
+                                LspClientManager.getInstance(project)
+                                    .getClients(RtlumeLspIntegrationProvider::class.java).map { it.state }
+                            }, ${rtlumeThreadStacks()}"
+                    }.getOrElse { "$base; diagnostics failed: $it" }
+                },
                 { notifications.any { it.content.contains("no running slang-server connection") } },
                 15,
             )

@@ -34,6 +34,7 @@ import com.intellij.ui.UiInterceptors
 import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.JBList
 import dev.rtlume.RtlumePlatformTestCase
+import java.util.concurrent.CopyOnWriteArrayList
 import org.eclipse.lsp4j.CodeLens
 import org.eclipse.lsp4j.Command
 import org.eclipse.lsp4j.ExecuteCommandParams
@@ -670,7 +671,7 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
     }
 
     private fun collectNotifications(block: () -> Unit): List<Notification> {
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(

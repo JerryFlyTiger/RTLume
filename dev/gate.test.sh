@@ -72,6 +72,9 @@ new_repo() {
     REPO="$WORK/$1"
     mkdir -p "$REPO/dev"
     cp "$HERE/gate.sh" "$REPO/dev/gate.sh"
+    # gate.sh runs the notification-list guard before gradle; give it an empty test tree to scan.
+    cp "$HERE/check-notification-lists.sh" "$REPO/dev/check-notification-lists.sh"
+    mkdir -p "$REPO/plugin/src/test/kotlin"
     # gradlew records its start time, then sleeps 1s so a gate_started taken after gradle is visible.
     printf '#!/bin/sh\ndate "+%%Y-%%m-%%d %%H:%%M:%%S" > "%s"\nsleep 1\nexit %s\n' "$WORK/$1.gradle-start" "$2" > "$REPO/gradlew"
     chmod +x "$REPO/gradlew"
@@ -190,6 +193,14 @@ for t in make c++ bender fusesoc yosys dot cocotb-config; do
     check "8 no $t -> gate exit 1" "$([ "$GATE_EXIT" = 1 ]; echo $?)" "got $GATE_EXIT: $(tail -3 "$GATE_OUT")"
     check "8 no $t -> message names $t" "$(grep -q "^error: $t not found on PATH" "$GATE_OUT"; echo $?)" "$(tail -3 "$GATE_OUT")"
 done
+
+# 9: a plain-list Notification collector fails the guard -> gate exit 1 before gradle runs
+new_repo c9 0
+printf 'package x\n\nclass X {\n    val n = mutableListOf<Notification>()\n}\n' > "$REPO/plugin/src/test/kotlin/X.kt"
+run_gate "$NORMAL_PATH"
+check "9a guard hit -> gate exit 1" "$([ "$GATE_EXIT" = 1 ]; echo $?)" "got $GATE_EXIT: $(tail -3 "$GATE_OUT")"
+check "9b output names X.kt:" "$(grep -q 'X\.kt:' "$GATE_OUT"; echo $?)" "$(tail -3 "$GATE_OUT")"
+check "9c gradle was not called" "$([ ! -e "$GRADLE_START_FILE" ]; echo $?)" "gradle stub ran: $(cat "$GRADLE_START_FILE" 2>/dev/null)"
 
 echo "gate.test: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -16,6 +16,7 @@ import dev.rtlume.project.RtlumeProjectSettings
 import dev.rtlume.settings.RtlumeSettings
 import java.io.File
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * PLAN.md M11-C3a: drives a real `verilator --lint-only` end-to-end through
@@ -106,7 +107,7 @@ class RtlumeRealVerilatorLintTest : RtlumePlatformTestCase() {
         myFixture.doHighlighting().filter { it.description?.startsWith("[verilator") == true }
 
     private fun collectNotifications(block: () -> Unit): List<Notification> {
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(

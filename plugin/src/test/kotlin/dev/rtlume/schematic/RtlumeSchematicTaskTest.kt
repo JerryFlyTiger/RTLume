@@ -27,6 +27,7 @@ import dev.rtlume.settings.RtlumeSettings
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.CancellationException
+import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * [showDiagram] and [SchematicTask] with a canned pipeline (PLAN.md M23 E2a). Tabs open in `TestEditorManagerImpl`,
@@ -177,7 +178,7 @@ class RtlumeSchematicTaskTest : RtlumePlatformTestCase() {
     }
 
     private fun collectNotifications(
-        notifications: MutableList<Notification> = mutableListOf(),
+        notifications: MutableList<Notification> = CopyOnWriteArrayList(),
         block: () -> Unit,
     ): List<Notification> {
         val disposable = Disposer.newDisposable()
@@ -1019,7 +1020,7 @@ class RtlumeSchematicTaskTest : RtlumePlatformTestCase() {
         )
         val file = diagramFiles().single()
         wantedPalette = DotPalette.DARK
-        val seen = mutableListOf<Notification>()
+        val seen = CopyOnWriteArrayList<Notification>()
         val notes = collectNotifications(seen) {
             file.paletteChanged(DotPalette.DARK)
             // A failed regeneration shows up as a notification: stop waiting then, and say what it was.

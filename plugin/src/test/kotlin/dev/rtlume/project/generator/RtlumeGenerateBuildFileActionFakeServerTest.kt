@@ -24,6 +24,7 @@ import dev.rtlume.settings.RtlumeSettings
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CopyOnWriteArrayList
 import org.eclipse.lsp4j.ExecuteCommandParams
 
 /** lsp4j deserializes generic `List<Object>` command arguments as [JsonPrimitive], not raw Strings. */
@@ -116,7 +117,7 @@ class RtlumeGenerateBuildFileActionFakeServerTest : RtlumeFakeServerLspTestCase(
 
     /** Collects the notifications published while [block] runs (same approach as RtlumeProjectSettingsFakeServerTest). */
     private fun collectNotifications(block: () -> Unit): List<Notification> {
-        val notifications = mutableListOf<Notification>()
+        val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
         try {
             project.messageBus.connect(disposable).subscribe(
