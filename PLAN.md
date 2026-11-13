@@ -7413,7 +7413,12 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - N3 不補：一致性測試沒涵蓋「葉子型 kind 帶 children／`hasChildren`」，所以 S3 存活。理由：葉子型帶 children 時現行行為兩邊一致（都是葉子），S3 只有刻意改壞 `getChildren` 才存活；補一列會產生新的未冷讀程式碼。
   - 冷讀建議追加 M13（INSTANCE 嵌入 children 分支改 `emptyList()`）、M14（拿掉 `!hasChildren` 分支），`logs/m28/mut-run2.sh`，結果併入 `mut-results.log`。
 - ✅ M13 紅（一致性測試＋三條陣列路徑測試）、M14 紅（一致性測試）。control2 綠，產品檔已還原。
-- ✅ 全套閘門綠（`logs/m28/gate.log`，6 分 23 秒）。沒有未冷讀的程式碼。commit、push，下一步看 CI。
+- ✅ 全套閘門綠（`logs/m28/gate.log`，6 分 23 秒）。沒有未冷讀的程式碼。commit `9fc7013`。
+- ✅ CI run 43341632944 綠（`logs/m28/ci-watch.log`）。**M28 結案。**
+- **接手點（2026-11-13，M28 結案後）**：挑下一個里程碑。主對話建議 `fetchedChildren` 快取（`RtlumeHierarchyTreeNodes.kt` 的 `fetchedChildren`）：
+  - 證據：S5（刪掉 `.also { fetchedChildren = it }`）存活；冷讀第 2 輪 N1 指出展開／收合不會讓 `StructureTreeModel` 重載。
+  - 先實驗分清楚「真的死碼」還是「測試抓不到」，再決定刪掉還是補測試。
+  - 本段 F1（`hasChildren=true` 但 `getScope` 回空時箭頭常駐）是已知取捨，除非有使用者回報，不另開。
 
 ### M8 — 淺層 PSI（有證據才做）
 
