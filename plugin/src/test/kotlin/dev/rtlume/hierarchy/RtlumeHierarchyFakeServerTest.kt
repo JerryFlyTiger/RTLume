@@ -229,8 +229,9 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
         )
         val afterFirstExpand = fakeServer.executeCommandRequests.count { it.command == "slang.getScope" }
 
-        // Collapsing and re-expanding must not re-fetch - RtlumeHierItemTreeNode
-        // caches the once-fetched children (PLAN.md §4 M6 spec 3).
+        // Collapsing and re-expanding must not re-fetch: AsyncTreeModel keeps the
+        // loaded children, so StructureTreeModel is not even asked again
+        // (PLAN.md §4 M6 spec 3, M29). This pins user-visible behavior only.
         tree.collapseRow(0)
         PlatformTestUtil.expand(tree, 0)
         PlatformTestUtil.waitWhileBusy(tree)
@@ -268,6 +269,13 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
             15,
         )
         assertEquals(TEST_GSON.toJsonTree(listOf("top")), getScopeParams()[1])
+        // PLAN.md M29: once the load has finished, one expand sent exactly one getScope("top").
+        PlatformTestUtil.waitWhileBusy(tree)
+        assertEquals(
+            "one expand must send slang.getScope(\"top\") exactly once, got ${getScopeParams()}",
+            1,
+            getScopeParams().count { it == TEST_GSON.toJsonTree(listOf("top")) },
+        )
     }
 
     /** PLAN.md M28: one representative per row of the leaf-state table; no RPC may be sent while deciding. */

@@ -54,6 +54,11 @@ class RtlumeHierarchyErrorNode(project: Project) : AbstractTreeNode<String>(proj
  *
  * [getLeafState] follows `hasChildren`/`children` only and never sends
  * `slang.getScope` just to draw an expand arrow (PLAN.md M28).
+ *
+ * No child cache here: `StructureTreeModel` calls [getChildren] at most once
+ * per node (never for `LeafState.ALWAYS`) and keeps the result until
+ * `invalidate`, which this plugin never calls; a [RtlumeHierarchyPanel.refresh]
+ * builds new node objects anyway (PLAN.md M29).
  */
 class RtlumeHierItemTreeNode(
     project: Project,
@@ -63,9 +68,6 @@ class RtlumeHierItemTreeNode(
 ) : AbstractTreeNode<RtlumeHierItem>(project, item) {
 
     val hierPath: String = rtlumeHierPath(parentPath, item.instName)
-
-    @Volatile
-    private var fetchedChildren: List<RtlumeHierItem>? = null
 
     /** The three child-lookup shapes in the class KDoc; shared by [getChildren] and [getLeafState] so they cannot drift. */
     private enum class Shape { SCOPE, INSTANCE, LEAF }
@@ -107,8 +109,7 @@ class RtlumeHierItemTreeNode(
                 } else if (item.children.isNotEmpty()) {
                     item.children
                 } else {
-                    fetchedChildren ?: (RtlumeHierarchyLspCommands.getScope(client, hierPath) ?: return listOf(RtlumeHierarchyErrorNode(project)))
-                        .also { fetchedChildren = it }
+                    RtlumeHierarchyLspCommands.getScope(client, hierPath) ?: return listOf(RtlumeHierarchyErrorNode(project))
                 }
             }
 

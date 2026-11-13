@@ -7420,6 +7420,39 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 先實驗分清楚「真的死碼」還是「測試抓不到」，再決定刪掉還是補測試。
   - 本段 F1（`hasChildren=true` 但 `getScope` 回空時箭頭常駐）是已知取捨，除非有使用者回報，不另開。
 
+### M29 — 刪掉從 M6 起就是死碼的 `fetchedChildren`（2026-11-13 開工）
+
+使用者 2026-11-13 /clear 後說「請繼續」，照 M28 接手點做。
+
+- ✅ 查證（`javap -c -p`，`pycharm-2026.2.2-aarch64/lib/intellij.platform.ide.impl.jar` 的 `StructureTreeModel`／`StructureTreeModel$Node`）：**是死碼**。
+  - 平台只有 `getValidChildren` 會呼叫 `AbstractTreeStructure.getChildElements`。它唯一的呼叫者 `validateChildren` 只在 `Node.children`（`Reference`）無效時才呼叫，結果存回 `Node.children`。
+  - 讓 `Reference` 失效的只有 `invalidateInternal`，也就是公開的 `invalidate(...)`。plugin 的 main、test 都沒呼叫。
+  - `refresh()` 重建整棵樹、換新節點物件，快取帶不過去。
+  - 結論：每個節點物件的 `getChildren` 最多呼叫一次（`ALWAYS` 一次都不呼叫）。
+  - **M28 前後都一樣**（冷讀第 1 輪 F1 更正主對話原本的說法）：`DEFAULT` 畫箭頭時 `isLeaf` 走的也是 `validateChildren`，結果存進 `Reference`，展開時不再呼叫。M6 mutation 就已記過快取是多餘的（本檔 M6 小節「M6 mutation」那段）。
+  - 與 M28 mutation S5 存活一致。
+- 修法：刪掉 `fetchedChildren` 欄位與 `.also { fetchedChildren = it }`。KDoc 寫明「只載入一次」由 `StructureTreeModel` 保證。`testExpandingInstanceFetchesChildrenOnlyOnce` 的註解跟著改；這條測試保留，它守的是使用者看得到的「收合再展開不重抓」。它釘的是 `AsyncTreeModel` 不重載，抓不到在別的路徑加的 `invalidate`（冷讀第 1 輪 F2）。
+- 改動小（一個產品檔的 KDoc 與欄位、兩處測試註解、修復輪加一條斷言），主對話直接改。
+- ✅ hierarchy 三類綠（`logs/m29/hier.log`）。index 為第 1 批，已冷讀。
+- ✅ 冷讀第 1 輪（`logs/m29/review-round1.md`，mutation 表 `review-round1-mutations.md`）：刪除本身正確，沒有正確性 bug。
+  - 修 F1：上面的因果說法改正（M6 起就是死碼）。
+  - 修 F2：測試註解與上面那句降級，改成「只守使用者看得到的行為」。
+  - 修 F3：KDoc 改成「至多一次，`ALWAYS` 不呼叫」。
+  - 不修 F4：`getScope` 已回傳、但 `getValidChildren` 在 `Reference.set` 前的 `checkCanceled` 丟 PCE 時，Invoker 重啟會多送一次 RPC。舊快取這時會命中。觸發窄，後果只是多一次 RPC。
+  - 修 F5（既有缺口）：`testUnexpandedLazyInstanceDoesNotPrefetchGetScope` 展開後加「`getScope("top")` 恰好一次」。
+  - 修復輪（主對話改，未冷讀）之後要跑 mutation：A（把快取加回來，預期全綠）、B（`getChildren` 第二次呼叫就丟例外，跑整個類別，預期全綠）、E（lazy 分支送兩次 `getScope`，F5 補完後預期紅）。C、D、F 不跑：C 已有 javap 與 M6 記錄，D 驗證的是已降級的說法，F 冷讀自己信心低。
+- ✅ mutation 電池 `logs/m29/mut-run.sh`（`logs/m29/mut-results.log`，16:55–17:00，產品檔已還原）：
+  - control 綠。A 綠（等價，如預期）。B 綠，探針 0 筆（有重新 `compileKotlin`，結果可信）。
+  - E 紅：F5 新斷言抓到 `[[""], ["top"], ["top"]]`。
+- 修復輪 1（主對話改，`git diff` 未 stage）：送冷讀第 2 輪。
+- ✅ 冷讀第 2 輪（`logs/m29/review-round2.md`，mutation 表 `review-round2-mutations.md`）：沒有正確性 bug，不改程式碼，這輪是最後一輪。
+  - 不修 N1：KDoc「至多一次」沒提到 PCE 重試（F4）。改了會產生新的未冷讀程式碼，F4 已記在本段。
+  - 不修 N2：F5 加的 `waitWhileBusy(tree)` 是多餘的，`PlatformTestUtil.expand` 內部已等過。無害，E 能抓紅不靠它。
+  - 不修 N3：「恰好一次」繼承既有的 refresh topic 晚到風險。這個測試裡沒找到觸發來源，失敗訊息會印出完整清單。
+  - N4（B 探針沒有正向對照）補跑 B2（`logs/m29/mut-run2.sh`）：每次呼叫都記錄，共 69 次，同一節點第二次 0 次。產品檔已還原。
+  - N5：上面「只動一個產品檔」的說法已更正。M28 小節「可能是死碼」的字句是當時的紀錄，不改。
+- ✅ 全套閘門綠（`logs/m29/gate.log`，7 分 48 秒）。沒有未冷讀的程式碼。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
