@@ -7459,6 +7459,45 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 查 Surfer wasm 版的 EUPL-1.2 隨附條件。
   - 兩者有一個不成立就不開工，回報使用者。
 
+### M30 — 內嵌 Surfer 前提查證（2026-11-13 開工，不寫程式）
+
+使用者 2026-11-13 /clear 後說「請繼續」，照 M29 接手點做。
+
+- intellij-community clone 已不在本機。上次建置的平台是 `262.10968`（`rtlume-262.10968.SNAPSHOT`）。
+- 查證三件，派兩個 general-purpose agent 平行做（唯讀，網路查證）：
+  - P1：社群版建置用 `runtimeDistribution = JCEF` 抓不抓得到 `jbr_jcef-` runtime（macOS aarch64、Linux x64）。
+  - P2：Surfer EUPL-1.2 隨附條件，以及 wasm／web 版怎麼取得。
+  - P3（P2 順帶查）：嵌入的 Surfer 怎麼和外界溝通（WCP over WebSocket？postMessage？），slang-server 的 `slang.openWaveform` 走得通嗎。
+- 有一個不成立就不開工，回報使用者。
+- ✅ P1 成立（agent 讀 GitHub 上 `262.10968` tag 的原始碼）：
+  - `BundledRuntimeImpl.kt:53-61`：prefix 依序取 musl 強制 VANILLA → `options.bundledRuntimePrefix` → `productProperties.runtimeDistribution`。
+  - `:118-119`：下載走公開的 `https://cache-redirector.jetbrains.com/intellij-jbr/`，沒有內部 mirror 分支。檔名 `${prefix}${version}-${osx|linux}-${arch}-b${build}.tar.gz`（`:129-138`）。
+  - 版本共用 `build/dependencies/dependencies.properties:11` 的 `runtimeBuild=25.0.4b508.27`，不必另加欄位或 Bazel 依賴。
+  - `:163-165` Linux JCEF 已處理 `chrome-sandbox`、`jcef_helper` 的執行權限。
+  - HEAD（跟隨 307）：`jbr_jcef-25.0.4-osx-aarch64-b508.27.tar.gz`、`jbr_jcef-25.0.4-linux-x64-b508.27.tar.gz` 都 200。主對話自己驗了 osx-aarch64：200，242 MB。
+  - `product/`、`dev/` 都沒有設 `bundledRuntimePrefix`、`runtimeDistribution`、`JBR_DEV_SERVER_VERSION`。
+  - 沒查到：官方社群版產品是否用 JCEF（`IdeaCommunityProperties.kt` 沒設，用 VANILLA）。
+  - 剩下要靠真建置才知道的：產物變大多少、JCEF 在 RTLume.app 裡真的能起來。這要使用者用 `!` 跑建置。
+- 🟡 P2 有條件成立（EUPL-1.2 正文取自 Surfer repo `LICENSE-EUPL-1.2.txt`，與 eupl.eu 一致）：
+  - 隨附未修改的編譯版要做：附授權全文、保留著作權聲明（第 5 條）、附原始碼或指出持續有效的 repository（第 3、5 條，寫對應 tag 的 GitLab URL）、下載頁標明授權人與取得方式（第 11 條）。不得用 Surfer 商標。
+  - 「在 webview 裡載入它」算不算 Derivative Work：EUPL 正文不界定，交給適用國法（第 15 條）。Joinup 解讀對 linking 偏寬鬆。這是解讀，不是保證。商業化前要不要找律師是使用者的決定。
+  - 改 Surfer 的檔案（含 `index.html`）就是 Derivative Work。VS Code 擴充套件的作法是替換 `index.html` 裡的 `/*SURFER_SETUP_HOOKS*/`，這是 Surfer 自己設計的嵌入點。
+  - 依賴：`about.toml` 的 accepted 清單沒有 GPL／LGPL／AGPL，CI 的 `cargo_about` job 守著。沒逐一核對 `Cargo.lock`。MPL-2.0、OFL-1.1、Ubuntu-font 要保留各自聲明。
+- 🟡 P2b 有條件成立：官方沒有 wasm 的 release 附檔或套件。
+  - GitLab CI 產物 `jobs/artifacts/main/download?job=pages_build`（約 11.8 MB）永遠指向 main 最新，`expire_in: 1h`，釘不住版本。
+  - v0.7.0、v0.6.0 release 只有 Linux／Windows／macOS 原生版。
+  - 要釘版本只能從 tag 自己建（`trunk` v0.21.14、`wasm32-unknown-unknown`，`.gitlab-ci.yml:432-451`），要走第三方建置閘門。或存一份 CI 產物並記 commit。
+- 🔴 P3 現行路徑接不上，要 IDE 自己當橋：
+  - wasm 版沒有 TCP WCP：`libsurfer/src/lib.rs:2257,2261` 收到 `StartWcpServer` 會 `error!("Wcp is not supported on wasm")`（主對話用 main 分支 raw 檔核對過）。
+  - wasm 另有 JS 版 WCP：`libsurfer/src/wasm_api.rs:308-327` 的 `start_wcp`、`next_wcp_sc_message`（要輪詢）、`handle_wcp_cs_message`。
+  - 但 `surfer/Trunk.toml` 只把 `inject_message`、`id_of_name`、`draw_text_arrow` 掛到 `window`（主對話核對過）。WCP 三個函式要在 setup hook 裡自己 import。沒找到任何人實際用過這組 API。
+  - postMessage API（`surfer/assets/integration.js`）：`LoadUrl`、`ToggleMenu`、`InjectMessage`。檔內註明 `InjectMessage` 不穩定。
+  - 波形用 URL 載入（VS Code 擴充套件 `surferWaveformViewer.ts:158-170`），沒有傳 bytes 的訊息。JCEF 端要自己提供 URL（本機 HTTP 或自訂 scheme），`sw.js` service worker 在自訂 scheme 下能不能跑沒驗證。
+  - 橋的形狀：slang-server 照舊 spawn `wcpCommand {port}`；把 `wcpCommand` 設成一個隨附的小 helper，通知 IDE 去連那個 port；IDE 把 TCP 上的 WCP JSON 轉成 JCEF 的 JS 呼叫。
+  - 瀏覽器版效能較差（Surfer `README.md:27-28` 自己寫的）。
+- 結論：P1 成立，P2 有條件，P3 範圍比預期大（橋、URL 服務、wasm 取得方式、授權邊界）。照接手點的規則停下來，回報使用者決定。
+- 外掛本身在 IU／PyCharm 裡跑，那兩個產品的 runtime 本來就有 JCEF。實驗可以先在 `runIde` 做，不必先建 RTLume.app。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
