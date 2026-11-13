@@ -27,6 +27,7 @@ import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.wm.ToolWindowEP
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.testFramework.PlatformTestUtil
+import com.intellij.ui.tree.LeafState
 import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.ui.tree.TreeUtil
 import dev.rtlume.lsp.RtlumeFakeServerLspTestCase
@@ -232,8 +233,107 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
         // caches the once-fetched children (PLAN.md §4 M6 spec 3).
         tree.collapseRow(0)
         PlatformTestUtil.expand(tree, 0)
-        PlatformTestUtil.waitWithEventsDispatching("tree settled after re-expand", { true }, 2)
+        PlatformTestUtil.waitWhileBusy(tree)
         assertEquals(afterFirstExpand, fakeServer.executeCommandRequests.count { it.command == "slang.getScope" })
+    }
+
+    /** PLAN.md M28: the tree must not send slang.getScope for a lazy instance just to decide whether to draw its expand arrow. */
+    fun testUnexpandedLazyInstanceDoesNotPrefetchGetScope() {
+        fakeServer.executeCommandResponses = mapOf(
+            "slang.getScope" to JsonParser.parseString(
+                """[{"kind":"Instance","instName":"top","declName":"top","declKind":"Module","hasChildren":true,"children":[]}]""",
+            ),
+        )
+        openTopFileAndWaitForClient()
+
+        val panel = newPanel()
+        waitForNodeNamed(panel, "top")
+        val tree = panel.currentTree()!!
+        PlatformTestUtil.waitWhileBusy(tree)
+        PlatformTestUtil.dispatchAllEventsInIdeEventQueue()
+
+        fun getScopeParams() = fakeServer.executeCommandRequests
+            .filter { it.command == "slang.getScope" }
+            .map { TEST_GSON.toJsonTree(it.arguments) }
+        assertEquals(
+            "top is not expanded yet: only the root slang.getScope(\"\") may have been sent, got ${getScopeParams()}",
+            listOf(TEST_GSON.toJsonTree(listOf(""))),
+            getScopeParams(),
+        )
+
+        PlatformTestUtil.expand(tree, 0)
+        PlatformTestUtil.waitWithEventsDispatching(
+            "expected a second slang.getScope request after expanding \"top\"",
+            { getScopeParams().size >= 2 },
+            15,
+        )
+        assertEquals(TEST_GSON.toJsonTree(listOf("top")), getScopeParams()[1])
+    }
+
+    /** PLAN.md M28: one representative per row of the leaf-state table; no RPC may be sent while deciding. */
+    fun testLeafStateFollowsHasChildrenAndEmbeddedChildren() {
+        fakeServer.executeCommandResponses = mapOf("slang.getScope" to JsonParser.parseString("[]"))
+        openTopFileAndWaitForClient()
+        val client = LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java).first()
+        val before = fakeServer.executeCommandRequests.size
+
+        val kid = RtlumeHierItem(RtlumeSlangKind.PORT, "p")
+        fun check(kind: RtlumeSlangKind, condition: String, item: RtlumeHierItem, expected: LeafState) {
+            val actual = RtlumeHierItemTreeNode(project, client, "", item).leafState
+            assertEquals("kind=$kind, $condition", expected, actual)
+        }
+        for (kind in listOf(RtlumeSlangKind.INSTANCE, RtlumeSlangKind.INSTANCE_ARRAY, RtlumeSlangKind.PACKAGE)) {
+            check(kind, "hasChildren=true, children empty", RtlumeHierItem(kind, "n", hasChildren = true), LeafState.NEVER)
+            check(kind, "hasChildren=true, children embedded", RtlumeHierItem(kind, "n", hasChildren = true, children = listOf(kid)), LeafState.NEVER)
+            check(kind, "hasChildren=false", RtlumeHierItem(kind, "n", hasChildren = false), LeafState.ALWAYS)
+            check(kind, "hasChildren=false, children non-empty", RtlumeHierItem(kind, "n", hasChildren = false, children = listOf(kid)), LeafState.ALWAYS)
+        }
+        for (kind in listOf(
+            RtlumeSlangKind.SCOPE, RtlumeSlangKind.SCOPE_ARRAY,
+            RtlumeSlangKind.INTERFACE_PORT, RtlumeSlangKind.INTERFACE_PORT_ARRAY,
+        )) {
+            check(kind, "children non-empty", RtlumeHierItem(kind, "n", children = listOf(kid)), LeafState.NEVER)
+            check(kind, "children empty", RtlumeHierItem(kind, "n"), LeafState.ALWAYS)
+        }
+        for (kind in listOf(RtlumeSlangKind.PORT, RtlumeSlangKind.PARAM, RtlumeSlangKind.LOGIC, RtlumeSlangKind.UNKNOWN)) {
+            check(kind, "always leaf", RtlumeHierItem(kind, "n"), LeafState.ALWAYS)
+        }
+        assertEquals("deciding leaf state must not send any RPC", before, fakeServer.executeCommandRequests.size)
+    }
+
+    /** PLAN.md M28: for every combination that needs no RPC, "has no children" and "is a leaf" must agree. */
+    fun testLeafStateAgreesWithGetChildrenWhenNoRpcNeeded() {
+        fakeServer.executeCommandResponses = mapOf("slang.getScope" to JsonParser.parseString("[]"))
+        openTopFileAndWaitForClient()
+        val client = LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java).first()
+        val before = fakeServer.executeCommandRequests.size
+
+        val kid = RtlumeHierItem(RtlumeSlangKind.PORT, "p")
+        val cases = mutableListOf<Pair<String, RtlumeHierItem>>()
+        for (kind in listOf(
+            RtlumeSlangKind.SCOPE, RtlumeSlangKind.SCOPE_ARRAY,
+            RtlumeSlangKind.INTERFACE_PORT, RtlumeSlangKind.INTERFACE_PORT_ARRAY,
+        )) {
+            cases += "kind=$kind, children empty" to RtlumeHierItem(kind, "n")
+            cases += "kind=$kind, children non-empty" to RtlumeHierItem(kind, "n", children = listOf(kid))
+        }
+        for (kind in listOf(RtlumeSlangKind.INSTANCE, RtlumeSlangKind.INSTANCE_ARRAY, RtlumeSlangKind.PACKAGE)) {
+            cases += "kind=$kind, hasChildren=false, children empty" to RtlumeHierItem(kind, "n", hasChildren = false)
+            cases += "kind=$kind, hasChildren=false, children non-empty" to RtlumeHierItem(kind, "n", hasChildren = false, children = listOf(kid))
+            cases += "kind=$kind, hasChildren=true, children embedded" to RtlumeHierItem(kind, "n", hasChildren = true, children = listOf(kid))
+        }
+        for (kind in listOf(RtlumeSlangKind.PORT, RtlumeSlangKind.PARAM, RtlumeSlangKind.LOGIC, RtlumeSlangKind.UNKNOWN)) {
+            cases += "kind=$kind, leaf kind" to RtlumeHierItem(kind, "n")
+        }
+        for ((condition, item) in cases) {
+            val node = RtlumeHierItemTreeNode(project, client, "", item)
+            assertEquals(
+                "$condition: children.isEmpty() must equal (leafState == ALWAYS)",
+                node.children.isEmpty(),
+                node.leafState == LeafState.ALWAYS,
+            )
+        }
+        assertEquals("no RPC may be needed for these combinations", before, fakeServer.executeCommandRequests.size)
     }
 
     fun testEnterNavigatesToShowHierLocationWithCorrectParams() {
@@ -490,8 +590,8 @@ class RtlumeHierarchyFakeServerTest : RtlumeFakeServerLspTestCase() {
         val panel = newPanel()
         waitForNodeNamed(panel, "top")
         val requestsBefore = fakeServer.executeCommandRequests.count { it.command == "slang.getScope" }
-        // The delay must exceed the probe's 5 s window so a single request spans the whole window;
-        // otherwise the catching power depends on the platform's LeafState prefetch.
+        // The delay must exceed the probe's 5 s window so a single request spans the whole window:
+        // the refresh's root getScope("") alone is enough, no other request is needed.
         fakeServer.executeCommandDelaysMillis = mapOf("slang.getScope" to 7_000L)
         panel.refresh()
         PlatformTestUtil.waitWithEventsDispatching(

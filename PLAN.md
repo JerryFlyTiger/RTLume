@@ -7363,6 +7363,58 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - F8：`RtlumeLspClientDescriptor.kt:295-296` 的 `hasNotifiedShutdownUnexpectedly.compareAndSet(false, true)` 先設旗標才發 `notifyServerShutdownUnexpectedly`，發送丟例外時這個 descriptor 永遠不再通知。跑在 lsp4j／pooled 執行緒，不在可重啟 read action 內，機率比 M27 低。
   - 其他候選見 M26 結案後的接手點（`getLeafState` 效能、`runningClient()` 沒有 read action 就 `getClients`、PLAN 裡過時的 `~/Developer/intellij-community` 路徑）。
 
+### M28 — hierarchy 樹為了畫箭頭預先送 `getScope`（2026-11-13 開工）
+
+使用者 2026-11-13 /clear 後說「請繼續」。接手點建議的 F8 與另一個候選查證後都不成立，改做 `getLeafState`。
+
+- ✅ F8 查證（`javap`，Gradle cache 的 `pycharm-2026.2.2-aarch64/lib/intellij.platform.lsp.impl.jar`）：**前提不成立，不修**。
+  - `LspClientImpl.ensureServerStopped` 在 `stateLock` 內，狀態已是 `ShutdownNormally`／`ShutdownUnexpectedly` 就直接 return。只有第一次會走到 `shutdownAndExit` → `Lsp4jServerConnector.shutdownExitDisconnect` → `serverStopped`。
+  - 每個 descriptor 只掛在一個 client 上（`fileOpened` 每次建新的）。所以每個 descriptor 的 `serverStopped` 正式環境最多一次。
+  - 發送失敗時放回旗標也不會有第二次呼叫來補發。`hasNotifiedShutdownUnexpectedly` 是多餘的防線，留著不動。
+- ✅ M26 A 冷讀第 2 輪 F5（`runningClient()` 沒有 read action 就 `getClients`）：**不是 bug，不修**。
+  - `LspClientManagerImpl.lspClients` 是 `ContainerUtil.createLockFreeCopyOnWriteList()`。`getClients` 只走訪並複製，沒有 read lock 斷言，API 也沒有 `@RequiresReadLock`。
+  - 最壞情況是錯過剛加入的 client，回 `NoServer`。
+- ✅ `~/Developer/intellij-community` 已不存在（`~/Developer` 只剩 bender、edalize、fusesoc、slang-server）。查平台改用上面那個 jar 加 `javap -c -p`，見 §8。
+- 問題：`RtlumeHierItemTreeNode`（`RtlumeHierarchyTreeNodes.kt`）沒有覆寫 `getLeafState`，預設 `DEFAULT`。`StructureTreeModel`＋`AsyncTreeModel` 遇到 `DEFAULT` 會呼叫 `getChildren` 來決定要不要畫展開箭頭。
+  - 結果：展開一個節點時，每個延遲載入的 instance 子節點（`hasChildren` 為 true、`children` 空）都會先同步送一次 `slang.getScope`。一層 N 個 instance 就是 N 個依序的 RPC。
+  - 但 `hasChildren` 已經回答了要不要畫箭頭。
+  - 還沒實測。規格要求 implementer 先寫測試證明改前確實多送。
+- 修法：依 `item` 本身決定 leaf state，不送 RPC。instance 型：`hasChildren` 為 true 回 `NEVER`，否則回 `ALWAYS`。scope 型：`children` 空回 `ALWAYS`，否則回 `NEVER`。其他回 `ALWAYS`。
+- 規格 `logs/m28/spec.md`，implementer 背景跑，不准 `git add`。
+
+- ✅ implementer 交件（約 30 次呼叫，無偏離）：
+  - `getLeafState()` 覆寫，kind 分組抽成 `shapeOf` 讓 `getChildren()` 共用。
+  - 新測試 `testUnexpandedLazyInstanceDoesNotPrefetchGetScope`：改前紅（`logs/m28/red-before.log`，`got [[""], ["top"]]`），改後綠。前提成立。
+  - 新測試 `testLeafStateFollowsHasChildrenAndEmbeddedChildren`：每個 kind／條件一列，並斷言判斷 leaf state 不送 RPC。
+  - 紅測：整個覆寫改回 `DEFAULT`（`mut1.log`）、只有 instance 列改回（`mut2.log`），都紅，已還原。
+  - hierarchy 三個類別綠（`logs/m28/impl.log`）。條數拿不到（`build/` 被 deny），閘門補。
+- ✅ 冷讀第 1 輪（`logs/m28/review-round1.md`，mutation 表 `review-round1-mutations.md`）：沒有正確性 bug，沒有現有測試依賴預取。javap 確認 `StructureTreeModel$Node.isModelLeaf` 只有 `DEFAULT` 才呼叫 `getChildren`。
+  - 修（修復輪 1，規格 `logs/m28/spec-fix1.md`，只動測試檔）：F2 刪掉空操作的 `waitWithEventsDispatching(..., { true }, 2)`（新測試與既有 `testExpandingInstanceFetchesChildrenOnlyOnce` 各一處）；F3 補「instance、`hasChildren=false`、`children` 非空 → ALWAYS」一列，加不需 RPC 的一致性測試（`getChildren().isEmpty() == (leafState == ALWAYS)`）；F5 改掉 `:560` 提到預取的過時註解。
+  - **已知取捨，不修 F1**：`hasChildren=true` 但 `getScope` 回空時，展開後箭頭留著、底下沒東西。舊版預取會把它畫成葉子。觸發要 server 的 `scopeHasVisibleChildren` 對 uninstantiated generate block 回 true，且模組沒有 port／變數。只影響 UX，不卡住、無錯誤節點。`StructureTreeModel$Node` 的 leafState 建構時就固定，覆寫補救不了。
+  - 不修 F4：新測試第一個斷言用整份清單相等，無關的第二次 `getScope("")` 會讓它紅。`openTopFileAndWaitForClient` 已等過 refresh，殘餘風險小。
+  - 不修 F6：`fetchedChildren` 快取在 M28 之後可能是死碼（推論，沒實驗），不在本批範圍。
+  - 修復輪交件後，主對話跑 mutation：M2（補跑測試 2）、M3–M12、S1、S2（F3 補完後應該紅）。
+
+- **接手點（2026-11-13，context 過 150K 在此停）**：
+  1. 狀態：index（`git diff --cached`）是第 1 批產品＋測試改動，**已冷讀**。工作樹沒有未 stage 的改動。沒有背景任務。
+  2. 下一步：派**新的** implementer 做 `logs/m28/spec-fix1.md`（只動測試檔，不准 `git add`，交件為未 stage 的 `git diff`）。
+  3. 之後：主對話跑 mutation（上面那串，改寫 `logs/m27/mut-run.sh` 的形狀：trap 還原、marker、`timeout 600`，目標類別 `*RtlumeHierarchyFakeServerTest`），結果記 `logs/m28/mut-results.log`；修復輪 diff 送冷讀第 2 輪；全套閘門 `./dev/gate.sh`；commit；push；看 CI。
+
+- ✅ 2026-11-13 修復輪 1 交件（新 implementer，22 次呼叫，無偏離）：只動測試檔，+47/−13，**未 stage、未冷讀**，存 `logs/m28/fix1.diff`。
+  - F3 新列對三種 instance kind 都檢查（規格只要求 `INSTANCE`）。一致性測試 `testLeafStateAgreesWithGetChildrenWhenNoRpcNeeded`。
+  - 紅測 S1（`fix1-red1.log`，F3 列＋一致性測試紅）、S2（`fix1-red2.log`，一致性測試紅），已還原。hierarchy 三類綠（`fix1.log`）。
+- ✅ mutation 電池 `logs/m28/mut-run.sh`（`logs/m28/mut-results.log`，08:14–08:44，產品檔已還原）：
+  - control 綠。M2–M12 全紅。S1、S2 紅（F3 補完後如預期）。
+  - S3 存活：預期，PORT 現實中不帶 children，記錄不修。
+  - S5 存活：刪掉 `.also { fetchedChildren = it }`，`testExpandingInstanceFetchesChildrenOnlyOnce` 仍綠。支持 F6「快取在 M28 後是死碼」的推論，但沒區分「死碼」和「測試抓不到」。不在本批範圍，列為之後的候選。
+- ✅ 冷讀第 2 輪（`logs/m28/review-round2.md`，mutation 表 `review-round2-mutations.md`）：沒有東西一定要改。三條都不修，這輪是最後一輪：
+  - N1：F2 換上的 `waitWhileBusy(tree)` 是多餘的（`PlatformTestUtil.expand` 內部每列都已 `waitWhileBusy`）。**修正上面 F2 的說法：只是換掉空操作，行為不變，沒有增加抓力。** 「重新展開不再送 getScope」的斷言釘住的是平台「展開不重載」，沒有產品碼 mutation 能單獨讓它紅（S5 存活即證據）。
+  - N2：刪掉的等待是空操作／近乎空操作，沒少必要同步。M2、M10 都在該測試第一個斷言紅了。
+  - N3 不補：一致性測試沒涵蓋「葉子型 kind 帶 children／`hasChildren`」，所以 S3 存活。理由：葉子型帶 children 時現行行為兩邊一致（都是葉子），S3 只有刻意改壞 `getChildren` 才存活；補一列會產生新的未冷讀程式碼。
+  - 冷讀建議追加 M13（INSTANCE 嵌入 children 分支改 `emptyList()`）、M14（拿掉 `!hasChildren` 分支），`logs/m28/mut-run2.sh`，結果併入 `mut-results.log`。
+- ✅ M13 紅（一致性測試＋三條陣列路徑測試）、M14 紅（一致性測試）。control2 綠，產品檔已還原。
+- ✅ 全套閘門綠（`logs/m28/gate.log`，6 分 23 秒）。沒有未冷讀的程式碼。commit、push，下一步看 CI。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
@@ -7435,6 +7487,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 2025.3 統一發行版對外掛的影響：https://blog.jetbrains.com/platform/2025/11/intellij-platform-2025-3-what-plugin-developers-should-know/
 - LSP API 免費開放：https://blog.jetbrains.com/platform/2025/09/the-lsp-api-is-now-available-to-all-intellij-idea-users-and-plugin-developers/
 - LSP API 原始碼：https://github.com/JetBrains/intellij-community/tree/master/platform/lsp
+  - 本機查證（2026-11-13 起）：`~/Developer/intellij-community` 已刪。用 `~/.gradle/caches/9.7.1/transforms/*/transformed/pycharm-2026.2.2-aarch64/lib/` 的 jar 跑 `javap -c -p`（`intellij.platform.lsp.impl.jar`、`intellij.platform.lsp.jar` 等）。PLAN 前面各段的舊路徑是當時的紀錄，不改。
 - LSP4IJ：https://github.com/redhat-developer/lsp4ij
 - slang-server（設定、限制、功能文件在 `docs/`）：https://github.com/hudson-trading/slang-server
 - slang：https://github.com/MikePopoloski/slang
