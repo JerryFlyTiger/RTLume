@@ -7452,6 +7452,12 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - N4（B 探針沒有正向對照）補跑 B2（`logs/m29/mut-run2.sh`）：每次呼叫都記錄，共 69 次，同一節點第二次 0 次。產品檔已還原。
   - N5：上面「只動一個產品檔」的說法已更正。M28 小節「可能是死碼」的字句是當時的紀錄，不改。
 - ✅ 全套閘門綠（`logs/m29/gate.log`，7 分 48 秒）。沒有未冷讀的程式碼。
+- ✅ commit `4d77c1e`，CI run 43399996116 綠（`logs/m29/ci-watch.log`）。**M29 結案。**
+  - 注意：`gh run list --commit` 要完整 SHA，短 SHA 查不到 run。
+- **接手點（2026-11-13，M29 結案後）**：hierarchy 這一串沒有剩下的待辦。主對話建議下一件做「之後的候選」第一條「內嵌 Surfer」的**前提查證**，先不寫程式：
+  - 查 intellij-community 社群版建置能不能用 `runtimeDistribution = JCEF` 抓到帶 JCEF 的 runtime（M7 末尾記為沒查證）。
+  - 查 Surfer wasm 版的 EUPL-1.2 隨附條件。
+  - 兩者有一個不成立就不開工，回報使用者。
 
 ### M8 — 淺層 PSI（有證據才做）
 
