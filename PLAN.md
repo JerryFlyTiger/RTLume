@@ -7647,6 +7647,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
       - 不修：`:82` 的「no load arrived」字面上不含 malformed load（它不清標記，但也不改 `lastLoad`，結論不變）。純措辭，不再開一輪。
       - 這是最後一輪，index 裡沒有未冷讀的程式碼。
     - ✅ 整套閘門對最終工作樹重跑：`logs/m32/A-gate-2.log`，`BUILD SUCCESSFUL in 5m 46s`、`GATE_EXIT=0`、沒有 `FAILED`，verifyPlugin 兩邊 `Compatible`。A 刀 commit。
+    - ✅ CI：A 刀 commit `b8e829f`，run 43612897663 `success`。
     - **接手點（2026-11-14，A 刀 commit 後）**：沒有未冷讀的程式碼。下一步寫 B1 規格（`logs/m32/architect.md` 切刀計畫 B1：HTTP 靜態檔與波形檔，套用 X3 的結論；`UrlMapper` 的真實作在這一刀，`urlFor` 會登記 token）。D 刀之前做 X5。slang-server crash 要不要回報上游仍待使用者決定。
 
 ### M8 — 淺層 PSI（有證據才做）
