@@ -7580,6 +7580,12 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - X3（B1 之前）：擴充 `logs/m31/spike` 跑 runIde，八項，清單在 `logs/m32/architect.md`「開工前的實驗」。
   - X4（D 之前）：verifyPlugin 對 jcef optional 依賴在 IU 與 PyCharm 的解析。
 - A 刀規格：`logs/m32/spec-A.md`。
+- **接手點（2026-11-14，context 過 150K 在此停）**：
+  1. 測繪、架構決策、X1／X1b／X2 都做完並寫在上面。產品程式碼還沒動，工作樹乾淨。
+  2. 下一步：派**新的** implementer 做 `logs/m32/spec-A.md`（只新增檔案，不准 `git add`）。交件後主對話跑 `./dev/gate.sh`，再 `git add -A` 送 reviewer 冷讀。
+  3. A 刀進行時可平行做 X4（worktree，不進 commit）與 X3（spike，不送冷讀）。
+  4. 待使用者決定：要不要把 slang-server 的 crash（斷線或 greeting 逾時後再 `openWaveform` 會 SIGABRT）回報上游。主對話建議送，重現腳本在 `logs/m32/crash/`。
+  5. `logs/` 是 gitignored，只在本機磁碟：`logs/m32/` 的四份報告、規格、重現腳本不在 git 裡。
 
 ### M8 — 淺層 PSI（有證據才做）
 
