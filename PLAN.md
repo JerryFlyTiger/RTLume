@@ -7498,6 +7498,48 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 結論：P1 成立，P2 有條件，P3 範圍比預期大（橋、URL 服務、wasm 取得方式、授權邊界）。照接手點的規則停下來，回報使用者決定。
 - 外掛本身在 IU／PyCharm 裡跑，那兩個產品的 runtime 本來就有 JCEF。實驗可以先在 `runIde` 做，不必先建 RTLume.app。
 
+### M31 — 內嵌 Surfer 實驗（2026-11-14 開工，不隨附、不改產品）
+
+使用者 2026-11-14 同意主對話的建議：先做 runIde 小實驗，結果好再開 WCP 橋與產品 runtime。
+
+- 範圍：只驗兩件事。
+  - 用本機 HTTP 載入 Surfer wasm 跑不跑得起來（含 `sw.js`、COOP／COEP、`crossOriginIsolated`）。
+  - 用 `LoadUrl` 載入 VCD 的耗時，大檔效能能不能接受。
+  - 順帶（便宜）：setup hook 裡 import JS 版 WCP（`start_wcp`／`handle_wcp_cs_message`／`next_wcp_sc_message`），送一個 greeting 看有沒有回應。這是 P3 的橋在 JS 那一端。
+- wasm 產物：Surfer main `11bb2e3b966a95190cdb75c36899cccb5889d385`，pipeline 3022203966，job 17696952165（`pages_build`，11.8 MB）。存在 `logs/m31/dl/`，解開在 `logs/m31/surfer-dist/`，sha256 在 `logs/m31/artifact.sha256`。
+  - `index.html` 從絕對路徑 `/dist/surfer.js`、`/dist/surfer_bg.wasm` 載入，`<base href="/dist/">`。
+  - `index.html` 帶 goatcounter 統計腳本（`gc.zgo.at`），嵌入時一定要拿掉。
+  - `surfer.d.ts` 有 `waves_loaded()`、`get_state()`，可用來量載入時間。
+- 實驗程式放 `logs/m31/spike/`（獨立 Gradle build，gitignored，不進 repo）。理由：用完即丟，不是產品程式碼，所以不送冷讀。正式實作時重寫並照常審查。
+  - 不開專案：在歡迎畫面出現後開一個獨立 `JFrame` 放 `JBCefBrowser`，避開 Trust 對話框。跑完自動關 IDE，主對話用 `timeout` 包 runIde。
+- 跑法：`timeout 900 ./gradlew -p logs/m31/spike runIde -Drtlume.spike.holdSeconds=10`。結果寫 `logs/m31/spike-result.log`（第 1 次在 `spike-result-run1.log`）。截圖 `logs/m31/shot-big.png`、`shot-wcp.png`。
+- 實作要點（正式做時要照抄的）：
+  - JCEF 要 `bundledPlugin("com.intellij.modules.jcef")`，`plugin.xml` 要 `<depends>com.intellij.modules.jcef</depends>`。
+  - 本機 `HttpServer` 只綁 `127.0.0.1`，所有回應加 COEP `require-corp`、COOP `same-origin`、CORP `same-origin`。
+  - setup hook 用 `const m = await import('/dist/surfer.js')` 把 WCP 函式掛到 window（同一個 module instance）。
+  - **`next_wcp_sc_message()` 會一直等到下一則訊息才回傳**（`wasm_api.rs:313-319`，持有 rx 的寫鎖）。不能用「輪詢、沒有就回空」的寫法，要一條常駐的接收迴圈。第 1 次實驗就是卡在這裡，直到 300 秒上限。
+  - WCP 格式在 `surfer-wcp/src/proto.rs`（不是 `libsurfer/src/wcp/`）。greeting：`{"type":"greeting","version":"0","commands":[...]}`。
+- ✅ 結果（2026-11-14，macOS aarch64，IU 2026.2.3 的 JBR）：
+  - `JBCefApp.isSupported=true`。`crossOriginIsolated=true`，`SharedArrayBuffer` 可用，`sw.js` 有註冊且接管頁面。
+  - wasm 初始化（15.6 MB）：頁面導覽起約 0.94 秒。
+  - `LoadUrl` 載入（Surfer 自己記的 body 解析時間）：picorv32 522 KB 33 ms；random 3.4 MB 18 ms；big.vcd 50 MB 約 200–233 ms。含下載的整體耗時：0.29 秒、0.30 秒、1.4 秒。
+  - WCP（JS 端，全部走 `handle_wcp_cs_message`）：greeting 回 16 個指令；`get_item_list`、`clear`、`load`（URL）都在 35 ms 內回應；`load` big.vcd 後 0.96 秒收到 `waveforms_loaded` 事件；`add_scope top recursive` 回 200 個 id，訊號資料載入 54 ms；`zoom_to_fit` 有 ack。截圖確認 200 條波形畫出來。
+  - 沒有任何 console error。HTTP log 只有 127.0.0.1 的請求，沒有 BLOCKED。注意：攔截器沒有正向對照（沒試過真的有外部請求時會不會被擋），只能說「沒看到對外請求」。
+  - Surfer 會印 `failed to create thread pool`：wasm 版是單執行緒，Surfer 自己的提示頁也這樣寫。
+  - 沒量的：大量訊號時拖曳、縮放的流暢度（要人手操作）；Linux。
+- 結論：兩個前提都成立。JS 端的 WCP 能完整代替 TCP WCP，所以橋只要做「TCP ↔ JS 呼叫」的轉送。照 M30 的建議，下一步做 M32。
+
+### M32 — WCP 橋（2026-11-14 排定，尚未開工）
+
+- 目標：slang-server 的 `slang.openWaveform` 打開的波形顯示在 IDE 內嵌的 Surfer，不再開外部視窗。
+- 開工前要測繪（surveyor）：
+  - slang-server 的 `wcpCommand` 怎麼 spawn、傳哪些引數、之後送什麼 WCP 指令（`load` 的 `source` 是檔案路徑，橋要轉成本機 HTTP URL）。
+  - 外掛現在怎麼處理 `slang.openWaveform`、波形相關設定在哪。
+  - 平台的 JCEF tool window／FileEditor 寫法，以及 `BuiltInServerManager` 能不能代替自己開的 `HttpServer`（要能設 COOP／COEP header）。
+- 已知設計：隨附一個小 helper 當 `wcpCommand`，通知 IDE 去連那個 port；IDE 把 TCP 上的 WCP JSON 轉給 JCEF 裡的 `handle_wcp_cs_message`，接收迴圈把回應寫回 TCP。
+- 沒有 JCEF 的產品（目前的 RTLume.app）要退回外部 Surfer。產品 runtime 改 `runtimeDistribution = JCEF` 另外一件做，要使用者用 `!` 跑建置。
+- 隨附 Surfer 前要做 M30 P2 列的授權義務；wasm 取得方式要定案（存 CI 產物並記 commit，或從 tag 自建）。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
