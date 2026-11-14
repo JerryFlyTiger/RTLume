@@ -7586,6 +7586,68 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   3. A 刀進行時可平行做 X4（worktree，不進 commit）與 X3（spike，不送冷讀）。
   4. 待使用者決定：要不要把 slang-server 的 crash（斷線或 greeting 逾時後再 `openWaveform` 會 SIGABRT）回報上游。主對話建議送，重現腳本在 `logs/m32/crash/`。
   5. `logs/` 是 gitignored，只在本機磁碟：`logs/m32/` 的四份報告、規格、重現腳本不在 git 裡。
+- 2026-11-14 第二個 session（使用者 /clear 後說「請繼續」）：照接手點 2、3，三個 implementer 平行派出（背景）。
+  - A 刀：`logs/m32/spec-A.md`，交件是未 stage 的工作樹。
+  - X3：擴充 `logs/m31/spike`，報告寫 `logs/m32/x3/result.md`。只准動 `logs/m31/spike/` 與 `logs/m32/x3/`。
+  - X4：隔離 worktree，只跑編譯與 verifyPlugin，不進 commit。
+  - 交件後：A 刀由主對話跑 `./dev/gate.sh`（要等 X3、X4 的 Gradle 都結束，真 server 測試不能和別的 Gradle 同時跑），再 `git add -A` 送冷讀。
+- ✅ X4（2026-11-14）：`<depends optional config-file="rtlume-jcef.xml">com.intellij.modules.jcef</depends>` 加 `bundledPlugin("com.intellij.modules.jcef")`，verifyPlugin 在 IU-262.10968.63 與 PY-262.10315.174 都是 `Compatible. 4 usages of experimental API`（4 筆是既有的 `Row.textFieldWithBrowseButton`）。後備方案沒用到。
+  - 控制組：拿掉 `<depends>` 也乾淨。沒測連 `bundledPlugin` 也拿掉的情況。
+  - 架構第 7 題照原案，D 刀不用改。證據 `logs/m32/x4/`（兩份 log、`x4.diff`）。worktree 已移除。
+- ✅ X3（2026-11-14，macOS aarch64）：八項都成立。報告 `logs/m32/x3/result.md`，原始 log 同目錄。主對話核對過 `PROBE_SUMMARY` 四行與 `crossOriginIsolated`。
+  - (a) 沒有 SW、只靠 header：`crossOriginIsolated=true`、`sw.registrations=0`，波形正常。
+  - (b) 第 8 題的 CSP 不弄壞 wasm，沒有 console error。
+  - (c) FST 用 URL 載得進去（`LoadUrl` 與 WCP `load` 都行）。只測 110 KB 小檔。
+  - (d) Surfer 抓 VCD／FST 都不送 `Range`。
+  - (e) 已 greet 過的 wasm 再收 greeting：回另一份完整 greeting，沒有 error，之後指令正常。
+  - (f) long-poll GET 加 POST 可行。純 HTTP 往返 median 約 2–4 ms；含 wasm 約 17–33 ms。
+  - (g) JFrame 隱藏期間送 `load`，約 100 ms 回 `waveforms_loaded`，重新顯示後畫面正確。只測獨立 JFrame 隱藏 3.5 秒，沒測 tool window 收起。
+  - (h) 正向對照：兩層都關五種全中；只開 handler 全 0；**只開 CSP 時導覽與 `window.open` 各中 1**；兩層都開全 0。
+  - **對 D 刀的修正**：architect 第 8 題的預期表只把導覽列為 CSP 的例外，`window.open` 也是。`onBeforeBrowse` 與 `onBeforePopup` 都不能省。
+  - 測 `window.open` 要真的點擊（Robot），程式呼叫會被 Chromium 擋成 `null`，看起來像被擋住。
+  - 沒測：`iframe`、XHR、WebSocket、`sendBeacon`、redirect、CSS `url()`；Linux。
+- A 刀（2026-11-14）：implementer 交件（18 次呼叫，六個新檔約 1000 行，三個類別 `BUILD SUCCESSFUL`，`logs/m32/a-test-1.log`）。`git add -A` 後送冷讀第 1 輪。
+  - 冷讀報告原文 `logs/m32/A-review1.md`，mutation 表 `logs/m32/A-review1-mutations.md`（62 條）。行為 1–8 主路徑沒有錯；發現 F1–F14 都是低到中。
+  - 修（修復第 1 輪 implementer 已派出，背景，改動留在未 stage 的工作樹）：F1（slang `load` 清吞標記）、F2（刪死旗標 `swallowViewerGreeting`）、F3（`queueHasLoad` 改 `queue.isNotEmpty()`）、F4（重置只留 `onViewerReady`，補測試）、F6（classify 包 try/catch）、F7、F8、F9（補測試）、F10／F13（只補 KDoc）。
+  - 不修，理由：
+    - F5（排在 `load` 後面的指令不等 `waveforms_loaded` 就送，wasm 可能回 error）：規格就是這樣寫，沒有實證。**D 刀前加實驗 X5**：spike 裡 `load` 後立刻送 `add_items`，看 wasm 怎麼回。證實有問題再改成「等該 URL 的 `waveforms_loaded` 才放行」，只動 core。
+    - F11（重複 slang greeting、`WAITING_GREETING` 期間的訊息沒有守衛）：只有協定違規的對端會觸發；X3(e) 證實 wasm 容忍第二次 greeting。
+    - F12（`ByteArrayOutputStream.reset()` 不縮容量）：slang 訊息很小，最壞 32 MB。
+    - F14（`JsonElement` 比較不固定欄位順序與數字形態）：實作沒有錯，極低。
+  - ✅ 修復第 1 輪交件（28 次呼叫，9 項都做，新增 9 個測試、改名 1 個；`logs/m32/a-fix1-test-1.log` 綠）。尾段 `logs/m32/A-fix1.diff`（318 行）。
+  - ✅ 冷讀第 2 輪（只審尾段）：沒有行為 bug，F1／F2／F3／F4／F6 的修法都成立。原文 `logs/m32/A-review2.md`，mutation 表 `logs/m32/A-review2-mutations.md`（行號對應修復後的工作樹）。
+    - 要修（都是註解與測試名稱，不動行為）：
+      - 發現 1：`WcpBridgeCore.kt:79` 的 `swallowLoadedUrl = null` 在 F1 之後是等價突變。保留當縱深防禦，在程式註解寫明它和 `:137` 互為冗餘；`WcpBridgeCoreTest.kt:413` 的註解改成「清標記的是 `load2`」。
+      - 發現 4：F2 之後殘留的「greeting 標記」字眼（`WcpBridgeCoreTest.kt:247-248`、`:419`、`:424`、`:426` 的測試名與註解）。
+      - 發現 5：`WcpBridgeCore.kt:60` 的不變量註解移到 `queue` 宣告上方，`swallowLoadedUrl` 補一行說明何時設、何時清。
+    - 不修：發現 2（F6 的 catch 讓 J2 成為等價突變，mutation 時用成對的 MH 驗）、發現 3（使用者在 Surfer 內自己載入同一 URL 時舊標記吞一則，預設 no-op）、發現 6（KDoc「Never throws」不含 `Error`）。
+  - 整套閘門 `./dev/gate.sh` 於 2026-11-14 在背景啟動（上限 50 分鐘），輸出 `logs/m32/A-gate-1.log`，結尾會有 `GATE_EXIT=`。跑的是含修復第 1 輪的工作樹。
+  - **接手點（2026-11-14 第二個 session，context 過 150K 在此停）**：
+    1. index 裡的全部都已冷讀（第 1 輪看 A 刀本體，第 2 輪看修復第 1 輪）。沒有未冷讀的程式碼。A 刀還沒 commit。
+    2. ✅ 閘門綠：`logs/m32/A-gate-1.log` 結尾 `BUILD SUCCESSFUL in 7m 27s`、`GATE_EXIT=0`，verifyPlugin 兩邊 `Compatible`，沒有 `FAILED`。**還沒確認的**：三個新測試類別各跑了幾個（主控台只印失敗事件）。第 3 步的 mutation 轉紅就是它們有在跑的證據。
+    3. 執行 mutation：第 1 輪表（`A-review1-mutations.md`，**行號是修復前的，要用原文比對不要用行號**；M16、M17、D2、J2–J5 當時標存活，現在應該轉紅或由第 2 輪表取代；M18 的旗標已刪）加第 2 輪表。工具照 `logs/m23/fix2-mut.py` 的寫法（解析 gradle 主控台，不讀 `build/`；還原掛 `trap`；每條 `timeout`）。結果存 `logs/m32/A-mutations.log`。跑 mutation 時不要同時跑別的 Gradle，也不要改測試檔。
+    4. 做上面「要修」三項（註解與測試名稱），加上 mutation 發現的測試缺口。存尾段 diff，送冷讀第 3 輪（只給尾段，講明前兩輪看過什麼）。
+    5. 尾段為空後 commit A 刀，push，看 CI。接著寫 B1 規格（`logs/m32/architect.md` 切刀計畫 B1，套用 X3 的結論）。
+    6. D 刀之前要做 X5（`load` 後立刻 `add_items`）。
+    7. 待使用者決定：slang-server crash 要不要回報上游（主對話建議送，重現在 `logs/m32/crash/`）。
+  - 2026-11-14 第三個 session（使用者 /clear 後說「請繼續」）：
+    - ✅ mutation（接手點 3）：77 條，工具 `logs/m32/mut/run.py`＋`table.py`（每條比對字串唯一、還原掛 signal、每條 `timeout 600`），結果 `logs/m32/A-mutations.log`，每條的主控台輸出在 `logs/m32/mut/out/`。單條約 2–4 秒。
+      - 基準綠。70 條紅（第 1 輪表仍適用的全部、第 2 輪 MA／MA3／MC／MD／ME／MF／MH／MI／MK／ML／MM／MN／MO，加主對話補的 E3–E16）。這也是三個新測試類別有在跑的證據。
+      - 6 條預期存活且確實存活：MA2、MB、MB2、MH2、D10（等價或不可觀測），M30。
+      - M30 是真缺口：`loadSource(json) ?: ""` 之後全綠，沒有測試檢查「`load` 沒有字串 `source` 時不得呼叫 `urlFor`」。B1 的真 `UrlMapper` 的 `urlFor` 會登記 token，所以要守。
+      - 沒跑：第 1 輪的 M12／M16／M17／M18（旗標已刪，由 MD／ME／MB2／MC 取代）、M26／M29／MJ（不可達防線）。
+    - ✅ 修復第 2 輪（implementer，16 次呼叫）：冷讀第 2 輪「要修」三項（註解與測試名稱）加 M30 的斷言。尾段 `logs/m32/A-fix2.diff`（109 行）。
+      - 改名：`testUnmarkedViewerGreetingNotForwarded` → `testViewerGreetingNotForwarded`；`testViewerReadyAfterGoneStartsWithFreshSwallowMarks` → `testViewerReadyAfterGoneSwallowsReplayUrlOnlyOnce`。
+      - `FakeUrlMapper` 加 `urlForCalls`；`testLoadWithoutStringSourceIsDropped` 斷言 `urlFor` 沒被呼叫。
+      - 重跑 77 條（`logs/m32/A-mutations-fix2.log`）：M30 轉紅，其餘不變。MB2／MC 的比對字串因新註解調整過。
+    - ✅ 冷讀第 3 輪（只審 A-fix2 尾段，原文 `logs/m32/A-review3.md`）：
+      - F1（修）：**上面冷讀第 2 輪「發現 1」寫的「`:79` 和 `:137` 互為冗餘」是錯的，主對話照抄進規格。** 正確的是：load 分支的清除承重（viewer 在場時來新 load 只有它會清，MA 紅），`onViewerReady` 的清除才是多餘的（MB2 綠，等價突變）。主對話改寫註解，另把宣告區「a new load」改成「a well-formed load」。尾段 `logs/m32/A-fix3.diff`（只有註解）。
+      - F2（不修）：測試的 `newCore()` 會覆寫 `urlMapper` 欄位。目前只有一個測試讀 `urlForCalls`，它不再呼叫 `newCore()`，沒有斷言受影響。以後有測試同時用兩個 core 又讀 `urlForCalls` 時再改。
+    - ✅ 冷讀第 4 輪（只審 A-fix3 尾段，原文 `logs/m32/A-review4.md`）：通過，新註解逐句成立，沒有反例。
+      - 不修：`:82` 的「no load arrived」字面上不含 malformed load（它不清標記，但也不改 `lastLoad`，結論不變）。純措辭，不再開一輪。
+      - 這是最後一輪，index 裡沒有未冷讀的程式碼。
+    - ✅ 整套閘門對最終工作樹重跑：`logs/m32/A-gate-2.log`，`BUILD SUCCESSFUL in 5m 46s`、`GATE_EXIT=0`、沒有 `FAILED`，verifyPlugin 兩邊 `Compatible`。A 刀 commit。
+    - **接手點（2026-11-14，A 刀 commit 後）**：沒有未冷讀的程式碼。下一步寫 B1 規格（`logs/m32/architect.md` 切刀計畫 B1：HTTP 靜態檔與波形檔，套用 X3 的結論；`UrlMapper` 的真實作在這一刀，`urlFor` 會登記 token）。D 刀之前做 X5。slang-server crash 要不要回報上游仍待使用者決定。
 
 ### M8 — 淺層 PSI（有證據才做）
 
