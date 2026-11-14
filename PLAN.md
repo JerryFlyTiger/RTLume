@@ -7529,7 +7529,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 沒量的：大量訊號時拖曳、縮放的流暢度（要人手操作）；Linux。
 - 結論：兩個前提都成立。JS 端的 WCP 能完整代替 TCP WCP，所以橋只要做「TCP ↔ JS 呼叫」的轉送。照 M30 的建議，下一步做 M32。
 
-### M32 — WCP 橋（2026-11-14 排定，尚未開工）
+### M32 — WCP 橋（2026-11-14 開工）
 
 - 目標：slang-server 的 `slang.openWaveform` 打開的波形顯示在 IDE 內嵌的 Surfer，不再開外部視窗。
 - 開工前要測繪（surveyor）：
@@ -7539,6 +7539,47 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 已知設計：隨附一個小 helper 當 `wcpCommand`，通知 IDE 去連那個 port；IDE 把 TCP 上的 WCP JSON 轉給 JCEF 裡的 `handle_wcp_cs_message`，接收迴圈把回應寫回 TCP。
 - 沒有 JCEF 的產品（目前的 RTLume.app）要退回外部 Surfer。產品 runtime 改 `runtimeDistribution = JCEF` 另外一件做，要使用者用 `!` 跑建置。
 - 隨附 Surfer 前要做 M30 P2 列的授權義務；wasm 取得方式要定案（存 CI 產物並記 commit，或從 tag 自建）。
+
+使用者 2026-11-14 /clear 後說「請繼續」，照 M31 結論開工。
+
+- 測繪（三個 surveyor，原文存檔）：
+  - `logs/m32/survey-plugin.md`：外掛現有波形程式碼、測試、M31 實驗程式。
+  - `logs/m32/survey-slang-wcp.md`：slang-server `0.3.0+34c5373` 的 WCP 行為，與 Surfer wasm 逐項比對。
+  - `logs/m32/survey-platform-jcef.md`：262 平台的 JCEF、內建伺服器、測試。
+- 測繪確立的事實（細節與錨點看原文）：
+  - 線上格式：JSON 加一個 `\0`。slang 先送 greeting，viewer 要在 2 秒內回，清單要含 `add_items`、`get_item_list`、`get_item_info`、`focus_item`、`load`。
+  - slang 只送 `load`、`add_items`、`add_variables`，回應全部忽略，不等回應。
+  - `load.source` 是原樣的檔案路徑。wasm 收到本機路徑會回 ack 但不載入，橋要改成 HTTP URL；`waveforms_loaded` 的 `source` 要改回原路徑。
+  - slang 的讀取迴圈一次只取一則：橋每則分開寫，設 `TCP_NODELAY`。
+  - `wcpCommand` 只能從 `.slang/server.json` 三層設定來。沒有 `initializationOptions`、環境變數、命令列旗標。外掛已有寫 `.slang/local/server.json` 的前例（`RtlumePersonalDefinesWriter`）。
+  - 262 的 JCEF 原生套件來自 `jcef-plugin`，不是 JBR。M30 P1「產品要改 `runtimeDistribution = JCEF`」可能不成立，RTLume.app 帶不帶 jcef-plugin 沒查。
+  - `JBCefJSQuery.create(JBCefBrowser)` 是 forRemoval，變數型別要宣告成 `JBCefBrowserBase`，否則 verifyPlugin 會擋。
+  - M31 的攔截器擋不到 service worker 發的請求（推斷，沒有正向對照）。
+- 🔴 **實跑確認（2026-11-14）：WCP 連線斷掉後，下一次 `slang.openWaveform` 會讓 slang-server crash。**
+  - 重現：`python3 logs/m32/crash/driver.py`（假 viewer `viewer.py` 握手、收 `load` 後斷線）。第 1 次回應正常；第 2 次 server 印 `libc++abi: terminating`，SIGABRT（exit -6）。記錄在 `logs/m32/crash/server.stderr`、`viewer.log`。
+  - 原因（讀原始碼）：`m_wcpClient.emplace` 解構舊的 `WcpClient`，它的 `std::thread` 沒 join 也沒 detach。
+  - **這是現有外部 Surfer 路徑就有的問題**：使用者關掉 Surfer 再開一次波形，server 就死。M5c 當時沒測到。
+  - 對 M32 的約束：橋的 TCP 連線要活得跟 slang-server 一樣久，不能綁在分頁上。
+  - 上游還沒回報。要不要送 issue 由使用者決定。
+- ✅ 實跑 X1b（2026-11-14）：viewer 連上但不回 greeting，2 秒後 slang `stop()`；下一次 `openWaveform` 同樣 SIGABRT。所以橋一定要搶在 2 秒內回 greeting。重現：`python3 logs/m32/x2/driver.py mute`（要先把 `surfer` shim 放進 PATH，見腳本）。
+- ✅ 實跑 X2（直接啟動）：只在 slang-server 的 PATH 最前面放一個叫 `surfer` 的 shim，不寫任何設定檔。slang 預設的 `surfer --wcp-initiate {}` 會執行到 shim，shim 拿得到 IDE 設的環境變數，cwd 是 workspace。記錄與腳本在 `logs/m32/x2/`。
+  - 沒測：經過 `darkfield-lsp` 的那條（這台機器 PATH 上沒有 `darkfield-lsp`）。darkfield 模式先不啟用內嵌。
+  - 沒測：外掛實際的啟動路徑（`LspTranscodingProcess` 包裝）。由 E 刀的真 slang 整合測試守。
+- **架構決策（architect，原文 `logs/m32/architect.md`，十題各一個決定加切刀計畫）**。摘要：
+  - 容器：tool window `RTLume Waveform`（bottom），一個 project 一個 browser。不用 FileEditor。
+  - 不寫使用者檔案：啟動 slang-server 時在 PATH 前面加 shim 目錄，另給 `RTLUME_WCP_ATTACH_URL`、`RTLUME_WCP_TOKEN`。三層設定算出的 `wcpCommand` 完全等於預設那一行才走內嵌。
+  - shim 是 `/bin/sh` script，執行期寫到 system path。用 `curl --noproxy '*'` 通知 IDE；IDE 回 `embedded` 就結束，否則 exec 真的 surfer。
+  - IDE 連上 slang 後**自己先回寫死的 greeting**，不等 JCEF。TCP 連線掛在 project service，和 slang-server 一樣久。斷過線（`BROKEN`）就絕不再送 `openWaveform`，改走外部並通知重啟 server。
+  - HTTP：自己開 `com.sun.net.httpserver.HttpServer`（APP 層，127.0.0.1，臨時 port）。波形檔用 token URL。檢查 Host／Origin。
+  - JS↔Kotlin：頁面用 long-poll 加 POST 打本機 HTTP。不用 `JBCefJSQuery`。
+  - `index.html` 改三處：拿掉 goatcounter、拿掉 service worker 註冊、注入 hook。加 CSP。**隨附 Surfer 評估授權時這三處都要列入。**
+  - 依賴：`<depends optional config-file="rtlume-jcef.xml">`；只有 `...embedded.jcef` 套件可以 import JCEF，加 `dev/check-jcef-isolation.sh` 守。
+  - 設定：`waveformViewerMode`（預設內嵌優先／外部）。wasm 位置：系統屬性 `rtlume.surfer.dist`，M32 不隨附。
+- 切刀順序：A（純邏輯核心）→ B1（HTTP 靜態檔與波形檔）→ B2（viewer 通道與 attach）→ B3（TCP session 與 project service）→ C1（shim、啟動環境變數、設定）→ C2（Opener 決策與通知）→ D（JCEF 層）→ E（真 slang 整合測試）。A 到 C2 都不碰 JCEF。
+- 還沒跑的開工前實驗：
+  - X3（B1 之前）：擴充 `logs/m31/spike` 跑 runIde，八項，清單在 `logs/m32/architect.md`「開工前的實驗」。
+  - X4（D 之前）：verifyPlugin 對 jcef optional 依賴在 IU 與 PyCharm 的解析。
+- A 刀規格：`logs/m32/spec-A.md`。
 
 ### M8 — 淺層 PSI（有證據才做）
 
