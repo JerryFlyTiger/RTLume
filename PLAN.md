@@ -7740,6 +7740,64 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
       3. 待使用者決定：slang-server crash 要不要回報上游（主對話建議送，重現在 `logs/m32/crash/`）。
       4. ✅ B1 的 CI 綠：run `43674188734`（commit `ccfe90e`），`completed success`。注意 `gh run list --commit` 要給完整 SHA，短 SHA 查不到。
       5. 🔴 **「M32 A cut closed, CI green」不完全對**：`b8e829f`（A 刀）的 CI 是綠的，但緊接著只改 PLAN 的 `d0bd45c` 那次 CI 是紅的（run `43614665314`）。唯一失敗：`RtlumeFakeServerFeatureTest > testRepeatedCrashNotifiesEachTime`（2044 條裡 1 條）。只改文件卻紅，看起來是 flaky，還沒查。失敗 log 在 `logs/m32/ci-d0bd45c-failed.log`，訊息要看 artifact 的 test-results XML。B1 的 CI 若紅在同一條，就是同一個問題，不是 B1 造成的。
+  - 2026-11-15 第六個 session（使用者 /clear 後說「請繼續」）：
+    - A2 規格 `logs/m32/spec-A2.md`。只動 `WcpBridgeCore.kt` 與它的測試。主對話定的設計：
+      - `queue`、`swallowLoadedUrl`、`LOAD_TEMPLATE` 換成 `lastLoadJson`、`confirmed`（這次載入有沒有任何 viewer 回過 `waveforms_loaded`）、`viewerLoaded`（目前的 viewer 回過沒）、`held`。
+      - `load` 之後的指令扣在 `held`，等目前 viewer 回 `source` 等於 `lastLoad.url` 的 `waveforms_loaded` 才依序放行。
+      - 「吞掉重播的 `waveforms_loaded`」改成由 `confirmed` 推出來：已確認過的載入再被新 viewer 回報就吞，沒確認過的就轉給 slang。放行與吞掉是同一則事件。
+      - 重播一律送原本那則改寫後的 `load`，不再用樣板重建。
+      - viewer 不回時不做逾時（core 不讀時鐘）：`held` 留到下一則 `load` 才清。
+      - 沒有 viewer 而且已確認時來的指令照舊丟掉。未確認時 viewer 沒了，`held` 留給下一個 viewer（比 A 刀多守一種情況）。
+      - 接受的限制：比對是字串完全相等（B1 F6 的「wasm 回的 URL 是否位元組相同」現在會影響放行，**D 刀 runIde 必驗**）；同一 URL 連續 `load` 兩次時第一則 `waveforms_loaded` 就放行。
+    - A2 implementer 已派出（背景，改動留在未 stage 的工作樹）。交件後：存尾段 `logs/m32/A2.diff`，`git add -A`，送冷讀；主對話跑 mutation（A 刀的表 `logs/m32/mut/table.py` 大半要重對原文，加冷讀的新表）；尾段為空後跑閘門、commit、push、看 CI。
+    - A2 implementer 交件（14 次呼叫，`logs/m32/a2-test-1.log` 綠）。尾段 `logs/m32/A2.diff`（644 行），已 `git add -A`。公開的 `queueSize` 改名 `heldCount`。
+    - 冷讀第 1 輪（原文 `logs/m32/A2-review1.md`，mutation 表 `logs/m32/A2-review1-mutations.md`，M1–M55）：core 與規則 1–6 逐條對得上，沒找到卡住、送錯波形、重複或漏轉的事件順序。
+      - 修（修復第 1 輪，規格 `logs/m32/spec-A2-fix1.md`，只加測試與改 KDoc，core 程式碼不動）：
+        - F1：已載入 A 再 `load B` 加指令沒有測試（這正是 X5 case 5 的防線，`viewerLoaded = false` 刪掉全綠）。規格的測試清單漏了，是主對話的漏洞。
+        - F2：沒經 gone 就換 viewer 沒有測試。F3：已確認時對不上的 `source` 沒有測試。F11：過期 gone、同 URL 連續 `load` 沒有測試。
+        - F8：沒經 gone 就換 viewer 時 `held` 保留（經 gone 則丟）。保留現況，補測試與 KDoc。
+        - F9：KDoc 三句不符事實。F7：`send` 不得丟例外，寫進 port 的 KDoc。
+      - 不修，理由：
+        - F6（有 viewer 時 `held` 上限也生效，超過 256 則靜默丟）：`waveforms_loaded` 前約 200 ms 內 slang 送不了這麼多。
+        - F10（`onViewerGone` 的 `viewerLoaded = false`、`:159` 的 `currentViewer != null`、兩處舊死碼）：冗餘但無害。
+      - 🔴 F4（要實證）：`WaveUrlMapper.urlFor` 對同一路徑回同一個 URL，所以「重跑模擬後再開同一個波形」是常態。wasm 對同 URL 重載會不會再發 `waveforms_loaded` 沒有證據；不發的話第二次之後的指令全部靜默扣住。
+      - F5（要實證）：產品是 greeting 與 `load` 背靠背送，X5 是等 greeting 回應才送。
+      - **給 B2 規格**：`ViewerLink.send` 不得丟例外（F7）。考慮把 `heldCount` 長時間不降露出來（F5）。
+    - 修復第 1 輪 implementer 已派出（背景，改動留在未 stage 的工作樹）。
+    - 實驗 X6 已派出（背景，規格 `logs/m32/spec-X6.md`，只動 `logs/m31/spike/` 與 `logs/m32/x6/`，報告 `logs/m32/x6/result.md`）：(a) 同 URL 循序載入兩次（F4）、(b) greeting 與 `load` 背靠背（F5）、(c) 檔名含空白與中文時 `source` 是否逐位元組相同（B1 F6）、(d) 載入失敗時 wasm 回什麼。
+    - 兩件都交件後：X6 若推翻前提就改 core 設計再開一輪；否則存尾段 `logs/m32/A2-fix1.diff`、`git add -A`、送冷讀第 2 輪（只給尾段）、跑 mutation、閘門、commit。
+    - 修復第 1 輪 implementer 交件（10 次呼叫，`logs/m32/a2-fix1-test-1.log` 綠）。六個新測試在 `WcpBridgeCoreTest.kt` 檔尾 `// ---- 9. fix round 1 ----`。core 只動註解（主對話用 grep 核對過，沒有非註解行）。尾段 `logs/m32/A2-fix1.diff`（171 行）。
+      - 與規格的差異：F3 的測試裡 `FakeUrlMapper` 認得 `loaded2Url`，所以轉給 slang 的是換回路徑的事件，不是原樣。
+    - **接手點（2026-11-15 第六個 session，context 過 150K 在此停）**：
+      1. index 裡是 A2 本體，冷讀第 1 輪看過。**未 stage、未冷讀**：修復第 1 輪（`A2-fix1.diff`，兩個檔案：測試加六條、core 只改 KDoc）。A2 還沒 commit。
+      2. ✅ X6 交件（24 次呼叫，報告 `logs/m32/x6/result.md`，主對話抽查過 `run-a.log`、`run-c.log` 的 `X6 SUMMARY` 行，沒有殘留程序）。**設計成立，core 不用改。**
+         - (a) 同 URL 第二次 `load`：每次都有 `waveforms_loaded`（112–150 ms，`source` 相同）。第二次載完後先前的項目全清掉。第二次 `load` 後立刻送的 `add_items` 回成功（`ids:[5,6,7,8]`）但載完後清單是 0，所以同 URL 重載也必須扣住，A2 的做法是對的。
+         - (b) greeting 與 `load` 依序背靠背送：5/5 正常。**`load` 比 greeting 先到 wasm 時回 `WCP server has not received greeting messages`，之後永遠沒有 `waveforms_loaded`。** **給 B2 規格**：viewer 通道必須保序（一條 long-poll 佇列依序吐，不可並行送）。
+         - (c) 檔名 `空 白 波形.vcd`，照產品編碼（`URLEncoder` UTF-8、`+` 換 `%20`）：5/5 載入，`source` 與送出的 URL 逐位元組相同。B1 F6 的疑慮在檔名段解除。沒測 `/w/<token>/` 那一段（token 是 ASCII）。
+         - (d) 載入失敗（404、200 但不是波形）：3 秒內只有 `ack`，沒有 error、沒有 `waveforms_loaded`。之後再載正常檔可以用。wasm 不回報失敗，所以 `held` 留到下一則 `load` 是唯一做法；**給 B2／D 規格**：要讓使用者看得到載入失敗，只能在 HTTP 伺服器端看（`/w/` 回 404）或做逾時，core 不管。
+      3. ✅ 冷讀第 2 輪（只審 `A2-fix1.diff`，原文 `logs/m32/A2-review2.md`，mutation 表 `logs/m32/A2-review2-mutations.md`）：六個新測試都守得住聲稱的防線，core 沒有非註解改動。index 裡的全部都已冷讀，沒有未 stage 的程式碼。
+         - 修（修復第 2 輪，規格 `logs/m32/spec-A2-fix2.md` 已寫好，**還沒派**）：R2-F2（過期 gone 不得清 `held`，補測試）、R2-F3（KDoc「held 一直留到之後的 viewer」有反例）、R2-F5（KDoc 註明疊加 `load` 的 wasm 行為沒量測）、R2-F6（同 URL 循序重載要重新扣住，補測試；這是 X6 (a) 的實務主情境）。
+         - 不修：R2-F4（KDoc「兩種丟棄」沒列 `BROKEN`、`SlangLink.send` 的「狀態停在一半」在 `onViewerEvent` 不精確）：結論沒錯，純措辭。
+         - R2-F1：**第 1 輪 mutation 表的行號在修復第 1 輪後全部 +10**，舊 `:99` 現在是 `state = State.BROKEN`。跑 mutation 一律用原文比對；8 格縮排的 `viewerLoaded = false` 有三處相符，M40、M41 要連同上下文一起比對。
+         - 修復第 1 輪規格 F3 那句「`pathFor` 不認得就原樣」是主對話的筆誤，測試斷言的才對。
+      4. 派**新的** implementer 做 `logs/m32/spec-A2-fix2.md`（改動留在未 stage 的工作樹）。交件後存尾段 `git diff -- . ':!PLAN.md' > logs/m32/A2-fix2.diff`，`git add -A`，送冷讀第 3 輪（只給尾段；講明第 1 輪看過本體、第 2 輪看過修復第 1 輪；沒東西改就直說）。做到尾段為空。
+      5. 主對話跑 mutation：`logs/m32/A2-review1-mutations.md`（M1–M55）加 `A2-review2-mutations.md`（N1–N4）。修復後 M8、M41、M28、M44、N1 應轉紅，M18、M40（即 N4）、M53、M55 預期存活。工具 `logs/m32/mut/run.py`，表用 `MUT_TABLE` 選，照 `table_b1.py` 的格式新建 `table_a2.py`。結果存 `logs/m32/A2-mutations.log`。跑的時候不要同時跑別的 Gradle、不要改測試檔。
+      6. 整套閘門（`timeout 1800 ./dev/gate.sh > logs/m32/A2-gate-1.log`），commit A2，push，看 CI（`gh run list --commit` 要完整 SHA）。
+      7. 之後 B2。規格要帶上 M32 段裡標「給 B2 規格」「給 B3 規格」「給 B2／B3 規格」的每一條。
+      8. ✅ slang-server crash 已回報上游（2026-11-15 使用者同意）：https://github.com/hudson-trading/slang-server/issues/622 。送之前查過沒有重複的 issue，上游 `main`（`0541246`）的 `WcpClient.h` 仍沒有 join／detach／解構式。issue 內文不含本專案名稱與本機路徑。上游修好並出版之前，「斷過線就不再送 `openWaveform`」的約束（架構決策）照舊。
+  - 2026-11-15 第七個 session（使用者 /clear 後說「請繼續」）：照接手點 4，修復第 2 輪 implementer 已派出（背景，`spec-A2-fix2.md`，改動留在未 stage 的工作樹）。交件後照接手點 4–6。
+    - 修復第 2 輪 implementer 交件（14 次呼叫，`logs/m32/a2-fix2-test-1.log` 綠）。新測試在檔尾 `// ---- 10. fix round 2 ----`：`testStaleViewerGoneKeepsHeldCommands`（R2-F2）、`testSamePathReloadAfterConfirmedLoadHoldsCommandsAgain`（R2-F6）。core 只動 KDoc（主對話用 grep 核對過，沒有非註解行）。尾段 `logs/m32/A2-fix2.diff`（75 行），已 `git add -A`，送冷讀第 3 輪（只給尾段）。
+    - mutation 表 `logs/m32/mut/table_a2.py`（另一個 implementer 轉的，59 條：BASE、M1–M55、N1–N3；N4 即 M40，`--check` 通過）。`run.py` 加了環境變數 `MUT_FILT` 選測試範圍。冷讀交差後才跑（跑的時候工作樹是被 mutate 的）。
+    - 冷讀第 3 輪（只審 `A2-fix2.diff`，原文 `logs/m32/A2-review3.md`，mutation 表 P1–P9 在同一份檔案）：兩個新測試都守得住聲稱的防線，沒有夾帶，core 沒有程式碼改動。
+      - 修（主對話改一行 KDoc，尾段 `logs/m32/A2-fix3.diff`）：F2＋F3，「sequential loads always emit an event, `logs/m32/x6/result.md`」改成實際量到的範圍（一個小 VCD、10 次都有事件），拿掉指向 gitignore 檔案的路徑。
+      - 不修：F1（清單行號又 +3；mutation 用 `table_a2.py` 原文比對，不受影響）。F4（「next `load` clears them」不是窮舉：BROKEN 與格式錯誤的 `load` 不清；前者 slang 已斷線，後者有測試釘住，純措辭）。F6a（未確認＋過期 gone＋`held` 非空沒有測試，P5 預期存活）、F6b（同 URL 重載時 `held` 被清掉沒釘住，P9 預期存活）：都要不自然的突變才暴露。
+      - F5 記錄不修，**給 B2 規格**：`waveforms_loaded` 還在回 core 的路上時 slang 又送同一 URL 的 `load`，core 會被第一則事件騙去提早放行，放行的指令在第二次載完後被 wasm 清掉（X6 (a) imm 的行為）。窗口是 JCEF 到橋的傳遞延遲（毫秒級），要使用者極快重跑同一個檔。core 分不出兩則事件，除非 URL 帶每次載入不同的記號；B2 決定要不要做。
+      - P 表已加進 `table_a2.py`（P1 即 N1，共 67 條，`--check` 通過）。
+    - 尾段 `A2-fix3.diff`（一行 KDoc，主對話改的）已 `git add -A`，送冷讀第 4 輪。
+    - ✅ 冷讀第 4 輪（只審 `A2-fix3.diff`，原文 `logs/m32/A2-review4.md`）：通過，沒有要改的。唯一一條是措辭偏好（「small」沒有量測定義，`x3.vcd` 約 1.7 MB），不改。這是最後一輪，index 裡沒有未冷讀的程式碼。
+    - mutation 已起跑（背景，`timeout 5400`）：`MUT_TABLE=table_a2 MUT_FILT='*WcpBridgeCoreTest' python3 logs/m32/mut/run.py A2-mutations.log`，67 條。跑完之前不准 `git add -A`、不准動 `plugin/`。被中斷的話看 `logs/m32/mut/IN_PROGRESS` 與 `bak/`。
+    - ✅ mutation 跑完（`logs/m32/A2-mutations.log`，67 條）：60 紅、7 綠，全部符合預期，工作樹已還原（`IN_PROGRESS` 不在，`git diff` 為空）。M8、M41、M28、M44、N1 都轉紅了。存活的是預期的 M18、M40、M53、M55、P5、P9（加 BASE）。M51、M53 第一次是 `COMPILE-ERR`（突變拿掉 null 檢查後 smart cast 失效），表裡補了 `!!` 重跑，log 裡各有兩行，以後面那行為準。
+    - 整套閘門已起跑（背景，`timeout 1800 ./dev/gate.sh > logs/m32/A2-gate-1.log`）。綠了就 commit A2、push、看 CI。
 
 ### M8 — 淺層 PSI（有證據才做）
 

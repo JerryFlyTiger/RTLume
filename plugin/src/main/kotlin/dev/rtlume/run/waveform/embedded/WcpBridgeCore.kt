@@ -2,11 +2,13 @@ package dev.rtlume.run.waveform.embedded
 
 /** Writes one message to slang-server (framing and write spacing belong to the caller). */
 interface SlangLink {
+    /** Must not throw: an exception leaves the core's state half-updated. */
     fun send(json: String)
 }
 
 /** The embedded viewer page. */
 interface ViewerLink {
+    /** Must not throw: an exception mid-release leaves the core's state half-updated. */
     fun send(json: String)
 
     /** Asks the IDE to make the viewer visible. */
@@ -23,14 +25,31 @@ interface UrlMapper {
 /**
  * Pure WCP bridge state machine (architect.md section 2). No threads, sleeps or clock.
  *
- * Every method, and every read of [state], [lastLoad], [malformedCount] and [queueSize],
+ * Every method, and every read of [state], [lastLoad], [malformedCount] and [heldCount],
  * must happen on the same serial thread. A caller on another thread must publish the
  * state itself.
  *
  * The viewer's greeting is never forwarded, because slang already received the synthetic one.
  *
- * Replaying [lastLoad] uses a rebuilt `load` carrying only `source`. This assumes
- * slang's `load` has no other fields.
+ * The viewer handles `load` asynchronously: commands sent before its `waveforms_loaded` are lost, and
+ * commands sent while an older waveform is loaded apply to that one. So after a `load`, every other
+ * command from slang is held until the current viewer reports `waveforms_loaded` for [lastLoad]'s URL.
+ * Two cases drop a command instead of holding it: there is no viewer and this load was already confirmed
+ * by an earlier viewer, or `held` is full (the newest command is dropped).
+ * A replay to a new viewer sends the stored rewritten `load` only; held commands are released
+ * by that viewer's `waveforms_loaded`, and the replay's own event is swallowed once slang has seen one.
+ *
+ * Known and accepted limits:
+ * - If the viewer never answers `waveforms_loaded` (load failed) and no viewer has confirmed this load,
+ *   held commands stay held until a later viewer reports `waveforms_loaded` for [lastLoad]'s URL, or the
+ *   next `load` clears them. If an earlier viewer already confirmed this load, held commands are dropped
+ *   as soon as the current viewer is gone. The core reads no clock, so there is no timeout.
+ * - Matching is exact string equality. If the wasm viewer reports a `source` that differs from the URL
+ *   sent, held commands are never released.
+ * - Two consecutive `load`s of the same URL: the first `waveforms_loaded` already releases, and the
+ *   second `waveforms_loaded` is forwarded to slang again as an ordinary event. This means a second `load`
+ *   sent before the first has finished; the wasm viewer's behavior when loads overlap has not been
+ *   measured (sequential loads of one small VCD emitted an event in 10 of 10 measured runs).
  */
 class WcpBridgeCore(
     private val slang: SlangLink,
@@ -52,16 +71,23 @@ class WcpBridgeCore(
     var malformedCount: Int = 0
         private set
 
-    val queueSize: Int get() = queue.size
+    /** Number of held non-load commands (the `load` itself is not counted). */
+    val heldCount: Int get() = held.size
 
     private var slangGreeting: String? = null
     private var currentViewer: String? = null
-    // Invariant: when the queue is non-empty, its first entry is a load.
-    private val queue = ArrayDeque<String>()
 
-    // Set to the replayed URL when onViewerReady replays lastLoad. Cleared when the matching
-    // waveforms_loaded is swallowed, when slang sends a well-formed load, or when a new viewer becomes ready.
-    private var swallowLoadedUrl: String? = null
+    // The last well-formed load, with its source rewritten to the URL. Replayed to every new viewer.
+    private var lastLoadJson: String? = null
+
+    // Whether any viewer has answered waveforms_loaded for this lastLoad.
+    private var confirmed = false
+
+    // Whether the current viewer has answered waveforms_loaded for lastLoad.url.
+    private var viewerLoaded = false
+
+    // Non-load commands from slang, verbatim, waiting for viewerLoaded.
+    private val held = ArrayDeque<String>()
 
     fun onSlangMessage(json: String) {
         if (state == State.BROKEN) return
@@ -76,33 +102,23 @@ class WcpBridgeCore(
         state = State.BROKEN
     }
 
+    /**
+     * Without a preceding [onViewerGone], replacing the viewer keeps `held`; the new viewer's
+     * `waveforms_loaded` releases it.
+     */
     fun onViewerReady(viewerId: String) {
         if (state == State.BROKEN) return
         currentViewer = viewerId
-        // Defense in depth only. While the load branch of onSlangCommand clears the mark, a non-null mark
-        // here means no load arrived since the last replay, so the replay below sets the same url again.
-        // The load-branch clear is the one that matters: it alone covers a load arriving while a viewer
-        // is present.
-        swallowLoadedUrl = null
+        viewerLoaded = false
         slangGreeting?.let { viewer.send(it) }
-        if (queue.isNotEmpty()) {
-            val pending = queue.toList()
-            queue.clear()
-            pending.forEach { viewer.send(it) }
-        } else {
-            lastLoad?.let { last ->
-                val replay = WcpJson.rewriteLoadSource(LOAD_TEMPLATE, last.url)
-                if (replay != null) {
-                    viewer.send(replay)
-                    swallowLoadedUrl = last.url
-                }
-            }
-        }
+        lastLoadJson?.let { viewer.send(it) }
     }
 
     fun onViewerGone(viewerId: String) {
         if (viewerId != currentViewer) return
         currentViewer = null
+        viewerLoaded = false
+        if (confirmed) held.clear()
     }
 
     fun onViewerMessage(viewerId: String, json: String) {
@@ -141,20 +157,22 @@ class WcpBridgeCore(
                 return
             }
             lastLoad = LastLoad(path, url)
-            swallowLoadedUrl = null
-            if (currentViewer != null) {
-                viewer.send(rewritten)
-            } else {
-                queue.clear()
-                queue.addLast(rewritten)
-            }
+            lastLoadJson = rewritten
+            confirmed = false
+            viewerLoaded = false
+            held.clear()
+            if (currentViewer != null) viewer.send(rewritten)
             viewer.requestShow()
             return
         }
-        if (currentViewer != null) {
+        if (lastLoad == null) {
+            if (currentViewer != null) viewer.send(json)
+            return
+        }
+        if (currentViewer != null && viewerLoaded) {
             viewer.send(json)
-        } else if (queue.isNotEmpty() && queue.size < maxQueue) {
-            queue.addLast(json)
+        } else if (!confirmed || currentViewer != null) {
+            if (held.size < maxQueue) held.addLast(json)
         }
     }
 
@@ -163,9 +181,12 @@ class WcpBridgeCore(
         if (name == "waveforms_loaded") {
             val source = WcpJson.waveformsLoadedSource(json)
             if (source != null) {
-                if (source == swallowLoadedUrl) {
-                    swallowLoadedUrl = null
-                    return
+                val last = lastLoad
+                if (last != null && source == last.url && !viewerLoaded) {
+                    viewerLoaded = true
+                    while (held.isNotEmpty()) viewer.send(held.removeFirst())
+                    if (confirmed) return
+                    confirmed = true
                 }
                 val path = urls.pathFor(source)
                 if (path != null) out = WcpJson.rewriteWaveformsLoadedSource(json, path) ?: json
@@ -176,6 +197,5 @@ class WcpBridgeCore(
 
     companion object {
         const val MAX_QUEUE: Int = 256
-        private const val LOAD_TEMPLATE = """{"type":"command","command":"load","source":""}"""
     }
 }
