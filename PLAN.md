@@ -7738,6 +7738,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
       1. A2 刀（X5 的處置，只動 `WcpBridgeCore`：`load` 送出後扣住後續指令，等該 URL 的 `waveforms_loaded` 才放行；見上面「🔴 X5 結果」）。先寫規格 `logs/m32/spec-A2.md`。
       2. 再 B2。規格要帶上本段標「給 B2 規格」「給 B3 規格」「給 B2／B3 規格」的幾條。
       3. 待使用者決定：slang-server crash 要不要回報上游（主對話建議送，重現在 `logs/m32/crash/`）。
+      4. ✅ B1 的 CI 綠：run `43674188734`（commit `ccfe90e`），`completed success`。注意 `gh run list --commit` 要給完整 SHA，短 SHA 查不到。
+      5. 🔴 **「M32 A cut closed, CI green」不完全對**：`b8e829f`（A 刀）的 CI 是綠的，但緊接著只改 PLAN 的 `d0bd45c` 那次 CI 是紅的（run `43614665314`）。唯一失敗：`RtlumeFakeServerFeatureTest > testRepeatedCrashNotifiesEachTime`（2044 條裡 1 條）。只改文件卻紅，看起來是 flaky，還沒查。失敗 log 在 `logs/m32/ci-d0bd45c-failed.log`，訊息要看 artifact 的 test-results XML。B1 的 CI 若紅在同一條，就是同一個問題，不是 B1 造成的。
 
 ### M8 — 淺層 PSI（有證據才做）
 
