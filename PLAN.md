@@ -7798,6 +7798,11 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - mutation 已起跑（背景，`timeout 5400`）：`MUT_TABLE=table_a2 MUT_FILT='*WcpBridgeCoreTest' python3 logs/m32/mut/run.py A2-mutations.log`，67 條。跑完之前不准 `git add -A`、不准動 `plugin/`。被中斷的話看 `logs/m32/mut/IN_PROGRESS` 與 `bak/`。
     - ✅ mutation 跑完（`logs/m32/A2-mutations.log`，67 條）：60 紅、7 綠，全部符合預期，工作樹已還原（`IN_PROGRESS` 不在，`git diff` 為空）。M8、M41、M28、M44、N1 都轉紅了。存活的是預期的 M18、M40、M53、M55、P5、P9（加 BASE）。M51、M53 第一次是 `COMPILE-ERR`（突變拿掉 null 檢查後 smart cast 失效），表裡補了 `!!` 重跑，log 裡各有兩行，以後面那行為準。
     - 整套閘門已起跑（背景，`timeout 1800 ./dev/gate.sh > logs/m32/A2-gate-1.log`）。綠了就 commit A2、push、看 CI。
+    - ✅ 全套閘門綠（`logs/m32/A2-gate-1.log`，`GATE_EXIT=0`，6 分 45 秒，verifyPlugin PY／IU 都 Compatible）。commit A2：`f87a206`。CI 綠（run `43721725476`）。
+    - **接手點（2026-11-15，A2 commit 後）**：沒有未冷讀的程式碼，工作樹乾淨，沒有背景任務。
+      1. 下一刀 B2。先派 surveyor 測繪（JCEF 面板、long-poll 通道、`RtlumeSurferHttpServer`、`WcpBridgeCore` 的接線點），再寫規格 `logs/m32/spec-B2.md`。規格要帶上 M32 段裡標「給 B2 規格」「給 B3 規格」「給 B2／B3 規格」的每一條（`grep -n "給 B2\|給 B3" PLAN.md`），包含這個 session 新增的 F5（同 URL 極快重載時提早放行）。
+      2. 🔴 flaky 的 `RtlumeFakeServerFeatureTest > testRepeatedCrashNotifiesEachTime` 還沒查（`logs/m32/ci-d0bd45c-failed.log`，訊息在 artifact 的 test-results XML）。只改 PLAN 的 commit 若 CI 紅在這一條，是同一個問題。
+      3. mutation 工具：`logs/m32/mut/run.py`，`MUT_TABLE` 選表、`MUT_FILT` 選測試範圍。A2 的表是 `table_a2.py`。
 
 ### M8 — 淺層 PSI（有證據才做）
 
