@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<head><title>Fixture</title></head>
+<body>
+    <script type="module">
+        import init from './surfer.js';
+        await init({module_or_path: './surfer_bg.wasm'});
+        /*SURFER_SETUP_HOOKS*/
+    </script>
+
+    <script>
+        window.on_surfer_error = function (msg) { console.log(msg) };
+    </script>
+
+    <script data-goatcounter="https://example.invalid/count"
+        async src="//gc.zgo.at/count.js"></script>
+
+    <script src="integration.js"></script>
+
+    <script>
+        if ('serviceWorker' in navigator && window.location.hash !== "#dev") {
+            window.addEventListener('load', function () {
+                navigator.serviceWorker.register('sw.js');
+            });
+        }
+    </script>
+</body>
+</html>

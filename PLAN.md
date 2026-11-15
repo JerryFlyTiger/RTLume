@@ -7649,6 +7649,95 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
     - ✅ 整套閘門對最終工作樹重跑：`logs/m32/A-gate-2.log`，`BUILD SUCCESSFUL in 5m 46s`、`GATE_EXIT=0`、沒有 `FAILED`，verifyPlugin 兩邊 `Compatible`。A 刀 commit。
     - ✅ CI：A 刀 commit `b8e829f`，run 43612897663 `success`。
     - **接手點（2026-11-14，A 刀 commit 後）**：沒有未冷讀的程式碼。下一步寫 B1 規格（`logs/m32/architect.md` 切刀計畫 B1：HTTP 靜態檔與波形檔，套用 X3 的結論；`UrlMapper` 的真實作在這一刀，`urlFor` 會登記 token）。D 刀之前做 X5。slang-server crash 要不要回報上游仍待使用者決定。
+  - 2026-11-15 第四個 session（使用者 /clear 後說「請繼續」）：
+    - B1 規格 `logs/m32/spec-B1.md`。相對於 architect 切刀計畫多定的事：
+      - 伺服器拆成一般類別 `SurferHttpServer`（測試直接 new）與 APP service 薄殼 `RtlumeSurferHttpServer`。
+      - `WaveUrlMapper` 是 `UrlMapper` 的真實作，`pathFor` 只認自己發過的 URL。
+      - Rewriter：原文沒有 goatcounter 或沒有 SW 註冊也算失敗（代表 Surfer 版本變了）。失敗回 500，不送原版。
+      - `Origin` 必須等於 `http://` 加該次的 `Host`。每個回應多帶 `X-Content-Type-Options: nosniff`。
+      - `/w/<token>/<basename>` 的 basename 要等於登記路徑的檔名。
+      - 本刀的 hook 是佔位常數，真的 hook 在 B2。`/v/`、`/wcp/attach` 本刀回 404。
+      - fixture 自己寫，不複製 Surfer 的檔案進 repo。
+      - `plugin/build.gradle.kts` 原本沒有任何 `runIde` 設定，本刀新增。
+    - B1 implementer 已派出（背景）。交件是未 stage 的工作樹。交件後主對話跑 `./dev/gate.sh`，`git add -A`，送冷讀。
+    - X5 實驗同時派出（背景，只動 `logs/m31/spike/` 與 `logs/m32/x5/`，不進 commit、不送冷讀）。
+    - 🔴 X5 結果（`logs/m32/x5/result.md`）：**A 刀冷讀 F5 是真問題。**
+      - `load` 後不等 `waveforms_loaded` 就送 `add_items`／`add_variables`：45 次全掉，wasm 回 `No waveform loaded`。`add_items` 約 20–30 ms 就被處理，`waveforms_loaded` 要 120–215 ms。
+      - 已載入 A 時連續送 `load B` 加 `add_items`：15 次都套到 A，回空 `ids`，不報錯。
+      - 對照組（等 `waveforms_loaded` 再送）全部成功。主對話核對過 c2、c3、c4 的 log 各有 30 行錯誤。
+      - **處置：B1 commit 後加 A2 刀**，只動 `WcpBridgeCore`：`load` 送給 viewer 後，後面的指令扣住，等該 URL 的 `waveforms_loaded` 才放行。要一併想：viewer 一直不回時怎麼辦（core 不讀時鐘）、重播時的吞掉標記與放行是同一則事件。
+      - 沒測：`add_scope` 等其他指令、FST、載入要數秒的檔。
+    - B1 implementer 交件（16 次呼叫）。報告 `logs/m32/B1-impl-report.md`。`git add -A`，尾段 `logs/m32/B1.diff`（1269 行）。
+    - 冷讀第 1 輪：**沒通過**。原文 `logs/m32/B1-review1.md`，mutation 表 `logs/m32/B1-review1-mutations.md`。
+      - F1（必修）：`index.html` 的改寫用請求字串判斷，`/surfer/index.html/`、`%2F`、`//<絕對路徑>`、macOS 上的 `INDEX.HTML` 都拿得到原版。`sw.js` 的 404 同樣繞得過。
+      - 修：F1（改用 `isSameFile` 判斷檔案身分）、F2（綁定位址加測試）、F3（只送 `size` 個位元組）、F4（rewriter 後置條件）、F5（接 `LinkageError`、dispose 後不重啟）、F7（registry 存字串、`pathFor` 跟著 release 失效）、F8（重複 `Host`／`Origin` 回 403）、F10（log 不印 token、locator 驗證改寫能成功）、存活的 mutation 補測試。
+      - 不修，理由：
+        - F6（wasm 回傳的 URL 是否位元組相同）：沒有證據。B3 端對端與 D 刀 runIde 用「空白加中文」檔名驗。
+        - 對真的 dist 跑改寫的測試：單元測試不依賴 `logs/`。冷讀已用 python 對真檔比對過三處都改得到。
+        - 池大小 8 對 B2 long-poll 可能不夠：B2 規格處理。
+      - **給 B2 規格**：方法檢查現在先於路由，`POST /wcp/attach`、`POST /v/<vt>/up` 會被 405。B2 要改成每條路由各自檢查。hook 不可含 `</script>`。
+      - **給 B3 規格**：token 在 session 結束才 release，不要在 viewer 關閉時 release（重播用的是存下來的 URL）。
+    - **接手點（2026-11-15 第四個 session，context 過 150K 在此停）**：
+      1. index 裡是 B1 刀本體，冷讀第 1 輪看過（沒通過）。工作樹除了 PLAN.md 沒有未 stage 的改動。B1 還沒 commit。
+      2. 🔴 閘門 `logs/m32/B1-gate-1.log`：`GATE_EXIT=1`。測試全過，唯一紅燈是 `verifyPlugin` 的 `INTERNAL_API_USAGES`：`SurferDistLocator.current()` 用了 `PluginManagerCore.getPlugin`（`:338-375`）。已併進修復規格第 9 項（改照 `RtlumeExecutablePathResolver.kt:28-42` 從 jar 位置推 `<pluginPath>`）。`runIde` 那段 Gradle 設定沒有造成設定階段失敗。沒有背景任務在跑。
+      3. 派**新的** implementer 做 `logs/m32/spec-B1-fix1.md`（改動留在未 stage 的工作樹，不准 `git add`）。
+      4. 交件後：存尾段 `git diff -- . ':!PLAN.md' > logs/m32/B1-fix1.diff`，`git add -A`，送冷讀第 2 輪（只給尾段，講明第 1 輪看過本體）。
+      5. 主對話跑 mutation：`logs/m32/B1-review1-mutations.md` 加第 2 輪的表。工具照 `logs/m32/mut/run.py`＋`table.py`。F1 修法會換掉 S11–S18 那幾條的原文，要重對。結果存 `logs/m32/B1-mutations.log`。
+      6. 尾段為空後跑整套閘門、commit B1、push、看 CI。
+      7. 之後：A2 刀（X5 的處置，見上），再 B2。
+      8. 待使用者決定：slang-server crash 要不要回報上游（主對話建議送，重現在 `logs/m32/crash/`）。
+    - 修復第 1 輪規格 `logs/m32/spec-B1-fix1.md`。等閘門 `logs/m32/B1-gate-1.log` 跑完再派（閘門跑的是修復前的工作樹，用來提早看 verifyPlugin 與 `runIde` 設定）。
+  - 2026-11-15 第五個 session（使用者 /clear 後說「請繼續」）：照接手點 3，修復第 1 輪 implementer 已派出（背景，`spec-B1-fix1.md`，改動留在未 stage 的工作樹）。交件後照接手點 4–6。
+    - 修復第 1 輪 implementer 交件（42 次呼叫，九項都做，B1 五個類別 `BUILD SUCCESSFUL`，`logs/m32/b1-fix1-test-2.log`）。尾段 `logs/m32/B1-fix1.diff`（847 行，11 檔）。`git add -A` 後送冷讀第 2 輪（只審尾段）。
+      - 與規格的差異：JDK `HttpServer` 不會在 handler 前擋 `%00`、`//`、重複 `Host`，所以照規格斷言 404／403。L8 改成抽出 `internal fun candidates(...)` 直接測。`WaveFileRegistry` 多一個 `isRegistered(token)`。
+      - 沒測：F3（傳送中檔案大小變動）、`SurferDistLocator.current()` 的 jar 位置推導（靠 `verifyPlugin` 與 D 刀 runIde）、`RtlumeSurferHttpServer` 的 `LinkageError` 與 dispose 後不重啟。
+    - ✅ 閘門 `logs/m32/B1-gate-2.log`：`GATE_EXIT=0`，7 分 45 秒。`verifyPlugin` 的 `INTERNAL_API_USAGES` 消掉了（PY、IU 都 Compatible）。跑的是修復第 1 輪後的 index。
+    - 冷讀第 2 輪（只審 `B1-fix1.diff`）：原文 `logs/m32/B1-review2.md`，mutation 表 `logs/m32/B1-review2-mutations.md`（T1–T59，取代第 1 輪 S11–S18）。九項修法行為面都成立，沒有高嚴重度 bug。
+      - N1（修，最重要）：`Files.isSameFile` 沒有測試守住。改成 `file == index` 全綠，因為 macOS 的 `toRealPath` 已經把大小寫正規化。補 hard link 測試。
+      - 修：N2（`/w/` 兩邊算檔名改用同一個函式，對登記的原字串取；NFD 測試）、N3（末段禁字 `goatcounter`／`gc.zgo.at` 改不分大小寫）、N5（抽 `copyExactly`、`pluginPathOf` 並測；`RtlumeSurferHttpServer` 能 plain JUnit 建構就加測試）、N9（`shutdownNow`）、N10（root 內 `..`、反斜線檔名）、T57。
+      - 不修，理由：
+        - N4（`result.contains(hookJs)` 是死碼）：規格要的防禦，無害，留著。不當作有測試守住。
+        - N6（I/O 失敗降到 debug 或無 log）：不影響正確性。真的要排障時再加。
+        - N7（warn 去重單槽）：要兩個壞候選同時存在才會多印，實務上不會。
+        - N8（非 UTF-8 的 index 在 locator 層就讓整個 dist 無效，伺服器層的 500 只有測試走得到）：兩層都是拒絕，行為安全。
+        - N10 的 `TMPDIR` 含空白、`SurferDistLocatorTest.tearDown` 守衛：環境假設與一致性，不動。
+      - **給 B2／B3 規格**（N11）：`release(owner)` 要在橋停止之後。否則 `pathFor` 回 null，`WcpBridgeCore.kt:170-171` 會把 `http://127.0.0.1:…/w/…` 原樣轉給 slang。hook 不可含 `<!--<script>`。
+    - 修復第 2 輪規格 `logs/m32/spec-B1-fix2.md`，implementer 已派出（背景，改動留在未 stage 的工作樹）。交件後：存 `logs/m32/B1-fix2.diff`，`git add -A`，送冷讀第 3 輪（只給尾段）。之後跑 mutation（第 1 輪表加 T 表）。
+    - 修復第 2 輪 implementer 交件（29 次呼叫，六項都做，`logs/m32/b1-fix2-test-1.log` 綠）。尾段 `logs/m32/B1-fix2.diff`（371 行，10 檔），已 `git add -A`。`RtlumeSurferHttpServer` 可以 plain JUnit 建構，加了測試類別。
+    - mutation 表 `logs/m32/mut/table_b1.py`（implementer 轉的，149 條，`--check` 通過）。`run.py` 改成用環境變數 `MUT_TABLE` 選表。15 組是第 1、2 輪重複的編輯，只跑 T 那邊。G7（刪掉 `random.nextBytes`）會讓 `register` 無限迴圈，跑滿 600 秒上限，不跑。
+    - 冷讀第 3 輪（只審 `B1-fix2.diff`）：原文 `logs/m32/B1-review3.md`，mutation 表 `logs/m32/B1-review3-mutations.md`（U1–U27）。產品程式碼三項改動沒有 bug。
+      - U-F1（修註解）：**冷讀第 2 輪 N2 的前提是錯的。** reviewer 用 jshell 量過（Temurin 21，macOS）：`Path.toString()` 不做 NFC 正規化。所以 N2 的伺服器端改動是中性的，`testWaveNfdNameViaRawPathString` 不區分新舊寫法。改動留著（兩邊共用 `baseNameOf` 比較單純），註解改成事實，U6 預期存活。
+      - 修（只動測試）：U-F2（`baseNameOf` 純函式測試）、U-F4（`GC.ZGO.AT` 在 script 外）、U-F6（NFD 字面量改轉義）。
+      - 不修：U-F3（結尾 `/` 與 Windows 路徑的 URL 名稱是整串，M7g 再看）、U-F5（`copyExactly` 短讀串流是等價突變；`sendFile` 接線對「檔案變長」要競態才測得到）、U-F7、U-F8、U-F10（資訊）。
+      - **給 B2 規格**（U-F9）：hook 文字（含註解）不可出現 `goatcounter`、`gc.zgo.at`（不分大小寫），否則 index 變 500。
+    - 修復第 3 輪 implementer 已派出（背景，只改測試檔，並把 U 表加進 `table_b1.py`）。交件後順序：主對話跑 mutation → 有缺口就補 → 整批尾段 `logs/m32/B1-fix3.diff` 送冷讀第 4 輪。
+    - 修復第 3 輪 implementer 交件（18 次呼叫，只動三個測試檔，`logs/m32/b1-fix3-test-1.log` 綠）。新測試：`WaveFileRegistryTest.testBaseNameOf`、`SurferIndexRewriterTest.testUpperCaseGcZgoAtOutsideScriptFails`。U 表 31 條已加進 `table_b1.py`（共 179 條）。
+      - 主對話自己改了一行：implementer 沒把 NFD 字面量改成轉義，主對話改成 `"e\u0301.vcd"`（`SurferHttpServerTest.kt:434`），同步改 `table_b1.py` 的 U27。
+    - **接手點（2026-11-15 第五個 session，context 過 150K 在此停）**：
+      1. index 裡是 B1 本體＋修復第 1、2 輪，都已冷讀（第 1、2、3 輪）。**未 stage、未冷讀**：修復第 3 輪（三個測試檔，含主對話改的那一行）。B1 還沒 commit。
+      2. mutation 正在背景跑（本 session 發起，`timeout 3600`）：`MUT_TABLE=table_b1 python3 logs/m32/mut/run.py B1-mutations.log $(cat logs/m32/mut/b1-ids.txt)`，164 條（跳過 15 條重複的 S／L／R 與 G7）。結果 `logs/m32/B1-mutations.log`（每行：id、預期、實際、ok／UNEXPECTED、秒數、紅的測試）。
+         - 新 session 收不到完成通知。先看 `logs/m32/mut/IN_PROGRESS` 在不在、`pgrep -fl run.py`。還在跑就等，**跑完之前不准 `git add -A`、不准動 `plugin/`**（工作樹此時是被 mutate 的）。
+         - 被中斷的話：`IN_PROGRESS` 還在，原檔在 `logs/m32/mut/bak/`，先還原再說。
+         - U10 預期 hang 滿 600 秒，結果會是 `FAIL-NO-TEST(rc=124)`，算偵測到。U6、U27 預期存活（見上面 U-F1）。
+      3. 跑完後 `grep UNEXPECTED logs/m32/B1-mutations.log` 逐條判斷：預期紅卻綠的是測試缺口，補測試（留在未 stage）或記錄不補的理由。
+      4. 存尾段 `git diff -- . ':!PLAN.md' > logs/m32/B1-fix3.diff`，`git add -A`，送冷讀第 4 輪（只給尾段；講明前三輪看過什麼，而且有一行是主對話改的）。做到尾段為空。
+      5. 跑整套閘門（`timeout 1800 ./dev/gate.sh > logs/m32/B1-gate-3.log`；上一次綠是 `B1-gate-2.log`，在修復第 2 輪之前），commit B1，push，看 CI。
+      6. 之後：A2 刀（X5 的處置），再 B2。B2／B3 規格要帶上本段標「給 B2 規格」「給 B3 規格」「給 B2／B3 規格」的幾條。
+      7. 待使用者決定：slang-server crash 要不要回報上游（主對話建議送，重現在 `logs/m32/crash/`）。
+    - ✅ mutation（接手點 2、3，同一個 session 做完）：164 條，`logs/m32/B1-mutations.log`。140 紅、24 綠，工作樹已還原（`IN_PROGRESS` 不在）。T13、T14（`isSameFile` 改 `==`）都紅。U6、U27 照預期存活。U10 hang 滿 600 秒後判紅。
+      - 4 條與預期不符，都不補測試：
+        - S39（刪掉 `catch (e: Throwable)` 裡的 `tryRespond500`）存活：非 UTF-8 現在有專屬分支，沒有測試走得到這個 catch-all。要注入故障才測得到，當防禦留著。
+        - R1（`markerCount != 1` 改 `== 0`）存活：F4 加的 `markersLeft != 1` 後置條件會接住雙 marker，現在是等價突變。
+        - L3（`Files.isRegularFile(index)` 改 `true`）存活：F10 加的 `rewritable` 會去讀 index，目錄讀不了一樣判無效，等價突變。
+        - U12b 預期存活卻紅（`testCopyExactlySourceShorterThanSize` 抓到）：比冷讀預期的好。
+    - 尾段 `logs/m32/B1-fix3.diff`（56 行，三個測試檔，含主對話改的一行），`git add -A`，送冷讀第 4 輪。同時跑整套閘門 `logs/m32/B1-gate-3.log`。
+    - ✅ 冷讀第 4 輪（只審 `B1-fix3.diff`，原文 `logs/m32/B1-review4.md`）：通過，沒有要改的。這是最後一輪，index 裡沒有未冷讀的程式碼。
+      - 不動：F1（註解沒寫前提：`-Djdk.nio.path.useNormalizationFormD` 預設關）、F2（非 ASCII 檔名測試依賴 `sun.jnu.encoding`，push 後看 CI）、F3（可選的 U28，不加）。
+    - ✅ 全套閘門綠（`logs/m32/B1-gate-3.log`，`GATE_EXIT=0`，6 分 5 秒，verifyPlugin PY／IU 都 Compatible）。commit B1。
+    - **接手點（2026-11-15，B1 commit 後）**：沒有未冷讀的程式碼。上面那個接手點的 1–5 已做完，剩 6、7：
+      1. A2 刀（X5 的處置，只動 `WcpBridgeCore`：`load` 送出後扣住後續指令，等該 URL 的 `waveforms_loaded` 才放行；見上面「🔴 X5 結果」）。先寫規格 `logs/m32/spec-A2.md`。
+      2. 再 B2。規格要帶上本段標「給 B2 規格」「給 B3 規格」「給 B2／B3 規格」的幾條。
+      3. 待使用者決定：slang-server crash 要不要回報上游（主對話建議送，重現在 `logs/m32/crash/`）。
 
 ### M8 — 淺層 PSI（有證據才做）
 

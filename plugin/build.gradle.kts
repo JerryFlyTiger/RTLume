@@ -180,3 +180,12 @@ intellijPlatform {
     }
 }
 
+
+// Point runIde at the M31 Surfer build when it exists locally, so the embedded viewer finds a dist
+// without a packaged copy. Unit tests never use it (the test task is untouched).
+val localSurferDist = rootProject.layout.projectDirectory.dir("logs/m31/surfer-dist/pages_build").asFile
+if (localSurferDist.isDirectory) {
+    tasks.named<JavaExec>("runIde") {
+        systemProperty("rtlume.surfer.dist", localSurferDist.absolutePath)
+    }
+}
