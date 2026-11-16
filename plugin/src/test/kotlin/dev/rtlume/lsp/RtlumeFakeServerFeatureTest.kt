@@ -10,13 +10,16 @@ import com.intellij.openapi.editor.LogicalPosition
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VirtualFile
+import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
+import com.intellij.platform.lsp.api.LspClientManagerListener
 import com.intellij.platform.lsp.api.LspServerState
 import com.intellij.platform.lsp.util.getLsp4jPosition
 import com.intellij.refactoring.actions.RenameElementAction
 import com.intellij.testFramework.PlatformTestUtil
 import dev.rtlume.settings.RtlumeSettingsConfigurable
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicBoolean
 import org.eclipse.lsp4j.Diagnostic
 import org.eclipse.lsp4j.DiagnosticSeverity
 import org.eclipse.lsp4j.Location
@@ -309,7 +312,8 @@ class RtlumeFakeServerFeatureTest : RtlumeFakeServerLspTestCase() {
         installFakeServer()
         val psiFile = myFixture.addFileToProject("repeat.sv", "module top; endmodule\n")
         myFixture.configureFromExistingVirtualFile(psiFile.virtualFile)
-        openFileAndWaitForLspClient(psiFile.virtualFile)
+        val file = psiFile.virtualFile
+        openFileAndWaitForLspClient(file)
 
         val notifications = CopyOnWriteArrayList<Notification>()
         val disposable = Disposer.newDisposable()
@@ -336,12 +340,33 @@ class RtlumeFakeServerFeatureTest : RtlumeFakeServerLspTestCase() {
             // the first client, same as testSettingsApplyRestartsRunningClient.
             fakeServer = RtlumeFakeLspServer()
             installFakeServer()
+            // Running is not enough: after the client reaches Running the
+            // platform re-sends didOpen for the already-open editor from a
+            // separate EDT task. Stopping the server before that task has run
+            // can let it call open() after the state has flipped, which logs
+            // "Server is not in the Running state. Ignoring open" as an error
+            // and fails the test (seen once on CI, run 43614665314). The
+            // listener takes no replay of existing clients, so only a didOpen
+            // sent from here on can set the flag.
+            val reopened = AtomicBoolean(false)
+            LspClientManager.getInstance(project).addListener(
+                object : LspClientManagerListener {
+                    override fun serverStateChanged(lspClient: LspClient) = Unit
+
+                    override fun fileOpened(lspClient: LspClient, openedFile: VirtualFile) {
+                        if (openedFile == file) reopened.set(true)
+                    }
+                },
+                disposable,
+                sendEventsForExistingClients = false,
+            )
             LspClientManager.getInstance(project).stopAndRestartClientsIfNeeded(RtlumeLspIntegrationProvider::class.java)
             PlatformTestUtil.waitWithEventsDispatching(
-                "expected the restarted RTLume LSP client to reach Running",
+                "expected the restarted RTLume LSP client to reach Running and reopen repeat.sv",
                 {
-                    LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java)
-                        .any { it.state == LspServerState.Running }
+                    reopened.get() &&
+                        LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java)
+                            .any { it.state == LspServerState.Running }
                 },
                 20,
             )
