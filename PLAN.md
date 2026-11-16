@@ -7856,7 +7856,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
         - F13 仍未直接看到各類別通過數（`build/` 讀不到）。旁證：mutation 的 RED 條目點名了這三個類別的測試，所以它們確實有跑。方法數是 24／9／8。push 後從 CI artifact 的 test-results XML 確認，skipped 要是 0。
       - ✅ 已 commit：`d828ad1`（flaky 修法）、`a5b001a`（B2a）。
       - **接手點（2026-11-16 第九個 session，B2a 結案）**：
-        1. push 後看 CI（見 memory「Verify CI after push」）。確認 `testRepeatedCrashNotifiesEachTime` 綠、三個新類別 24／9／8 條、skipped 0。
+        1. ✅ 已 push，CI run `43886487560` 綠（19 分鐘，head `1ff1327`，涵蓋 `d828ad1` 與 `a5b001a`）。CI 綠的時候不上傳 artifact，所以各類別通過數拿不到。改用 mutation 旁證：三個新類別 41 個測試方法裡，37 個被至少一條 RED 點名（確實有執行）；沒被點名的 4 個是 `testGetFindsChannel`、`testGetRejectsOddStrings`、`testUpForwardsToListener`、`testVtShapeAndDistinct`。F13 以此結案。這一行的 PLAN commit 只在本機，隨 B2b 一起 push。
         2. 下一刀 B2b（伺服器路由）。派工規格還沒寫，只有 `spec-B2.md` 前半的決定。寫規格時帶上：`survey-B2.md` 第 1、2、8 題的錨點、既有測試要改的三處（`SurferHttpServerTest.kt:388-400`）、決定 6 的修訂（`ready` 回的 `after` 是舊 lastSeq 加一）、F4（`ViewerChannel.kt` 的 `require` 訊息還稱 `after`，順手改成 `requested`）。
         3. B2c 規格要帶上決定 6 底下「給 B2c 規格」兩條（只呼叫一次 `ready`、全新頻道 `poll(0)` 不可用）。
         4. 下面舊的 1–4 步都已做完。
