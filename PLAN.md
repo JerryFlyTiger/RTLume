@@ -7803,6 +7803,67 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
       1. 下一刀 B2。先派 surveyor 測繪（JCEF 面板、long-poll 通道、`RtlumeSurferHttpServer`、`WcpBridgeCore` 的接線點），再寫規格 `logs/m32/spec-B2.md`。規格要帶上 M32 段裡標「給 B2 規格」「給 B3 規格」「給 B2／B3 規格」的每一條（`grep -n "給 B2\|給 B3" PLAN.md`），包含這個 session 新增的 F5（同 URL 極快重載時提早放行）。
       2. 🔴 flaky 的 `RtlumeFakeServerFeatureTest > testRepeatedCrashNotifiesEachTime` 還沒查（`logs/m32/ci-d0bd45c-failed.log`，訊息在 artifact 的 test-results XML）。只改 PLAN 的 commit 若 CI 紅在這一條，是同一個問題。
       3. mutation 工具：`logs/m32/mut/run.py`，`MUT_TABLE` 選表、`MUT_FILT` 選測試範圍。A2 的表是 `table_a2.py`。
+  - 2026-11-16 第八個 session（使用者 /clear 後說「請繼續」）：照接手點 1，B2 的 surveyor 已派出（背景，唯讀）。交件後主對話代存 `logs/m32/survey-B2.md`，再寫 `logs/m32/spec-B2.md`。
+    - 接手點 2（flaky `testRepeatedCrashNotifiesEachTime`）查完，是測試的競態，產品碼沒問題：
+      - 失敗訊息（run `43614665314` 的 test-results XML）：`(ShutdownUnexpectedly;0): Server is not in the Running state. Ignoring open(…/repeat.sv)`，來自 `LspDocumentSyncManager.openForOpenedOrUnsavedFiles`。
+      - 根因：重啟後測試只等到新 client `Running` 就 `fakeServer.stop()`。平台補送 didOpen 的 EDT 任務晚到，記 error，測試 logger 判紅。
+      - 證據：CI 與本機修前的 idea.log，第二次 `Stopping LSP server unexpectedly` 都是 `(Running;0)`；修後是 `(Running;1)`（`logs/m32/flaky/base-1.log`、`fix-1.log` 是 gradle 輸出，狀態行在 sandbox 的 `log-test/idea.log`）。
+      - 修法（主對話改，只動 `RtlumeFakeServerFeatureTest.kt`）：重啟前掛 `LspClientManagerListener`，等 `fileOpened(repeat.sv)` 且 Running 才砍伺服器。diff 在 `logs/m32/flaky/flaky-fix.diff`，**unstaged、未冷讀**，冷讀已派出（背景）。
+      - 同檔約 419 行的另一個重啟測試沒有「重啟後立刻砍伺服器」，沒改；請 reviewer 一併看有沒有同型競態。
+    - ✅ B2 測繪交件，原文 `logs/m32/survey-B2.md`（352 行）。重點：poll 回應形狀在 architect.md 自相矛盾、reload 時 vt 不變、`ViewerLink.send` 不帶 vt、池 8 條不夠 long-poll、`<!--<script>` 沒有守衛。
+    - ✅ B2 規格 `logs/m32/spec-B2.md`。前半是主對話對 16 個未定項的決定（poll 回 `{"next","messages"}`、seq 不歸零、`ready` 重置加 `accept()` 閘門、新 poll 贏舊的回 409、attach token 一次性、F5 不在 B2 做、池 24 條／channel 上限 16）。B2 拆三刀：B2a 純類別 → B2b 伺服器路由 → B2c 真的 hook JS。**B2b、B2c 的派工規格還沒寫**，只有決定。
+    - B2a implementer 已派出（背景）：只新增六個檔（`ViewerChannel`、`ViewerChannelRegistry`、`AttachRegistry` 加三個測試），測試 log 在 `logs/m32/b2a-test-<n>.log`。
+    - **接手點（2026-11-16 第八個 session，context 過 150K 在此停）**：
+      - 工作樹有兩批**未 stage、未冷讀**的改動，不要 `git add -A`、不要 commit：
+        - (甲) flaky 修法：`RtlumeFakeServerFeatureTest.kt`（`logs/m32/flaky/flaky-fix.diff`）。冷讀已派出但報告還沒回來。
+        - (乙) B2a：六個新檔，implementer 還在做。
+      - 兩個背景子代理的報告若在 /clear 之前沒回來，新 session 收不到通知。報告原文在上一個 session 的 `tasks/<id>.output`（JSONL），路徑：`/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/e51e4e45-4854-4e2f-9c4c-23d4e0b8e1c1/tasks/`，reviewer 是 `a6c199da69ba2a2ba.output`，implementer 是 `a96217a9f59b01075.output`。取法見 memory「Subagent report is in its transcript」（遞迴找最長的字串，不要印出來）。取不到就重派。
+      - 更新（同一個 session）：B2a implementer 已交件。六個新檔，三個測試類別一輪 BUILD SUCCESSFUL（`logs/m32/b2a-test-1.log`，各類別通過數沒看到），沒有殘留程序。diff 存 `logs/m32/B2a.diff`（771 行）。**B2a 冷讀第 1 輪已派出**（背景，task `abc636ca8d716273f.output`，同一個 tasks 目錄），下面第 2 步做到「送冷讀」為止，接著等報告、代存 `logs/m32/B2a-review1.md` 與 `B2a-review1-mutations.md`。
+      - 更新：(甲) 冷讀第 1 輪回來（`logs/m32/flaky/review1.md`），沒有阻擋性問題。平台 bytecode 查證：重啟後確實補送 didOpen、`fileOpened` 在 didOpen 之後於 EDT 觸發、`sendEventsForExistingClients=false` 不回放。
+        - 修：F1（註解不再說 error 必然發生，修前本機 `(Running;0)` 也綠，CI 是撞到窄窗口）、F2（承重的是不回放，不是註冊位置）、F5（先取 `val file`，不經 PSI 比對）。
+        - 不修：F3（不檢查 client 身分，舊 client 已死不會觸發）、F4（Running 子句冗餘但無害）、F6（`fileOpened` 之後還有沒有別的延後任務會記 error，沒有證據；第一次 crash 的流程有同樣暴露且沒紅過）、F7（逾時仍 20 秒，慢了會紅在逾時，看得見）。
+        - 同檔其他測試：`testStopAndRestartClientsIfNeededDoesNotNotify` 風險低（正常 stop 不記 error）；`testSettingsApplyRestartsRunningClient` reviewer 沒細讀，未驗證。
+        - 改後單跑綠（`logs/m32/flaky/fix-2.log`），兩次 Stopping 都是 `(Running;1)`。M2（旗標永不設定）轉紅（`mut-M2.log`），已還原並 `cmp` 相同。M1、M3–M7 是機率性或等價，沒跑。
+        - 尾段（上面三處）diff 在 `logs/m32/flaky/flaky-fix-v2.diff`，**未冷讀**，第 2 輪已派出（背景）。回來沒東西要改就用路徑 `git add` 測試檔。
+      - ✅ 更新：(甲) 冷讀第 2 輪（`logs/m32/flaky/review2.md`）沒有發現。**flaky 修法冷讀收斂**，測試檔與 `flaky-fix-v2.diff` `cmp` 相同後已用路徑 `git add`。下面第 1 步做完了；剩過閘門後單獨 commit（第 4 步）。
+      - ✅ 更新：B2a 冷讀第 1 輪回來（`logs/m32/B2a-review1.md`，mutation 清單 60 條另存 `logs/m32/B2a-review1-mutations.md`）。產品碼沒有確定的 bug，併發核心成立。第 1 批六個檔已用路徑 `git add`。決定：
+        - 修：F1（四個 `signalAll` 沒被測試守住，拿掉只會慢 5 秒）、F2（`ready()` 的 `queue.clear()` 沒測到）、F3（直接 `channel.close()` 的 channel 永久佔 registry 名額）、F6（過期的舊頁 poll 會取代新頁的 poll，新頁收 409 後永久停擺：`after < base` 直接回 `Superseded`）、F7（`after` 大於最後 seq 時 clamp）、F9（四條補測）。F4、F5 只補 KDoc。
+        - 不修：F8（等價突變，測試宣稱比實際強）、F10（靠 `sleep(100)` 等 poller 進 wait，沒有可探測的 API）、F11（只 catch `Exception`，規格字面如此）、F12（代理對截斷、U+2028、`send` 無長度上限：上游訊框上限 16 MB）。
+        - F13：各類別實際通過數還沒人看到（`build/` 讀不到），整套閘門時確認 31 條以上、skipped 0。
+        - 修復輪 1 規格已寫好：`logs/m32/spec-B2a-fix1.md`。**還沒派**（context 過 150K，照規則不派新一輪 implementer）。
+      - **目前狀態（這個 session 的最後一步）**：沒有背景任務。index 裡是 flaky 修法（冷讀收斂）加 B2a 第 1 批（已冷讀）。未 stage 只有 `PLAN.md`。**新 session 第一件事：派新的 implementer 做 `spec-B2a-fix1.md`**（背景），交件後 `git diff` 存 `logs/m32/B2a-fix1.diff` 送冷讀第 2 輪（只審這批）。收斂後跑 mutation（清單在 `B2a-review1-mutations.md`，M27 會卡住要包 `timeout`；M3–M6 修後應轉紅），再整套閘門，flaky 修法與 B2a 各自 commit。下面舊的 1–2 步已做完，3–4 仍適用。
+      - 更新（2026-11-16 第九個 session）：B2a 修復輪 1 交件（新 implementer，一輪 BUILD SUCCESSFUL，`logs/m32/b2a-fix1-test-1.log`）。diff 存 `logs/m32/B2a-fix1.diff`（338 行，5 個檔，**unstaged、未冷讀**）。與規格的差異：F2 用備案（`maxQueue = 2` 加 `droppedCount == 0`）；多改了 `testInterruptedPollThenNewPollWorks` 的逾時；`testTimeoutReturnsEmptyAfterWaiting`、`testReadyResetsAndKeepsSeq` 因 F6／F7 語意改變而調整。**冷讀第 2 輪已派出**（只審這批），報告代存 `logs/m32/B2a-review2.md`。
+      - 更新：B2a 冷讀第 2 輪回來（`logs/m32/B2a-review2.md`，mutation 清單 `B2a-review2-mutations.md`，M1–M27）。產品碼沒有新 bug。修復輪 1 已用路徑 `git add`。決定：
+        - 修：N1（F6 擋不住「舊頁 after 等於 base」，改成 `ready()` 先消耗一個 seq；`spec-B2.md` 決定 6 已修訂）、N4（過期 poll 改 `asyncPoll().get()`，退化時 2 秒內紅）、N3（`asyncPoll` 改成等到 `TIMED_WAITING`，有上限）、N2（closed 優先於 Superseded 補斷言）、N7（KDoc）。
+        - 不修：N5（逾時回 `after` 或 `lastSeq` 實務等價）。N6（重複 `ready`）寫進 `spec-B2.md` 決定 6 給 B2c。
+        - 修復輪 2 規格 `logs/m32/spec-B2a-fix2.md`，新 implementer 已派出（背景）。交件後 `git diff` 存 `logs/m32/B2a-fix2.diff` 送冷讀第 3 輪（只審這批）。
+      - 更新：B2a 修復輪 2 交件（兩次 BUILD SUCCESSFUL，`logs/m32/b2a-fix2-test-{1,2}.log`）。diff 存 `logs/m32/B2a-fix2.diff`（152 行，`ViewerChannel.kt` 與 `ViewerChannelTest.kt`，**unstaged、未冷讀**）。規格漏列 `testReadyListenerRunsWithoutLock`（`poll(0)` 改 `poll(base)`），implementer 已補。**冷讀第 3 輪已派出**（只審這批），報告代存 `logs/m32/B2a-review3.md`。
+      - 更新：B2a 冷讀第 3 輪回來（`logs/m32/B2a-review3.md`，mutation 清單 `B2a-review3-mutations.md`，M1–M9）。產品碼沒有 bug，N1 的原始情境確認被擋住。修復輪 2 已用路徑 `git add`。決定：
+        - 修（主對話，只動 `ViewerChannelTest.kt`）：F1（closed 測試在 `ready()` 後多送一則，讓 `lastSeq = 4`、`readyBase = 3` 分得開，M7 應轉紅）；新測試的過期 poll 改用 `oldLastSeq`（拿掉 `lastSeq++` 時行為斷言自己會紅）。
+        - 修（只動規格）：F2，`spec-B2.md` 的 `ready()` 契約與測試清單第 8 項跟上決定 6 的修訂。
+        - 不修：F3（KDoc 預設頁面守規矩，亂送 `requested` 的頁面由 F7 clamp 容忍，措辭層級）、F4（`require` 訊息還稱 `after`，措辭層級，留到 B2b 動這個檔時順手改）。
+        - 給 B2c 規格：全新頻道第一次 `ready` 之後 base 是 1，`poll(0)` 不再可用。頁面必須等 `ready` 回應並用它回的 `after`。
+        - 尾段 `logs/m32/B2a-fix3.diff`（27 行，改後三個類別綠，`b2a-fix3-test-1.log`），**unstaged、未冷讀**，冷讀第 4 輪已派出（背景）。回來沒東西要改就用路徑 `git add`，接著跑 mutation。
+      - ✅ 更新：B2a 冷讀第 4 輪（`logs/m32/B2a-review4.md`）沒有發現。**B2a 冷讀收斂**，尾段已用路徑 `git add`。index = flaky 修法加 B2a 全部（四輪都冷讀過）；未 stage 只有 `PLAN.md`。
+        - I1（不修，只記錄）：新測試 `:313` 的行為斷言與 `:310` 的數字斷言互為備援，今天沒有多殺任何變異。
+        - 下一步：mutation。表 `logs/m32/mut/table_b2a.py` 由 implementer 依四輪清單撰寫中（背景，只新增這個檔、不執行）。交件後主對話 `MUT_TABLE=table_b2a python3 logs/m32/mut/run.py --check`，再背景跑整張表（輸出 `logs/m32/b2a-mut.tsv`）。跑的期間不動工作樹。
+        - mutation 之後：整套閘門（確認三個新類別的通過數、skipped 0），flaky 修法與 B2a 各自 commit，push 後看 CI。
+      - ✅ 更新：mutation 電池跑完（`logs/m32/b2a-mut.tsv`，表 `logs/m32/mut/table_b2a.py`，83 條，79 條符合預期，工作樹已還原）。4 條非預期都不改程式：
+        - R1-M27：逾時 600 秒。清單本來就標會卡住，卡住不是綠。
+        - R2-M11：表寫錯位置（改到 batch 過濾而不是逾時的 `next`），改到的那處被 14 條測試殺掉。清單原本那條是 N5（不修，實務等價），沒跑。
+        - R1-M44（`close(vt)` 不移除）、R1-M46（`closeAll` 不 `clear()`）：存活。修復輪 1 的 `pruneClosed()` 加上 `get` 的 `takeUnless` 讓它們外部觀察不到，現在是等價變異。不修。
+      - ✅ 整套閘門綠（`logs/m32/B2a-gate-1.log`，`./dev/gate.sh` rc=0，verifyPlugin PY 與 IU 都 Compatible）。mutation 之後沒有改任何產品碼或測試。
+        - F13 仍未直接看到各類別通過數（`build/` 讀不到）。旁證：mutation 的 RED 條目點名了這三個類別的測試，所以它們確實有跑。方法數是 24／9／8。push 後從 CI artifact 的 test-results XML 確認，skipped 要是 0。
+      - ✅ 已 commit：`d828ad1`（flaky 修法）、`a5b001a`（B2a）。
+      - **接手點（2026-11-16 第九個 session，B2a 結案）**：
+        1. push 後看 CI（見 memory「Verify CI after push」）。確認 `testRepeatedCrashNotifiesEachTime` 綠、三個新類別 24／9／8 條、skipped 0。
+        2. 下一刀 B2b（伺服器路由）。派工規格還沒寫，只有 `spec-B2.md` 前半的決定。寫規格時帶上：`survey-B2.md` 第 1、2、8 題的錨點、既有測試要改的三處（`SurferHttpServerTest.kt:388-400`）、決定 6 的修訂（`ready` 回的 `after` 是舊 lastSeq 加一）、F4（`ViewerChannel.kt` 的 `require` 訊息還稱 `after`，順手改成 `requested`）。
+        3. B2c 規格要帶上決定 6 底下「給 B2c 規格」兩條（只呼叫一次 `ready`、全新頻道 `poll(0)` 不可用）。
+        4. 下面舊的 1–4 步都已做完。
+      1. (甲) 冷讀報告存 `logs/m32/flaky/review1.md`，處理發現；有改就把尾段再送冷讀，直到尾段為空。然後用路徑 `git add` 那個測試檔。
+      2. (乙) 先 `ps` 確認 implementer 沒留程序，`git status` 看六個檔在不在，跑三個新測試類別確認綠。存 `logs/m32/B2a.diff`，送冷讀（要 mutation 清單，存 `logs/m32/B2a-review1-mutations.md`）。修復輪派新的 implementer。
+      3. B2a 收斂後寫 B2b 派工規格（接在 `spec-B2.md` 後面），帶上 `survey-B2.md` 第 1、2、8 題的錨點與既有測試要改的三處（`SurferHttpServerTest.kt:388-400`）。
+      4. (甲) 可以和 B2a 一起過閘門後各自 commit（flaky 修法單獨一個 commit）。
 
 ### M8 — 淺層 PSI（有證據才做）
 
