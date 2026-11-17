@@ -7860,6 +7860,43 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
         2. 下一刀 B2b（伺服器路由）。派工規格還沒寫，只有 `spec-B2.md` 前半的決定。寫規格時帶上：`survey-B2.md` 第 1、2、8 題的錨點、既有測試要改的三處（`SurferHttpServerTest.kt:388-400`）、決定 6 的修訂（`ready` 回的 `after` 是舊 lastSeq 加一）、F4（`ViewerChannel.kt` 的 `require` 訊息還稱 `after`，順手改成 `requested`）。
         3. B2c 規格要帶上決定 6 底下「給 B2c 規格」兩條（只呼叫一次 `ready`、全新頻道 `poll(0)` 不可用）。
         4. 下面舊的 1–4 步都已做完。
+      - 2026-11-17 第十個 session（使用者 /clear 後說「請繼續」）：照接手點 2。
+        - ✅ B2b 派工規格寫好，接在 `logs/m32/spec-B2.md` 後面（標題「B2b 派工規格：伺服器路由」）。
+        - 決定 11 修訂：attach 的檢查順序改成「方法 → Origin 不存在 → token header 剛好一個 → port 語法 → token 查表」。原因：`AttachRegistry.attach` 查到 token 就消耗它，port 要先驗。
+        - 規格新增的東西：`handlerFailures` 計數器（讓「stop 時阻塞的 poll 不落到 warn 分支」測得到）；poll 的 `InterruptedException` 在路由內接住回 503；poll 回應用 Gson 組；`after` 只收 1–18 位數字；`up`／`log` 成功回 204；新測試放 `ET/SurferHttpChannelRoutesTest.kt`（30 條清單）；service 的 `dispose()` 先 `channels.closeAll()` 再 `stop()`。
+        - B2b implementer 已派出（背景）。測試 log 在 `logs/m32/b2b-test-<n>.log`。改動留在未 stage 的工作樹，**未冷讀**。
+        - B2b 交件（2 輪 gradle，第 2 輪 BUILD SUCCESSFUL，`logs/m32/b2b-test-2.log`）。diff 存 `logs/m32/B2b.diff`（827 行，6 個檔，新檔用 `git add -N` 讓它進 diff，**未冷讀**）。沒有殘留程序（只有閒置的 gradle／kotlin daemon）。
+          - 實作者回報的偏離：JDK 在沒讀完 body 就回應時會先排乾 body，巨大 `Content-Length` 不送 body 的本機用戶端可佔住一條工作執行緒（待冷讀判斷）；測試 29 改用「堆疊裡有 `ViewerChannel.poll`」判斷阻塞（閒置池執行緒也是 `TIMED_WAITING`）；測試的 `raw()` 對 socket 讀寫的 `IOException` 有容錯。
+          - **冷讀第 1 輪已派出**（背景，不跑 gradle），報告代存 `logs/m32/B2b-review1.md` 與 `B2b-review1-mutations.md`。審查期間不動 `plugin/`。
+        - ✅ B2b 冷讀第 1 輪回來（原文 `logs/m32/B2b-review1.md`，mutation 清單 M1–M37 存 `logs/m32/B2b-review1-mutations.md`）。產品碼沒有 bug，檢查順序逐條符合規格，vt 與 token 不會進 log。第 1 批與 `B2b.diff` `cmp` 相同後已 `git add plugin/src`。決定：
+          - 修（測試為主）：F2（stop 測試的 poll 逾時 5 秒和等待期限重疊，分不出 `shutdownNow` 與 `shutdown`，改 30 秒）、F3（超過 1 MiB 的 `Content-Length` 測試在 Linux 可能先收到 RST，寫 body 改放另一條執行緒）、F4（三條喚醒測試在 400 ms 逾時下證明不了喚醒，改長逾時）、F5（邊界大小的 `up` 斷言內容長度）、F6（補 `/wcp/attach/` 與非 GET 打 `/v`、`/wcp` 的 404）、F7（`MAX_THREADS = ViewerChannelRegistry.MAX_CHANNELS + 8`，唯一的產品碼改動）。
+          - 不修：F8（`dispose()` 順序不可觀測，順序本身正確）、F9（舊 JBR 對怪 header 可能直接關連線，`readNBytes` 仍是硬上限）、F10、F11（reviewer 查過 `raw()` 的容錯與堆疊判斷，沒有誤綠路徑）。
+          - **F1 不在這一刀修，記為已知問題**：JDK `HttpServer` 回應前會阻塞式排乾請求 body，沒有逾時（`maxReqTime` 預設 -1）。本機任何行程只要帶對 `Host`、宣告大 `Content-Length` 而不送 body，就能佔住一條工作執行緒直到自己斷線，24 次就癱瘓 viewer 的 HTTP 服務。B1 起就存在，所有路由都有，包含 404。不碰資料。`Connection: close` 實測無效；JVM 全域屬性不可靠。可行的修法是「無進度看門狗加 interrupt」（不能用牆鐘，`/w/` 大檔下載會超時；要排除 poll），另開一刀。**要不要做待使用者決定。**
+          - 修復輪 1 規格已寫好：`logs/m32/spec-B2b-fix1.md`。**還沒派**（context 過 150K，照規則不派新一輪 implementer）。
+        - **接手點（2026-11-17 第十個 session，context 過 150K 在此停）**：
+          - 狀態：沒有背景任務。index = B2b 第 1 批（已冷讀）。未 stage 只有 `PLAN.md`；`logs/m32/` 新增的檔案未追蹤（`spec-B2.md` 的 B2b 段是已追蹤檔的未 stage 修改）。沒有未冷讀的程式碼。
+          - 1. 派**新的** implementer 做 `logs/m32/spec-B2b-fix1.md`（背景）。
+          - 2. 交件後 `ps` 查殘留，`git --no-pager diff -- plugin` 存 `logs/m32/B2b-fix1.diff`，送冷讀第 2 輪（只審這批，說明第 1 輪看過什麼，要 mutation 清單）。報告用 memory「Subagent report is in its transcript」的方法代存 `B2b-review2.md`。有改就再送，直到尾段為空，每輪收斂後用路徑 `git add plugin/src`。
+          - 3. 收斂後 mutation：依 `B2b-review1-mutations.md`（加後續各輪）寫 `logs/m32/mut/table_b2b.py`（照 `table_b2a.py` 的形狀，可派 implementer 只新增這個檔），`MUT_TABLE=table_b2b python3 logs/m32/mut/run.py --check` 後背景跑整張表。M9 預期卡約 10 秒、M1 預期讀逾時，都算紅。修復輪 1 之後 M23、M34 應轉紅。跑的期間不動工作樹。
+          - 4. 整套閘門 `./dev/gate.sh`（輸出 `logs/m32/B2b-gate-1.log`），commit（訊息形狀照 `a5b001a`），push，看 CI。F3 的 RST 競態只有 Linux runner 驗得到，CI 要看這個類別。
+          - 5. 之後是 B2c（真的 hook JS）。規格還沒寫，要帶上決定 6 底下「給 B2c 規格」兩條。
+        - 2026-11-17 第十一個 session：接手點 1 已做，B2b 修復輪 1 的 implementer 已派出（背景）。改動會留在未 stage 的工作樹，**未冷讀**。測試 log `logs/m32/b2b-fix1-test-<n>.log`。交件後照接手點 2。
+        - B2b 修復輪 1 交件（兩次 BUILD SUCCESSFUL，`logs/m32/b2b-fix1-test-{1,2}.log`）。diff 存 `logs/m32/B2b-fix1.diff`（219 行，3 個檔，**unstaged、未冷讀**）。沒有殘留程序。與規格的差異：supersede 測試在 30 秒逾時下第二條 poll 不會自己結束，加了 `waitBlocked(1)` 與 `c.send(...)` 喚醒再斷言 200；F3 用 `raw()` 的新參數 `bodyOnSideThread` 實作。**冷讀第 2 輪已派出**（背景，只審這批，不跑 gradle，mutation 從 M38 起），報告代存 `logs/m32/B2b-review2.md` 與 `B2b-review2-mutations.md`。審查期間不動 `plugin/`。
+        - ✅ B2b 冷讀第 2 輪回來（`logs/m32/B2b-review2.md`，mutation M38–M51 存 `B2b-review2-mutations.md`，含第 1 輪清單的失效項：M1 → M38、M23 → M49、M34 → M41、M8 行號 +1）。沒有誤綠也沒有產品碼缺陷。修復輪 1 與 `B2b-fix1.diff` `cmp` 相同後已 `git add plugin/src`。決定：
+          - 修（主對話自己改，只動 `SurferHttpChannelRoutesTest.kt`）：F12(b)（supersede 測試的第二條 poll 斷言 `messages[0]`）、F14（`raw()` 加 `require(!(bodyOnSideThread && chunked))`）。
+          - 不修：F13（`+ 8` 的餘裕沒被測試鎖住，M40 存活；8 是設計選擇不是契約）、F15（F3 的防線在 macOS 驗不到，只能靠 CI）、F16（F5 抓不到中段替換，不是現實的失敗模式）、F17（POST 列與 GET 列部分重複，M50 證明有獨立價值）、措辭層級兩條（`live()`／`liveOn` 重複、三份自建 server 收尾）。
+          - 尾段 `logs/m32/B2b-fix2.diff`（淨改 4 行，改後 embedded 套件綠，`b2b-fix2-test-1.log`），**unstaged、未冷讀**。**冷讀第 3 輪已派出**（背景，只審尾段），報告代存 `logs/m32/B2b-review3.md`。回來沒東西要改就用路徑 `git add plugin/src`，接著照接手點 3 跑 mutation。
+        - ✅ B2b 冷讀第 3 輪（`logs/m32/B2b-review3.md`）：沒有要改的。尾段與 `B2b-fix2.diff` `cmp` 相同後已 `git add plugin/src`。**B2b 冷讀收斂**，index = 第 1 批＋修復輪 1＋尾段，沒有未冷讀的程式碼。第 3 輪追加 M52（`require` 會觸發）、M53（新內容斷言不是空轉），都是測試層 mutation。記錄不修：`require` 之後 `!chunked`／`side == null` 成了多餘條件（無害）；日後 chunked 測試若在 Linux 出現同型 RST flake，要先讓 side thread 支援 chunked。
+        - mutation 表 `logs/m32/mut/table_b2b.py` 的 implementer 已派出（背景，只新增這個檔，只跑 `--check`）。交件後主對話 `--check`，再背景跑整張表：`MUT_TABLE=table_b2b python3 logs/m32/mut/run.py b2b-mut.tsv`（結果 `logs/m32/b2b-mut.tsv`，逐條 log 在 `logs/m32/mut/out/`）。跑的期間不動工作樹。中斷時看 `logs/m32/mut/IN_PROGRESS` 與 `bak/`。
+        - ✅ B2b mutation（`logs/m32/b2b-mut.tsv`，表 `logs/m32/mut/table_b2b.py` 51 條）：**51 條全部符合預期**，43 紅、8 綠（M11 等價、M33、M35、M36、M37、M40＝F13 的 `+ 1`、M41b 對照組、M51＝F15 的 macOS 驗不到）。M1 由 M38 取代，M23＝M49、M34＝M41 各留一條，兩條都由存活轉紅。M42、M43、M44 紅，證明 `= withLongPoll { }` 寫法的測試方法有被 JUnit3 收集。跑完工作樹已還原（`git diff -- plugin` 為空），沒有殘留程序。implementer 照現況改寫的條目：M15、M18、M30、M36、M37（清單描述含糊或訊息字串已改）。
+        - 整套閘門已開跑（背景，`./dev/gate.sh`，輸出 `logs/m32/B2b-gate-1.log`）。綠了就 commit（訊息形狀照 `a5b001a`）、push、看 CI（F3 的 RST 競態要看 Linux runner 上的 `SurferHttpChannelRoutesTest`）。
+        - ✅ 整套閘門綠（`logs/m32/B2b-gate-1.log`，6 分 16 秒）。✅ commit `3ef5936`（M32 B2b），commit 訊息記了 F1 這個已知問題。
+        - **接手點（2026-11-17 第十一個 session，B2b 結案）**：
+          - 狀態：B2b 已 commit 並 push。沒有背景任務，沒有未冷讀的程式碼。
+          - 1. CI 結果見下一行；若這行之後沒有 CI 紀錄，先 `gh run list --commit <完整 SHA>` 查。紅的話失敗訊息在 artifact 的 test-results XML（memory「CI failure messages are in the artifact」），先看 `SurferHttpChannelRoutesTest.testUpSizeLimit`（F3 的 RST 競態）。
+          - 2. 下一刀 B2c（真的 hook JS）。規格還沒寫，接在 `logs/m32/spec-B2.md` 後面，要帶上決定 6 底下「給 B2c 規格」兩條（只呼叫一次 `ready`、全新頻道 `poll(0)` 不可用）。開工前先派 surveyor 測繪頁面端現況。
+          - 3. **待使用者決定**：F1（JDK `HttpServer` 排乾 body 沒有逾時，本機行程可佔住工作執行緒）要不要另開一刀做「無進度看門狗加 interrupt」。主對話建議 B2c 之後做。
+        - 交件後（以下為原訂流程，已被上面的接手點取代）：`ps` 查殘留、`git diff` 存 `logs/m32/B2b.diff`、送冷讀第 1 輪（要 mutation 清單，代存 `B2b-review1.md` 與 `B2b-review1-mutations.md`）。修復輪派新的 implementer。收斂後 mutation、整套閘門、commit、push、看 CI。
       1. (甲) 冷讀報告存 `logs/m32/flaky/review1.md`，處理發現；有改就把尾段再送冷讀，直到尾段為空。然後用路徑 `git add` 那個測試檔。
       2. (乙) 先 `ps` 確認 implementer 沒留程序，`git status` 看六個檔在不在，跑三個新測試類別確認綠。存 `logs/m32/B2a.diff`，送冷讀（要 mutation 清單，存 `logs/m32/B2a-review1-mutations.md`）。修復輪派新的 implementer。
       3. B2a 收斂後寫 B2b 派工規格（接在 `spec-B2.md` 後面），帶上 `survey-B2.md` 第 1、2、8 題的錨點與既有測試要改的三處（`SurferHttpServerTest.kt:388-400`）。
