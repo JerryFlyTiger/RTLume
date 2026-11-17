@@ -7894,7 +7894,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
         - **接手點（2026-11-17 第十一個 session，B2b 結案）**：
           - 狀態：B2b 已 commit 並 push。沒有背景任務，沒有未冷讀的程式碼。
           - 1. CI 結果見下一行；若這行之後沒有 CI 紀錄，先 `gh run list --commit <完整 SHA>` 查。紅的話失敗訊息在 artifact 的 test-results XML（memory「CI failure messages are in the artifact」），先看 `SurferHttpChannelRoutesTest.testUpSizeLimit`（F3 的 RST 競態）。
-          - 2. 下一刀 B2c（真的 hook JS）。規格還沒寫，接在 `logs/m32/spec-B2.md` 後面，要帶上決定 6 底下「給 B2c 規格」兩條（只呼叫一次 `ready`、全新頻道 `poll(0)` 不可用）。開工前先派 surveyor 測繪頁面端現況。
+          - ✅ CI run `43994255876` 綠（head `f6e662d`，涵蓋 `3ef5936`）。CI 綠的時候不上傳 artifact，拿不到各類別通過數。F3 的 RST 競態只算「Linux 上跑過一次沒出事」，單次綠沒有統計力；之後 CI 若在 `testUpSizeLimit` 或 `testUpChunkedOverLimitIs413` 偶發紅，先想到這條（chunked 那條沒有 side thread，見第 3 輪記錄）。
+          - 2. 下一刀 B2c（真的 hook JS：頁面端迴圈與靜態檢查，動 `RtlumeSurferHttpServer.kt` 的 `HOOK_JS` 與 Rewriter 測試）。規格還沒寫，接在 `logs/m32/spec-B2.md` 後面。寫之前讀：`survey-B2.md` 第 3 節（hook）與第 7 節（spike 事實）、`spec-B2.md` 開頭的設計決定（特別是決定 6 底下「給 B2c 規格」兩條：只呼叫一次 `ready`、全新頻道 `poll(0)` 不可用）、B2b 段的路由契約（`spec-B2.md` 第 282–350 行）。既有測繪應該夠用，缺頁面端細節時才補派 surveyor。這一行的 PLAN commit 只在本機，隨 B2c 一起 push。
           - 3. **待使用者決定**：F1（JDK `HttpServer` 排乾 body 沒有逾時，本機行程可佔住工作執行緒）要不要另開一刀做「無進度看門狗加 interrupt」。主對話建議 B2c 之後做。
         - 交件後（以下為原訂流程，已被上面的接手點取代）：`ps` 查殘留、`git diff` 存 `logs/m32/B2b.diff`、送冷讀第 1 輪（要 mutation 清單，代存 `B2b-review1.md` 與 `B2b-review1-mutations.md`）。修復輪派新的 implementer。收斂後 mutation、整套閘門、commit、push、看 CI。
       1. (甲) 冷讀報告存 `logs/m32/flaky/review1.md`，處理發現；有改就把尾段再送冷讀，直到尾段為空。然後用路徑 `git add` 那個測試檔。
