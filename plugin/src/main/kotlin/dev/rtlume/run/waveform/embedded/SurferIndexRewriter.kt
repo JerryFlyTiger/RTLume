@@ -50,6 +50,8 @@ object SurferIndexRewriter {
         if (markersLeft != 1) return Result.Failed("hook marker appears $markersLeft times after stripping, expected 1")
         // The hook sits inside a module script: it must not be able to end that script early.
         if (hookJs.contains("</script", ignoreCase = true)) return Result.Failed("hook contains '</script'")
+        // '<!--' followed by '<script' puts the parser in the double-escaped state, where '</script>' no longer ends the script.
+        if (hookJs.contains("<!--")) return Result.Failed("hook contains '<!--'")
 
         // Plain string replace: '$' and '\' in hookJs have no special meaning.
         val result = stripped.replace(HOOK_MARKER, hookJs)

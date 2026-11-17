@@ -49,6 +49,12 @@ class RtlumeSurferHttpServer : Disposable {
 
     companion object {
         private val LOG = Logger.getInstance(RtlumeSurferHttpServer::class.java)
-        const val HOOK_JS = "/* rtlume hook: B2 */"
+
+        /** The page-side hook, loaded from `rtlume/surfer-hook.js`. A missing resource fails the index request with 500. */
+        val HOOK_JS: String by lazy {
+            val stream = RtlumeSurferHttpServer::class.java.getResourceAsStream("/rtlume/surfer-hook.js")
+                ?: throw IllegalStateException("resource /rtlume/surfer-hook.js is missing")
+            stream.use { String(it.readAllBytes(), Charsets.UTF_8) }
+        }
     }
 }

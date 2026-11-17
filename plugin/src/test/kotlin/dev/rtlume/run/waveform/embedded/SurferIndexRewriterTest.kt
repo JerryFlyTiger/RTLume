@@ -70,6 +70,15 @@ class SurferIndexRewriterTest : TestCase() {
         assertNotNull(SurferIndexRewriter.rewrite(html, "a<script>b"))
     }
 
+    fun testHookContainingHtmlCommentOpenFails() {
+        val r = SurferIndexRewriter.rewriteChecked(html, "a<!--b")
+        assertTrue(r is SurferIndexRewriter.Result.Failed)
+        assertTrue((r as SurferIndexRewriter.Result.Failed).reason, r.reason.contains("<!--"))
+        assertNotNull(SurferIndexRewriter.rewrite(html, "a<!-b"))
+        assertNotNull(SurferIndexRewriter.rewrite(html, "a!--b"))
+        assertNotNull(SurferIndexRewriter.rewrite(html, "a--b"))
+    }
+
     fun testHookContainingForbiddenWordFails() {
         assertNull(SurferIndexRewriter.rewrite(html, "var x = 'goatcounter';"))
         assertNull(SurferIndexRewriter.rewrite(html, "var x = 'gc.zgo.at';"))
