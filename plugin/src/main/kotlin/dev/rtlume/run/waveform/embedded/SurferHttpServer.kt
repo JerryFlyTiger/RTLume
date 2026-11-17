@@ -1,5 +1,8 @@
 package dev.rtlume.run.waveform.embedded
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 import com.intellij.openapi.diagnostic.Logger
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -21,14 +24,19 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Loopback-only HTTP server for the embedded Surfer viewer (architect.md section 5): the Surfer
- * dist under `/surfer/` and registered waveform files under `/w/<token>/<basename>`.
- * No viewer channel, attach or Range support yet; those paths answer 404.
+ * Loopback-only HTTP server for the embedded Surfer viewer (architect.md section 5):
+ *  - `GET|HEAD /surfer/...`: the Surfer dist; `GET|HEAD /w/<token>/<basename>`: registered waveform files.
+ *  - `GET /v/<vt>/poll?after=N`: long poll of the viewer channel; `POST /v/<vt>/up|ready|log`: page to IDE.
+ *  - `POST /wcp/attach?port=P` with `X-Rtlume-Token`: one-shot attach for the shim (no Origin allowed).
+ *
+ * Each route checks its own method. Unknown paths answer 404 whatever the method. No Range support.
  */
 class SurferHttpServer(
     private val distRoot: () -> Path?,
     private val registry: WaveFileRegistry,
     private val hookJs: () -> String,
+    private val channels: ViewerChannelRegistry,
+    private val attach: AttachRegistry,
 ) {
 
     private var server: HttpServer? = null
@@ -42,6 +50,9 @@ class SurferHttpServer(
     @Volatile
     var boundAddress: InetSocketAddress? = null
         private set
+
+    /** Counts exchanges that ended in the `Throwable` branch of [handle]; for tests. */
+    internal val handlerFailures = AtomicInteger()
 
     val origin: String? get() = port?.let { "http://127.0.0.1:$it" }
 
@@ -91,6 +102,7 @@ class SurferHttpServer(
             LOG.debug("Surfer HTTP client I/O ended for ${ex.requestMethod} ${routeLabel(ex)}: ${e.javaClass.simpleName}")
             tryRespond500(ex)
         } catch (e: Throwable) {
+            handlerFailures.incrementAndGet()
             LOG.warn("Surfer HTTP handler failed for ${ex.requestMethod} ${routeLabel(ex)}", e)
             tryRespond500(ex)
         } finally {
@@ -112,6 +124,8 @@ class SurferHttpServer(
         return when {
             p == "/surfer" || p.startsWith("/surfer/") -> "/surfer"
             p == "/w" || p.startsWith("/w/") -> "/w"
+            p == "/v" || p.startsWith("/v/") -> "/v"
+            p == "/wcp" || p.startsWith("/wcp/") -> "/wcp"
             else -> "(other)"
         }
     }
@@ -126,16 +140,140 @@ class SurferHttpServer(
         if (origins != null && origins.size > 1) return respondEmpty(ex, 403)
         val originHeader = origins?.firstOrNull()
         if (originHeader != null && originHeader != "http://$host") return respondEmpty(ex, 403)
-        val head = ex.requestMethod == "HEAD"
-        if (!head && ex.requestMethod != "GET") return respondEmpty(ex, 405)
+        val method = ex.requestMethod
+        val head = method == "HEAD"
+        val readOnly = head || method == "GET"
 
         val rawPath = ex.requestURI.rawPath ?: return respondEmpty(ex, 404)
         when {
             rawPath == "/surfer" -> respondEmpty(ex, 404)
-            rawPath.startsWith("/surfer/") -> serveSurfer(ex, rawPath.removePrefix("/surfer/"), head)
-            rawPath.startsWith("/w/") -> serveWave(ex, rawPath.removePrefix("/w/"), head)
+            rawPath.startsWith("/surfer/") ->
+                if (readOnly) serveSurfer(ex, rawPath.removePrefix("/surfer/"), head) else respondEmpty(ex, 405)
+            rawPath.startsWith("/w/") ->
+                if (readOnly) serveWave(ex, rawPath.removePrefix("/w/"), head) else respondEmpty(ex, 405)
+            rawPath.startsWith("/v/") -> routeViewer(ex, rawPath.removePrefix("/v/"), method, originHeader)
+            rawPath == "/wcp/attach" -> serveAttach(ex, method, originHeader)
             else -> respondEmpty(ex, 404)
         }
+    }
+
+    /** `/v/<vt>/<action>`: exactly two segments after the prefix. The vt is not decoded. */
+    private fun routeViewer(ex: HttpExchange, rest: String, method: String, originHeader: String?) {
+        val parts = rest.split("/")
+        if (parts.size != 2) return respondEmpty(ex, 404)
+        val action = parts[1]
+        val allowed = when (action) {
+            "poll" -> "GET"
+            "up", "ready", "log" -> "POST"
+            else -> return respondEmpty(ex, 404)
+        }
+        if (method != allowed) return respondEmpty(ex, 405)
+        if (method == "POST" && originHeader == null) return respondEmpty(ex, 403)
+        val channel = channels.get(parts[0]) ?: return respondEmpty(ex, 404)
+        when (action) {
+            "poll" -> servePoll(ex, channel)
+            "ready" -> {
+                val base = channel.ready()
+                respondJson(ex, """{"after":$base}""")
+            }
+            "up" -> {
+                val text = readText(ex, MAX_UP_BYTES) ?: return
+                channel.up(text)
+                respondEmpty(ex, 204)
+            }
+            else -> {
+                val text = readText(ex, MAX_LOG_BYTES) ?: return
+                channel.log(text)
+                respondEmpty(ex, 204)
+            }
+        }
+    }
+
+    private fun servePoll(ex: HttpExchange, channel: ViewerChannel) {
+        val query = ex.requestURI.rawQuery
+        if (query == null || !POLL_QUERY.matches(query)) return respondEmpty(ex, 400)
+        val after = query.removePrefix("after=").toLong()
+        val result = try {
+            channel.poll(after)
+        } catch (e: InterruptedException) {
+            // stop() interrupts blocked polls; that is an orderly end, not a handler failure.
+            LOG.debug("Surfer HTTP poll interrupted")
+            try {
+                respondEmpty(ex, 503)
+            } catch (_: Throwable) {
+                // peer gone or headers already sent
+            }
+            return
+        }
+        when (result) {
+            is ViewerChannel.PollResult.Messages -> {
+                val arr = JsonArray()
+                result.messages.forEach { arr.add(JsonPrimitive(it)) }
+                val obj = JsonObject()
+                obj.addProperty("next", result.next)
+                obj.add("messages", arr)
+                respondJson(ex, obj.toString())
+            }
+            ViewerChannel.PollResult.Superseded -> respondEmpty(ex, 409)
+            ViewerChannel.PollResult.Closed -> respondEmpty(ex, 404)
+        }
+    }
+
+    /**
+     * Reads a bounded, non-empty, strictly UTF-8 request body. Answers 413 or 400 itself and
+     * returns null in those cases.
+     */
+    private fun readText(ex: HttpExchange, limit: Int): String? {
+        val declared = ex.requestHeaders.getFirst("Content-Length")?.trim()?.toLongOrNull()
+        if (declared != null && declared > limit) {
+            respondEmpty(ex, 413)
+            return null
+        }
+        val bytes = ex.requestBody.readNBytes(limit + 1)
+        if (bytes.size > limit) {
+            respondEmpty(ex, 413)
+            return null
+        }
+        if (bytes.isEmpty()) {
+            respondEmpty(ex, 400)
+            return null
+        }
+        return try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes)).toString()
+        } catch (e: CharacterCodingException) {
+            respondEmpty(ex, 400)
+            null
+        }
+    }
+
+    private fun serveAttach(ex: HttpExchange, method: String, originHeader: String?) {
+        if (method != "POST") return respondEmpty(ex, 405)
+        if (originHeader != null) return respondEmpty(ex, 403)
+        val tokens = ex.requestHeaders["X-Rtlume-Token"]
+        if (tokens == null || tokens.size != 1) return respondEmpty(ex, 403)
+        val query = ex.requestURI.rawQuery
+        if (query == null || !PORT_QUERY.matches(query)) return respondEmpty(ex, 400)
+        val port = query.removePrefix("port=").toInt()
+        if (port !in 1..65535) return respondEmpty(ex, 400)
+        val answer = when (attach.attach(tokens[0], port)) {
+            AttachRegistry.Result.UNKNOWN_TOKEN -> return respondEmpty(ex, 403)
+            AttachRegistry.Result.EMBEDDED -> "embedded"
+            AttachRegistry.Result.EXTERNAL -> "external"
+        }
+        respondBody(ex, "text/plain; charset=utf-8", answer)
+    }
+
+    private fun respondJson(ex: HttpExchange, json: String) = respondBody(ex, "application/json", json)
+
+    private fun respondBody(ex: HttpExchange, type: String, text: String) {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        commonHeaders(ex)
+        ex.responseHeaders.set("Content-Type", type)
+        ex.sendResponseHeaders(200, bytes.size.toLong())
+        ex.responseBody.use { it.write(bytes) }
     }
 
     private enum class Kind { INDEX, SW, STATIC, NOT_FOUND }
@@ -299,7 +437,12 @@ class SurferHttpServer(
     companion object {
         private val LOG = Logger.getInstance(SurferHttpServer::class.java)
         const val THREAD_PREFIX = "RTLume Surfer HTTP"
-        private const val MAX_THREADS = 8
+        // Each channel can hold one blocked poll; keep 8 threads for all other requests.
+        private const val MAX_THREADS = ViewerChannelRegistry.MAX_CHANNELS + 8
+        internal const val MAX_UP_BYTES = 1_048_576
+        internal const val MAX_LOG_BYTES = 4096
+        private val POLL_QUERY = Regex("after=[0-9]{1,18}")
+        private val PORT_QUERY = Regex("port=[0-9]{1,5}")
         internal const val COPY_BUFFER = 64 * 1024
 
         /**

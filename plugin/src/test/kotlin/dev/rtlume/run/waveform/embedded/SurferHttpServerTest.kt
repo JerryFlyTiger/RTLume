@@ -41,7 +41,7 @@ class SurferHttpServerTest : TestCase() {
         outside = tmp.resolve("outside-secret.txt")
         Files.writeString(outside, "SECRET")
         dirRoot = dist
-        server = SurferHttpServer({ dirRoot }, registry, { "/* HOOK */" })
+        server = SurferHttpServer({ dirRoot }, registry, { "/* HOOK */" }, ViewerChannelRegistry(), AttachRegistry())
         port = server.start()
     }
 
@@ -392,11 +392,23 @@ class SurferHttpServerTest : TestCase() {
     }
 
     fun testUnroutedPathsAre404() {
-        for (t in listOf("/", "/v/x/poll", "/wcp/attach", "/wcp/attach?port=1", "/surfer", "/w", "/w/")) {
+        for (t in listOf("/", "/v/x/poll", "/surfer", "/w", "/w/", "/v", "/v/", "/wcp", "/wcp/attach/", "/wcp/attach/x", "/nope")) {
             assertStatus(404, get(t))
         }
-        // POST is refused on method before routing.
-        assertStatus(405, raw("POST", "/wcp/attach?port=1", extra = listOf("Content-Length: 0")))
+        // An unknown path is 404 whatever the method.
+        for (m in listOf("POST", "PUT", "DELETE")) {
+            for (t in listOf("/", "/nope", "/surfer")) {
+                assertStatus(404, raw(m, t, extra = listOf("Content-Length: 0")))
+            }
+        }
+        for (t in listOf("/v", "/v/", "/wcp", "/wcp/attach/")) {
+            assertStatus(404, raw("POST", t, extra = listOf("Content-Length: 0")))
+        }
+    }
+
+    fun testWaveRouteRejectsOtherMethodsWith405() {
+        assertStatus(405, raw("POST", "/w/abc/x.vcd", extra = listOf("Content-Length: 0")))
+        assertStatus(405, raw("DELETE", "/w/abc/x.vcd"))
     }
 
     fun testMalformedPercentEncodingIsRejectedByJdkWith400() {

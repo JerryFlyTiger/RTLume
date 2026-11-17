@@ -10,10 +10,15 @@ class RtlumeSurferHttpServer : Disposable {
 
     val registry = WaveFileRegistry()
 
+    val channels = ViewerChannelRegistry()
+    val attach = AttachRegistry()
+
     private val server = SurferHttpServer(
         distRoot = SurferDistLocator::current,
         registry = registry,
         hookJs = { HOOK_JS },
+        channels = channels,
+        attach = attach,
     )
 
     private var disposed = false
@@ -38,6 +43,7 @@ class RtlumeSurferHttpServer : Disposable {
     @Synchronized
     override fun dispose() {
         disposed = true
+        channels.closeAll()
         server.stop()
     }
 

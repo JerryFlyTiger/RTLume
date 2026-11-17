@@ -110,7 +110,7 @@ class ViewerChannel internal constructor(
 
     @Throws(InterruptedException::class)
     fun poll(requested: Long): PollResult {
-        require(requested >= 0) { "after must be >= 0: $requested" }
+        require(requested >= 0) { "requested must be >= 0: $requested" }
         lock.lockInterruptibly()
         try {
             if (closed) return PollResult.Closed

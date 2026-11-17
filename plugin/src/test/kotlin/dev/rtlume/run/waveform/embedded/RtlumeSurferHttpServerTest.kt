@@ -19,6 +19,21 @@ class RtlumeSurferHttpServerTest : TestCase() {
         }
     }
 
+    fun testDisposeClosesChannels() {
+        val s = RtlumeSurferHttpServer()
+        service = s
+        assertNotNull(s.ensureStarted())
+        val listener = object : ViewerChannel.Listener {
+            override fun onReady(vt: String) {}
+            override fun onMessage(vt: String, json: String) {}
+            override fun onLog(vt: String, text: String) {}
+        }
+        val channel = s.channels.open(listener)!!
+        assertFalse(channel.isClosed)
+        s.dispose()
+        assertTrue(channel.isClosed)
+    }
+
     fun testStartDisposeAndPortClosed() {
         val s = RtlumeSurferHttpServer()
         service = s
