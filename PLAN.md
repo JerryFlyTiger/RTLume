@@ -7949,6 +7949,25 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
             - 2. 先看 `logs/m32/survey-F1.md` 在不在。在就直接用；不在就派 surveyor 測繪 `plugin/src/main/kotlin/dev/rtlume/run/waveform/embedded/SurferHttpServer.kt` 讀 body 的路徑（哪些路由讀 body、上限與 413 的處理、工作執行緒池、`stop()` 怎麼收、既有測試 `SurferHttpChannelRoutesTest.kt` 裡 `raw()`／`bodyOnSideThread` 的用法），報告由主對話從 transcript 代存到 `logs/m32/survey-F1.md`。
             - 3. 規格寫 `logs/m32/spec-F1.md`。寫之前讀 `logs/m32/B2b-review1.md` 的 F1 段與 `spec-B2.md` 第 282–350 行（路由契約）。之後照慣例：implementer → 冷讀迴圈 → mutation → 閘門 → commit → push → 看 CI。
             - B3（JCEF 裡實跑 hook）要驗的三件事仍在：boot 段在真的 JCEF 執行、`onLoadEnd` 之前 `start_wcp()`、同源 POST `fetch` 帶不帶 `Origin`。
+          - ✅ F1 測繪回來，存 `logs/m32/survey-F1.md`（9 節，帶 `file:line`）。context 到 150K，規格留給下一個 session。
+          - **接手點（2026-11-18 第十三個 session，context 過 150K 在此停；取代上面那個接手點的第 2、3 步）**：
+            - 狀態：全部已 commit、push。沒有背景任務，沒有未冷讀的程式碼。
+            - 下一步：寫 `logs/m32/spec-F1.md`，然後 implementer → 冷讀迴圈 → mutation → 閘門 → commit → push → 看 CI。
+            - 寫之前讀：`logs/m32/survey-F1.md`（全部）、`logs/m32/B2b-review1.md` 第 14–41 行（F1 原始記錄與 JDK 事實）、`SurferHttpServer.kt` 的 `handle`（97–111）、`readText`（226–250）、`respondEmpty`／`respondBody`。
+            - 測繪確認的事實：
+              - 範圍是**全路由**，不只 `up`／`log`。任何回應（含 404 的 `POST /nope`）都會在 `sendResponseHeaders(code, -1)` 或 `ex.close()` 裡排乾 body。只要 `Host` 正確就能觸發。
+              - 另一個變體：`up`／`log` 的 `readNBytes` 在 body 送一半就停時阻塞（需要 vt 加 Origin）。
+              - 池 24 條、無界佇列，poll 合法佔最多 16 條，所以約 8 條卡住的連線就能讓其他請求排隊。
+              - 產品碼沒有任何每請求的狀態表、排程器或執行緒登記。
+              - poll 被 interrupt 會回 503 且不重設 interrupt 旗標（`S:198-206`）。
+              - 沒有任何既有測試能觀察「工作執行緒卡在排乾」。`raw()` 的 `headersOnly` 加 `extra` 帶假的 `Content-Length` 可以造出這個情況（`T:384-390`）。
+            - 主對話的設計草案（**是我的想法，還沒驗證，寫規格時要先查證**）：
+              - `handle` 進出時登記「執行緒＋階段＋進入時間」。階段：讀 body、送回應與 close（JDK 排乾在這裡）、poll（豁免）、寫回應 body。
+              - 一條 daemon 排程執行緒定期掃，超時就 interrupt 那條工作執行緒。
+              - 「讀 body」與「排乾」兩個階段的資料量都有上限（1 MiB、64 KiB），可以用該階段的牆鐘時間當無進度判定。R1 說不能用牆鐘是指 `/w/` 大檔下載，那是「寫回應 body」階段：要嘛以寫出的位元組當進度，要嘛這一刀先豁免並記錄。
+              - 競態要處理：interrupt 必須在持鎖確認「還在同一個階段」時才發；`handle` 結尾要清掉 interrupt 旗標，不然會帶回池裡誤傷下一個請求或下一次 poll。
+              - 開工前先做 spike（測試 JVM 內）：對卡在排乾的工作執行緒 interrupt 是否有效（R1 的實測是獨立 JDK 21 程式，不是 IDE 的 JBR）；interrupt 之後 `ex.close()` 會不會再丟例外、連線怎麼收；`stop()` 的 `shutdownNow` 對卡在排乾的執行緒有沒有效。
+              - 這是跨整個伺服器的機制，規格定案前可以考慮先給 architect 看一次設計。
           - （原訂流程）C1 的 implementer 已派出（背景）。改動留在未 stage 的工作樹，**未冷讀**。測試 log `logs/m32/b2c1-test-<n>.log`。交件後：`ps` 查殘留 → 派 C2（新的 implementer）→ C1＋C2 整批 `git diff` 存 `logs/m32/B2c.diff` 送冷讀第 1 輪（要 mutation 清單，代存 `B2c-review1.md`、`B2c-review1-mutations.md`）→ 修復輪派新的 implementer → 收斂後 mutation、整套閘門、commit、push、看 CI（CI 上 `node` 在不在要看這次）。
         - 交件後（以下為原訂流程，已被上面的接手點取代）：`ps` 查殘留、`git diff` 存 `logs/m32/B2b.diff`、送冷讀第 1 輪（要 mutation 清單，代存 `B2b-review1.md` 與 `B2b-review1-mutations.md`）。修復輪派新的 implementer。收斂後 mutation、整套閘門、commit、push、看 CI。
       1. (甲) 冷讀報告存 `logs/m32/flaky/review1.md`，處理發現；有改就把尾段再送冷讀，直到尾段為空。然後用路徑 `git add` 那個測試檔。
