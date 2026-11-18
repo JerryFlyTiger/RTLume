@@ -7897,6 +7897,59 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
           - ✅ CI run `43994255876` 綠（head `f6e662d`，涵蓋 `3ef5936`）。CI 綠的時候不上傳 artifact，拿不到各類別通過數。F3 的 RST 競態只算「Linux 上跑過一次沒出事」，單次綠沒有統計力；之後 CI 若在 `testUpSizeLimit` 或 `testUpChunkedOverLimitIs413` 偶發紅，先想到這條（chunked 那條沒有 side thread，見第 3 輪記錄）。
           - 2. 下一刀 B2c（真的 hook JS：頁面端迴圈與靜態檢查，動 `RtlumeSurferHttpServer.kt` 的 `HOOK_JS` 與 Rewriter 測試）。規格還沒寫，接在 `logs/m32/spec-B2.md` 後面。寫之前讀：`survey-B2.md` 第 3 節（hook）與第 7 節（spike 事實）、`spec-B2.md` 開頭的設計決定（特別是決定 6 底下「給 B2c 規格」兩條：只呼叫一次 `ready`、全新頻道 `poll(0)` 不可用）、B2b 段的路由契約（`spec-B2.md` 第 282–350 行）。既有測繪應該夠用，缺頁面端細節時才補派 surveyor。這一行的 PLAN commit 只在本機，隨 B2c 一起 push。
           - 3. **待使用者決定**：F1（JDK `HttpServer` 排乾 body 沒有逾時，本機行程可佔住工作執行緒）要不要另開一刀做「無進度看門狗加 interrupt」。主對話建議 B2c 之後做。
+        - 2026-11-17 第十二個 session（使用者 /clear 後說「請繼續」）：照接手點 2。
+          - ✅ B2c 規格寫在 `logs/m32/spec-B2.md` 第 446 行起（「B2c 規格」的 7 個決定＋C1、C2 兩份派工規格）。重點：
+            - hook 搬到資源檔 `plugin/src/main/resources/rtlume/surfer-hook.js`，分前段（純函式 `rtlumeVtFromHash`、`rtlumeBridge(env)`）與 boot 段，用 `/*RTLUME_BOOT*/` 隔開。
+            - Rewriter 加「hook 含 `<!--` 就失敗」。
+            - 行為測試用真的 JS 引擎跑（本機 macOS 內建 `jsc`，CI 用 `node`；都沒有就失敗不跳過）。本機沒有 `node`。
+            - 留給 B3 驗的三件事：boot 段沒被執行過；在 hook 位置（`onLoadEnd` 之前）直接 `start_wcp()` 沒實測；JCEF 同源 POST `fetch` 帶不帶 `Origin`。
+          - 拆兩次派工，依序：C1（hook JS、資源載入、Rewriter 檢查、靜態測試）→ C2（harness 與 `SurferHookJsBehaviorTest`）。
+          - ✅ C1 交件（`surfer-hook.js` 205 行、`HOOK_JS` 改 lazy 讀資源、Rewriter `<!--` 檢查、`SurferHookJsTest` 8 條；`b2c1-test-1.log` 綠）。C1 自己選的行為（規格沒寫）：up 收到預期外狀態就記 log 丟掉；poll 的 404／409 停止不記 log；log 內容的 vt 換成 `<vt>`；up 退避只在 204 歸零。主對話接受。
+          - ✅ C2 交件（`plugin/src/test/resources/surfer-hook/harness.js` 507 行、`SurferHookJsBehaviorTest` 19 個方法涵蓋情境 1–20，情境 21 是每個情境收尾的共用斷言；用 `jsc` 跑；`b2c2-test-1.log` 綠；沒改產品碼）。`node` 那條路本機沒實測。
+          - 整批 diff 存 `logs/m32/B2c.diff`（950 行，含未追蹤檔），全部 unstaged、**未冷讀**。**冷讀第 1 輪已派出**（背景）。報告代存 `logs/m32/B2c-review1.md`，mutation 清單代存 `logs/m32/B2c-review1-mutations.md`。審查期間不動工作樹。
+          - ✅ 冷讀第 1 輪回來：`logs/m32/B2c-review1.md`（T1–T14 測試防禦力、F1–F7 hook 加固）、mutation 清單 `logs/m32/B2c-review1-mutations.md`（H1–H66、R1–R12）。結論：hook 邏輯沒有找到會改變正常行為的 bug，和伺服器契約對得上；問題集中在測試有洞（boot 段沒被執行、`start_wcp` 的 await、ready 狀態碼、批次中途停止等改壞也全綠）。
+          - 主對話的處置：
+            - 修：T1–T8、T10、T12、T13、T14、T9 的三筆 log 斷言、F1（`clean` 不丟例外）、F2（`env.sleep` 失敗就停）、F3（log 清掉 `/w/<token>/`）、F4（停止原因的 log 不受額度限制，一般 log 降為 19 筆）。
+            - 不修：F5（伺服器不會回 `next === after` 加非空 messages）、F6（停止後的 log 無害）、F7（ready 不重試是決定 6 的 N6）、T9 的冗餘停止檢查與等價變異、T11（`jsc` 忽略 unhandled rejection，等 CI 的 `node` 結果）。
+          - **接手點（2026-11-17 第十二個 session，context 過 150K 在此停）**：
+            - 狀態：第 1 輪審過的整批已 stage（`git add plugin/src`）。工作樹除 `PLAN.md` 外沒有未 stage 的改動。沒有背景任務。**修復第 1 輪還沒派出。**
+            - 1. 派新的 implementer（背景）做 `logs/m32/spec-B2c-fix1.md`（自足的派工規格，派工訊息只要指向它）。改動留在未 stage 的工作樹。
+            - 2. 交件後：`ps` 查殘留 → `git diff`（含未追蹤檔）存 `logs/m32/B2c-fix1.diff` → **先不要 `git add`** → 尾段送冷讀第 2 輪（只審尾段，說明第 1 輪看過什麼；特別點出 hook 的 F1–F4 改動與 boot 煙霧測試是新的），報告代存 `logs/m32/B2c-review2.md`。回來後才 `git add plugin/src`。有改就再一輪，直到尾段為空。
+            - 3. 收斂後 mutation：照 `B2c-review1-mutations.md` 加第 2 輪的清單，派 implementer 寫 `logs/m32/mut/table_b2c.py`（照 `table_b2b.py` 的形狀，只跑 `--check`），主對話背景跑 `MUT_TABLE=table_b2c python3 logs/m32/mut/run.py b2c-mut.tsv`。清單裡標「預期存活」而修復輪已補情境的（H1、H5、H13、H15、H24a、H46、H47、H48b、H54、H61、H63–H65、R4、H3、H49、H57）應該轉紅。
+            - 4. 整套閘門 `./dev/gate.sh > logs/m32/B2c-gate-1.log`（背景）→ commit（訊息形狀照 `3ef5936`）→ push（連同本機的 `380d223`）→ 看 CI。CI 是第一次用 `node` 跑 harness，紅的話先看 `SurferHookJsBehaviorTest`（引擎找不到、或 T11 的 unhandled rejection）。
+            - 5. ✅ **使用者 2026-11-18 決定**：F1（B2b 的，JDK `HttpServer` 排乾 body 沒有逾時）另開一刀做「無進度看門狗加 interrupt」，排在 B2c commit、CI 綠之後。開工前先派 surveyor 看 `SurferHttpServer.kt` 讀 body 的路徑，再寫規格。
+          - 2026-11-18 第十三個 session（使用者 /clear 後說「請繼續」）：接手點 1 已做，B2c 修復第 1 輪的 implementer 已派出（背景）。改動會留在未 stage 的工作樹，**未冷讀**。交件後照接手點 2。
+          - ✅ B2c 修復第 1 輪交件（A–D 全做，`logs/m32/b2c-fix1-test-1.log` 紅 2 條是新情境自己寫錯，修後 `b2c-fix1-test-2.log` BUILD SUCCESSFUL）。尾段存 `logs/m32/B2c-fix1.diff`（512 行，5 個檔，**unstaged、未冷讀**）。沒有殘留程序。implementer 自己決定的：F3 情境用另一組 token hex（`VT` 會先被換成 `<vt>`）；log 為 0 的斷言放 s10；boot 情境甲用「包含」比對不比順序；新增 s26（up 回 403）。沒用變異驗過的：T13、T14 的 `x#vt=`、T10。boot 測試的 `node` 分支本機沒跑過。**冷讀第 2 輪已派出**（背景，只審尾段），報告代存 `logs/m32/B2c-review2.md`，mutation 清單 `B2c-review2-mutations.md`。審查期間不動 `plugin/`。回來沒東西要改才 `git add plugin/src`。
+          - ✅ 冷讀第 2 輪回來（`logs/m32/B2c-review2.md`，mutation 清單 `B2c-review2-mutations.md`，H67–H115）：hook 的 F1–F4 沒有 bug，沒有空轉通過的情境，R2-1 到 R2-6 都是低嚴重度。reviewer 在 scratchpad 用 `jsc` 實跑約 40 個 hook 變異與 9 個 boot 變異。尾段與 `B2c-fix1.diff` `cmp` 相同後已 `git add plugin/src`。
+            - 修（只動測試）：R2-1（s30 放兩個 token，守住 regex 的 `g`）、R2-2（boot 情境甲加 `start_wcp`、`surfer loaded` 各出現一次，且行的集合剛好是那五行）、R2-3（s28:handle 斷言 log 含 `<unprintable>`）。
+            - 不修：R2-4（`/w/<token>` 沒有結尾斜線時不遮；`WaveUrlMapper` 發出的 URL 一律有結尾斜線，規格就是這個形狀）、R2-5（exit code 斷言多半被合併的 stderr 先抓到，無害，不算已用變異證明的防線）、R2-6（s29 的 `calls.length <= 5` 不獨立，真正的防線是 `polls === 1`，已實跑會紅）。
+            - mutation 注意：H112 不執行（熱迴圈燒 60 秒）；H77、H111 是等價或不可觀測；H68、H73、H110 在修復第 2 輪後應轉紅。
+            - **修復第 2 輪已派出**（新 implementer，背景，只動 `harness.js` 與 `SurferHookJsBehaviorTest.kt`）。改動留在未 stage 的工作樹，**未冷讀**。交件後存 `logs/m32/B2c-fix2.diff`，送冷讀第 3 輪（只審尾段，報告代存 `B2c-review3.md`）。
+          - ✅ B2c 修復第 2 輪交件。implementer 用完 3 輪 gradle 的上限後停損（第 4 輪被權限分類器擋下，它沒有繞過）；最後一版由主對話跑 `logs/m32/b2c-fix2-test-4.log`，BUILD SUCCESSFUL。尾段存 `logs/m32/B2c-fix2.diff`（只動 `harness.js` 與 `SurferHookJsBehaviorTest.kt`，**unstaged、未冷讀**）。沒有殘留程序。
+            - 與規格的差異：s30 放**三個** token 不是兩個。原因：hook 的 `clean` 會套用兩次（`surfer-hook.js:185` 的 `clean(e)`，加上 log 函式內再 `clean(text)`），拿掉 `g` 後兩次各換一個，兩個 token 的訊息剛好被換光，變異存活（implementer 實測）。三個才殺得掉。
+            - s28 的 `sc` 變體沒加 `<unprintable>` 斷言（那條路不經過 `clean` 的 catch）。
+            - R2-2 的 Kotlin 新斷言沒在變異下實跑，只對 jsc 的變異輸出做推論（`start_wcp` 出現 2 次）。
+            - **冷讀第 3 輪已派出**（背景，只審尾段），報告代存 `logs/m32/B2c-review3.md`。審查期間不動 `plugin/`。
+          - ✅ 冷讀第 3 輪回來（`logs/m32/B2c-review3.md`）：沒有要擋 commit 的。H73、H68、H110 實跑或實證轉紅。「`clean` 套兩次」的說法查證成立；沒有只 clean 一次又帶自由文字的 log 路徑。尾段與 `B2c-fix2.diff` `cmp` 相同後已 `git add plugin/src`。**B2c 冷讀收斂**，沒有未冷讀的程式碼。
+            - 全部不修，理由：
+              - R3-1（更正記錄）：s28 的 `sc` 路徑**其實有**經過 `clean` 的 catch（`surfer-hook.js:80`）。上面「不經過」的說法是錯的。不補斷言，因為同一個 `clean` 已被 `s28:handle` 守住。
+              - R3-2：boot 測試的行集合不擋「非 `start_wcp` 行重複」（多一次 `setTimeout 500`、多一個 `END`）。低嚴重度；boot 段只有 5 行，B3 會用真的 JCEF 驗。日後要補就改成 `wanted.sorted() == lines.sorted()`。
+              - R3-3：精確輸出比對第一次在 `node` 上跑是 CI。`testBootWithVtRunsSurferAndBridge` 在 CI 紅就先看輸出有沒有第六行（node 的 stderr 警告）。
+              - R3-4：s30 沒有註解說明為什麼要三個 token（`clean` 套兩次，要 N+1 個才殺得掉拿掉 `g`）。記在這裡，不為一行註解再開一輪。
+              - 順帶：`surfer-hook.js:30` log 內的 `clean(text)` 是多餘防線（H119 等價變異），不算已證明的防線。
+            - mutation 表拆兩份平行派出（背景，各自一個檔，只跑 `--check`）：`logs/m32/mut/table_b2c.py`（第 1 輪清單 H1–H66、R1–R12）與 `logs/m32/mut/table_b2c2.py`（第 2、3 輪 H67–H121）。交件後主對話依序背景跑 `MUT_TABLE=table_b2c python3 logs/m32/mut/run.py b2c-mut.tsv`、`MUT_TABLE=table_b2c2 python3 logs/m32/mut/run.py b2c-mut2.tsv`。之後照接手點 4。
+          - ✅ 兩份 mutation 表交件，`--check` 都是 `problems 0`：`table_b2c.py` 106 條（沒跳過；hook 類條目的 expected 以 implementer 的 `jsc` 探針為準；H34b 改判 RED；H35 本機 GREEN，CI 的 `node` 可能會紅）、`table_b2c2.py` 57 條（跳過 H112、H120）。**mutation 已在背景跑**（先 `b2c-mut.tsv` 再 `b2c-mut2.tsv`，進度 log `logs/m32/b2c-mut-run.log`，各有 `timeout`）。跑的期間不動 `plugin/`。中斷的話看 `logs/m32/mut/IN_PROGRESS` 與 `bak/`。跑完看兩份 tsv 的 UNEXPECTED，再照接手點 4。
+          - ✅ mutation 跑完：163 條全部符合預期（140 RED、23 GREEN，沒有 UNEXPECTED、NOMATCH、COMPILE-ERR）。結果 `logs/m32/b2c-mut.tsv`（106）與 `logs/m32/b2c-mut2.tsv`（57）。工作樹已還原，沒有 `IN_PROGRESS`。存活的 23 條都是事先標的等價、不可觀測或決定不修（H121 = R3-2；H35 等 CI 的 `node`）。**整套閘門已在背景跑**（`logs/m32/B2c-gate-1.log`，`timeout 3600`）。綠了就 commit、push、看 CI。
+          - ✅ 整套閘門綠（`logs/m32/B2c-gate-1.log`，BUILD SUCCESSFUL，含 verifyPlugin）。✅ **B2c 已 commit `884d9e6` 並 push**（連同 `380d223`）。CI run `44203617377` 進行中，主對話在背景等（`logs/m32/B2c-ci-watch.log`，上限 40 分鐘）。這是 `node` 第一次跑 harness 與 boot 測試；紅的話看 artifact 的 test-results XML，先查 `SurferHookJsBehaviorTest`（引擎找不到、T11 的 unhandled rejection、R3-3 的多一行輸出、H35 的 `s19:rejectlog`）。這一段 PLAN 還沒 commit。
+          - **下一步**：CI 綠後 commit PLAN，接著開 F1 那一刀（B2b 的 body 排乾看門狗，見接手點 5：先派 surveyor 看 `SurferHttpServer.kt` 讀 body 的路徑，再寫規格）。
+          - ✅ CI run `44203617377` 綠（head `884d9e6`）。`node` 第一次跑 harness 與 boot 測試就過（Linux runner 沒有 `jsc`，兩個引擎都沒有時測試會失敗不會跳過，所以綠代表 `node` 分支真的跑了）。CI 綠不上傳 artifact，拿不到各類別通過數。T11、R3-3、H35 擔心的事在這次沒有發生。**B2c 結案。**
+          - **接手點（2026-11-18 第十三個 session，B2c 結案）**：
+            - 狀態：B2c 已 commit、push、CI 綠。沒有未冷讀的程式碼。index 是空的。
+            - 1. 下一刀 F1（B2b 冷讀的 F1：JDK `HttpServer` 排乾沒讀完的 request body 沒有逾時，本機行程宣告大的 `Content-Length` 又不送資料就能佔住一條工作執行緒）。做法方向：無進度看門狗加 interrupt。使用者 2026-11-18 已決定要做。
+            - 2. 先看 `logs/m32/survey-F1.md` 在不在。在就直接用；不在就派 surveyor 測繪 `plugin/src/main/kotlin/dev/rtlume/run/waveform/embedded/SurferHttpServer.kt` 讀 body 的路徑（哪些路由讀 body、上限與 413 的處理、工作執行緒池、`stop()` 怎麼收、既有測試 `SurferHttpChannelRoutesTest.kt` 裡 `raw()`／`bodyOnSideThread` 的用法），報告由主對話從 transcript 代存到 `logs/m32/survey-F1.md`。
+            - 3. 規格寫 `logs/m32/spec-F1.md`。寫之前讀 `logs/m32/B2b-review1.md` 的 F1 段與 `spec-B2.md` 第 282–350 行（路由契約）。之後照慣例：implementer → 冷讀迴圈 → mutation → 閘門 → commit → push → 看 CI。
+            - B3（JCEF 裡實跑 hook）要驗的三件事仍在：boot 段在真的 JCEF 執行、`onLoadEnd` 之前 `start_wcp()`、同源 POST `fetch` 帶不帶 `Origin`。
+          - （原訂流程）C1 的 implementer 已派出（背景）。改動留在未 stage 的工作樹，**未冷讀**。測試 log `logs/m32/b2c1-test-<n>.log`。交件後：`ps` 查殘留 → 派 C2（新的 implementer）→ C1＋C2 整批 `git diff` 存 `logs/m32/B2c.diff` 送冷讀第 1 輪（要 mutation 清單，代存 `B2c-review1.md`、`B2c-review1-mutations.md`）→ 修復輪派新的 implementer → 收斂後 mutation、整套閘門、commit、push、看 CI（CI 上 `node` 在不在要看這次）。
         - 交件後（以下為原訂流程，已被上面的接手點取代）：`ps` 查殘留、`git diff` 存 `logs/m32/B2b.diff`、送冷讀第 1 輪（要 mutation 清單，代存 `B2b-review1.md` 與 `B2b-review1-mutations.md`）。修復輪派新的 implementer。收斂後 mutation、整套閘門、commit、push、看 CI。
       1. (甲) 冷讀報告存 `logs/m32/flaky/review1.md`，處理發現；有改就把尾段再送冷讀，直到尾段為空。然後用路徑 `git add` 那個測試檔。
       2. (乙) 先 `ps` 確認 implementer 沒留程序，`git status` 看六個檔在不在，跑三個新測試類別確認綠。存 `logs/m32/B2a.diff`，送冷讀（要 mutation 清單，存 `logs/m32/B2a-review1-mutations.md`）。修復輪派新的 implementer。
