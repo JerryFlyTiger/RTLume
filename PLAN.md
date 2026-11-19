@@ -8048,6 +8048,11 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
             - ✅ 整套閘門綠（`logs/m32/F1-gate-1.log`，rc=0，BUILD SUCCESSFUL，verifyPlugin PY 與 IU 都 Compatible）。✅ **F1 已 commit `308aba6`**。
             - **B3（JCEF 實跑）要多驗一件事**（第 1 輪發現 8）：大波形檔載入中，頁面暫停（例如 devtools 斷點）超過 30 秒不讀 socket，合法下載會被看門狗切斷。看實際會怎樣，再決定要不要調。
             - CI 要留意的：`fx` 的 300 ms 標頭上限（E1–E12）在 Linux runner 上會不會抖（第 2 輪 F-5、第 3 輪 F6）。抖了就把 `fx` 的 stall 拉高。
+            - ✅ **CI 綠**（run `44433453068`，commit `308aba6` 之後的 PLAN commit，`gate: success`）。這一次沒抖；只跑了一次，不代表 300 ms 在 runner 上永遠不抖（見 memory「Flaky symptoms need statistical power」）。之後 CI 在 `SurferHttpStallWatchdogTest` 紅，先懷疑這個。
+            - **接手點（2026-11-19 第十六個 session，F1 結案）**：
+              - 狀態：F1 已 commit、push、CI 綠。沒有未冷讀的程式碼，index 是空的，沒有背景任務。
+              - 下一刀：B3（在真的 JCEF 裡實跑 hook）。要驗的四件事：boot 段在真的 JCEF 執行；`onLoadEnd` 之前 `start_wcp()`；同源 POST `fetch` 帶不帶 `Origin`；大波形檔載入中頁面暫停超過 30 秒會不會被看門狗切斷（上面那條）。
+              - 開工順序：先讀 M32 這一節裡 B3 的範圍與 `logs/m32/spec-B2.md` 的相關段落 → 派 surveyor 測繪接線點（誰呼叫 `ensureStarted()`、JCEF 面板在哪裡建）→ 寫 `logs/m32/spec-B3.md` → implementer → 冷讀迴圈 → mutation → 閘門 → commit → push → 看 CI。runIde 的操作方式見 memory「IDE smoke test recipe」。
           - （原訂流程）C1 的 implementer 已派出（背景）。改動留在未 stage 的工作樹，**未冷讀**。測試 log `logs/m32/b2c1-test-<n>.log`。交件後：`ps` 查殘留 → 派 C2（新的 implementer）→ C1＋C2 整批 `git diff` 存 `logs/m32/B2c.diff` 送冷讀第 1 輪（要 mutation 清單，代存 `B2c-review1.md`、`B2c-review1-mutations.md`）→ 修復輪派新的 implementer → 收斂後 mutation、整套閘門、commit、push、看 CI（CI 上 `node` 在不在要看這次）。
         - 交件後（以下為原訂流程，已被上面的接手點取代）：`ps` 查殘留、`git diff` 存 `logs/m32/B2b.diff`、送冷讀第 1 輪（要 mutation 清單，代存 `B2b-review1.md` 與 `B2b-review1-mutations.md`）。修復輪派新的 implementer。收斂後 mutation、整套閘門、commit、push、看 CI。
       1. (甲) 冷讀報告存 `logs/m32/flaky/review1.md`，處理發現；有改就把尾段再送冷讀，直到尾段為空。然後用路徑 `git add` 那個測試檔。
