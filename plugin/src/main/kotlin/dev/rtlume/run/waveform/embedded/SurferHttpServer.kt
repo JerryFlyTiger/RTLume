@@ -30,6 +30,18 @@ import java.util.concurrent.atomic.AtomicInteger
  *  - `POST /wcp/attach?port=P` with `X-Rtlume-Token`: one-shot attach for the shim (no Origin allowed).
  *
  * Each route checks its own method. Unknown paths answer 404 whatever the method. No Range support.
+ *
+ * The JDK `HttpServer` has no I/O timeouts, so a stalled client could hold a worker thread forever. A
+ * [StallWatchdog] interrupts a worker thread that is stuck in client I/O for at least [stallTimeoutMillis]
+ * (30 s by default):
+ *  - Reading the request line and headers, reading a request body and draining an unread body are capped as a whole
+ *    step: a client that keeps sending bytes slowly is still cut off.
+ *  - Writing a response is cut only when it makes no progress; progress is one write of at most 64 KiB, so a download
+ *    that keeps moving is never interrupted.
+ *  - Long polls and channel listeners run outside the watched sections and are exempt. An idle keep-alive connection
+ *    does not occupy a worker thread.
+ * Known limitation: this stops one connection from holding a thread forever; a local process that keeps
+ * reconnecting can still occupy the whole pool.
  */
 class SurferHttpServer(
     private val distRoot: () -> Path?,
@@ -37,7 +49,15 @@ class SurferHttpServer(
     private val hookJs: () -> String,
     private val channels: ViewerChannelRegistry,
     private val attach: AttachRegistry,
+    stallTimeoutMillis: Long = STALL_TIMEOUT_MILLIS,
 ) {
+    private val watchdog = StallWatchdog(stallTimeoutMillis)
+
+    /** The stall timeout in effect; for tests. */
+    internal val stallTimeoutMillis: Long get() = watchdog.stallTimeoutMillis
+
+    /** Number of exchanges the watchdog interrupted; for tests. */
+    internal val stallInterrupts: AtomicInteger get() = watchdog.interrupts
 
     private var server: HttpServer? = null
     private var executor: ThreadPoolExecutor? = null
@@ -60,10 +80,28 @@ class SurferHttpServer(
     fun start(): Int {
         port?.let { return it }
         val threadNumber = AtomicInteger()
-        val pool = ThreadPoolExecutor(
+        val pool = object : ThreadPoolExecutor(
             MAX_THREADS, MAX_THREADS, 30, TimeUnit.SECONDS, LinkedBlockingQueue(),
-        ) { r ->
-            Thread(r, "$THREAD_PREFIX ${threadNumber.incrementAndGet()}").apply { isDaemon = true }
+            { r -> Thread(r, "$THREAD_PREFIX ${threadNumber.incrementAndGet()}").apply { isDaemon = true } },
+        ) {
+            // The JDK reads the request line and headers on the worker thread before handle() runs, so the
+            // watched section starts here and handle() leaves it once the head is read.
+            override fun beforeExecute(t: Thread, r: Runnable) {
+                watchdog.open(HEAD_LABEL)
+                watchdog.enter()
+                super.beforeExecute(t, r)
+            }
+
+            override fun afterExecute(r: Runnable, t: Throwable?) {
+                super.afterExecute(r, t)
+                // leave ends the head section under the entry lock (and clears the flag if the watchdog fired) on paths
+                // that never reached handle; close then unregisters.
+                try {
+                    watchdog.leave()
+                } finally {
+                    watchdog.close()
+                }
+            }
         }
         pool.allowCoreThreadTimeOut(true)
         val s = try {
@@ -75,6 +113,7 @@ class SurferHttpServer(
         s.executor = pool
         s.createContext("/") { ex -> handle(ex) }
         s.start()
+        watchdog.startTimer("$THREAD_PREFIX watchdog")
         server = s
         executor = pool
         boundAddress = s.address
@@ -92,9 +131,14 @@ class SurferHttpServer(
         boundAddress = null
         s?.stop(0)
         pool?.shutdownNow()
+        watchdog.stopTimer()
     }
 
     private fun handle(ex: HttpExchange) {
+        // The head is read: leave() ends the head section here and clears the flag if the watchdog fired. afterExecute
+        // only covers paths where handle is never called, and unregisters the thread.
+        watchdog.leave()
+        watchdog.relabel(routeLabel(ex))
         try {
             route(ex)
         } catch (e: IOException) {
@@ -106,7 +150,11 @@ class SurferHttpServer(
             LOG.warn("Surfer HTTP handler failed for ${ex.requestMethod} ${routeLabel(ex)}", e)
             tryRespond500(ex)
         } finally {
-            ex.close()
+            try {
+                watchdog.io { ex.close() }
+            } catch (_: StallWatchdog.StalledException) {
+                // the watchdog already closed the connection by interrupting the drain
+            }
         }
     }
 
@@ -229,7 +277,7 @@ class SurferHttpServer(
             respondEmpty(ex, 413)
             return null
         }
-        val bytes = ex.requestBody.readNBytes(limit + 1)
+        val bytes = watchdog.io { ex.requestBody.readNBytes(limit + 1) }
         if (bytes.size > limit) {
             respondEmpty(ex, 413)
             return null
@@ -272,8 +320,21 @@ class SurferHttpServer(
         val bytes = text.toByteArray(Charsets.UTF_8)
         commonHeaders(ex)
         ex.responseHeaders.set("Content-Type", type)
-        ex.sendResponseHeaders(200, bytes.size.toLong())
-        ex.responseBody.use { it.write(bytes) }
+        watchdog.io {
+            ex.sendResponseHeaders(200, bytes.size.toLong())
+            ex.responseBody.use { writeChunked(it, bytes) }
+        }
+    }
+
+    /** Writes [bytes] in blocks of at most [COPY_BUFFER]; every block counts as watchdog progress. */
+    private fun writeChunked(out: OutputStream, bytes: ByteArray) {
+        var off = 0
+        while (off < bytes.size) {
+            val n = minOf(COPY_BUFFER, bytes.size - off)
+            out.write(bytes, off, n)
+            off += n
+            watchdog.progress()
+        }
     }
 
     private enum class Kind { INDEX, SW, STATIC, NOT_FOUND }
@@ -351,10 +412,12 @@ class SurferHttpServer(
         ex.responseHeaders.set("Content-Security-Policy", SurferIndexRewriter.CSP)
         if (head) {
             ex.responseHeaders.set("Content-Length", bytes.size.toString())
-            ex.sendResponseHeaders(200, -1)
+            watchdog.io { ex.sendResponseHeaders(200, -1) }
         } else {
-            ex.sendResponseHeaders(200, bytes.size.toLong())
-            ex.responseBody.use { it.write(bytes) }
+            watchdog.io {
+                ex.sendResponseHeaders(200, bytes.size.toLong())
+                ex.responseBody.use { writeChunked(it, bytes) }
+            }
         }
     }
 
@@ -388,13 +451,15 @@ class SurferHttpServer(
             ex.responseHeaders.set("Content-Type", type)
             if (head) {
                 ex.responseHeaders.set("Content-Length", size.toString())
-                ex.sendResponseHeaders(200, -1)
+                watchdog.io { ex.sendResponseHeaders(200, -1) }
             } else {
-                ex.sendResponseHeaders(200, if (size == 0L) -1 else size)
-                if (size > 0) {
-                    ex.responseBody.use { body ->
-                        // A file that shrinks ends the connection early (an IOException, logged at debug).
-                        copyExactly(it, body, size)
+                watchdog.io {
+                    ex.sendResponseHeaders(200, if (size == 0L) -1 else size)
+                    if (size > 0) {
+                        ex.responseBody.use { body ->
+                            // A file that shrinks ends the connection early (an IOException, logged at debug).
+                            copyExactly(it, body, size, watchdog::progress)
+                        }
                     }
                 }
             }
@@ -412,7 +477,7 @@ class SurferHttpServer(
 
     private fun respondEmpty(ex: HttpExchange, code: Int) {
         commonHeaders(ex)
-        ex.sendResponseHeaders(code, -1)
+        watchdog.io { ex.sendResponseHeaders(code, -1) }
     }
 
     /** Percent-decodes one path segment ('+' stays '+'). Null when malformed. */
@@ -437,6 +502,7 @@ class SurferHttpServer(
     companion object {
         private val LOG = Logger.getInstance(SurferHttpServer::class.java)
         const val THREAD_PREFIX = "RTLume Surfer HTTP"
+        private const val HEAD_LABEL = "(request head)"
         // Each channel can hold one blocked poll; keep 8 threads for all other requests.
         private const val MAX_THREADS = ViewerChannelRegistry.MAX_CHANNELS + 8
         internal const val MAX_UP_BYTES = 1_048_576
@@ -444,18 +510,20 @@ class SurferHttpServer(
         private val POLL_QUERY = Regex("after=[0-9]{1,18}")
         private val PORT_QUERY = Regex("port=[0-9]{1,5}")
         internal const val COPY_BUFFER = 64 * 1024
+        internal const val STALL_TIMEOUT_MILLIS = 30_000L
 
         /**
          * Copies at most [size] bytes: exactly the announced size even when the source grows.
-         * A shorter source stops early. Returns the number of bytes written.
+         * A shorter source stops early. [onProgress] runs after every write. Returns the number of bytes written.
          */
-        internal fun copyExactly(input: InputStream, out: OutputStream, size: Long): Long {
+        internal fun copyExactly(input: InputStream, out: OutputStream, size: Long, onProgress: () -> Unit = {}): Long {
             val buf = ByteArray(COPY_BUFFER)
             var left = size
             while (left > 0) {
                 val n = input.read(buf, 0, minOf(left, buf.size.toLong()).toInt())
                 if (n < 0) break
                 out.write(buf, 0, n)
+                onProgress()
                 left -= n
             }
             return size - left
