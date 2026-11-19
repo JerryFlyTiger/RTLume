@@ -7968,6 +7968,86 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
               - 競態要處理：interrupt 必須在持鎖確認「還在同一個階段」時才發；`handle` 結尾要清掉 interrupt 旗標，不然會帶回池裡誤傷下一個請求或下一次 poll。
               - 開工前先做 spike（測試 JVM 內）：對卡在排乾的工作執行緒 interrupt 是否有效（R1 的實測是獨立 JDK 21 程式，不是 IDE 的 JBR）；interrupt 之後 `ex.close()` 會不會再丟例外、連線怎麼收；`stop()` 的 `shutdownNow` 對卡在排乾的執行緒有沒有效。
               - 這是跨整個伺服器的機制，規格定案前可以考慮先給 architect 看一次設計。
+          - 2026-11-18 第十四個 session（使用者 /clear 後說「請繼續」）：照上面的接手點。
+            - spike 的 implementer 已派出（背景，只量測，不改 `plugin/src/main`）。拋棄式測試 `F1SpikeTest.kt` 交件時會刪掉，原始碼留 `logs/m32/f1-spike/F1SpikeTest.kt.txt`，量測輸出 `logs/m32/f1-spike-out.txt`。
+            - 主對話同時寫 `logs/m32/spec-F1.md`。設計決定（主對話的判斷，沒有派 architect）：
+              - 只監看「和用戶端做 I/O」的區段（讀 body、`sendResponseHeaders`、寫回應 body、`ex.close()`），不是整個 `handle`。理由：`channel.up`／`log`／`ready` 的 listener 在工作執行緒上同步跑，不能被看門狗誤傷。poll 不在監看區段內，天然豁免。
+              - 寫回應 body 也納入，以每 64 KiB 寫出當進度。理由：`GET /surfer/<大檔>` 不讀回應同樣只要 `Host` 就能佔住執行緒，不納入的話看門狗擋不住同一類問題。
+              - 看門狗擋的是「一條連線永久佔住執行緒」，擋不了本機行程持續重連。這是已知限制。
+            - ✅ spike 交件（一輪 Gradle，每項 3 輪穩定）。結果寫進 `spec-F1.md` 第 0 節。重點：測試 JVM 是 JBR 25.0.4；interrupt 對排乾、讀 body、寫回應三種卡法都有效；排乾被 interrupt 時 JDK 吞掉例外、`sendResponseHeaders` 正常返回、旗標留著（所以離開區段時要自己清旗標並丟例外）；`stop()` 本來就放得掉卡住的連線。工作樹只有 PLAN.md 有改。
+            - `spec-F1.md` 定稿，分 P1（`StallWatchdog.kt` 加單元測試）、P2（接進 `SurferHttpServer.kt` 加真 socket 測試）。**P1 的 implementer 已派出**（背景）。改動留在未 stage 的工作樹，**未冷讀**。測試 log `logs/m32/f1-p1-test-<n>.log`。交件後：`ps` 查殘留 → 派 P2（新的 implementer）→ P1＋P2 整批 `git diff` 存 `logs/m32/F1.diff` 送冷讀第 1 輪（要 mutation 清單，代存 `F1-review1.md`、`F1-review1-mutations.md`）→ 修復輪 → mutation → 整套閘門 → commit → push → 看 CI。
+            - ✅ P1 交件：`StallWatchdog.kt`（146 行）、`StallWatchdogTest.kt`（372 行，U1–U14），未 stage、**未冷讀**。兩輪 Gradle 綠（`f1-p1-test-1.log`、`-2.log`，`:plugin:test` 有真的跑）。變異只做了推演，沒有實跑。**P2 的 implementer 已派出**（背景，改 `SurferHttpServer.kt`、新增 `SurferHttpStallWatchdogTest.kt`，log `f1-p2-test-<n>.log`）。交件後照上一條的流程從「整批 `git diff` 送冷讀」接下去。
+            - ✅ P2 交件：`SurferHttpServer.kt`（+92/−25）、`SurferHttpStallWatchdogTest.kt`（345 行，E1–E11 全寫）。三輪 Gradle，最後整個 embedded 套件綠（`f1-p2-test-3.log`）。與規格的差異：E9 用 stall 1500 ms（300 ms 下 24 條湊不齊）。implementer 自己不放心：`tryRespond500` 會再進一個區段；E1–E4 的忙碌觀察有時序；E5 約 6 秒。
+            - 三個新檔已 `git add -N`（只為了讓 `git diff` 看得到，內容未 stage）。整批存 `logs/m32/F1.diff`（1065 行）。**冷讀第 1 輪已派出**（背景，唯讀，不跑 Gradle，要 mutation 清單）。**審查期間不動工作樹。** session 在報告回來前被 /clear 的話，報告全文從 transcript 撈：`/private/tmp/claude-501/-Users-jerrychen-My-Projects-RTLume/70a8a728-ad60-4fa6-bcfa-3ff204c1f39d/tasks/ad2f3a88bce29b372.output`（JSONL，照 memory「Subagent report is in its transcript」的做法走，不要整份印）；撈不到就重派，派工內容＝本條所述範圍加 `spec-F1.md`。回來後：報告代存 `logs/m32/F1-review1.md`、清單代存 `logs/m32/F1-review1-mutations.md` → 有要修就寫 `spec-F1-fix1.md` 派新的 implementer（不准 `git add`）→ 尾段再送冷讀，直到尾段為空 → mutation → 閘門 → commit。
+            - ✅ 冷讀第 1 輪交件，審查期間工作樹沒被動。報告全文 `logs/m32/F1-review1.md`（11 條發現），mutation 清單 `logs/m32/F1-review1-mutations.md`（W1–W37、S1–S23）。沒有找到會弄壞既有行為的實作 bug。
+            - **接手點（2026-11-18 第十四個 session，context 過 150K 在此停）**：
+              - 狀態：P1＋P2 在工作樹，**未 stage 內容、未 commit**（三個新檔只有 `git add -N`）。整批已冷讀一輪，**還沒修**。沒有背景任務。`PLAN.md` 未 commit。
+              - 下一步：寫 `logs/m32/spec-F1-fix1.md`，派新的 implementer（不准 `git add`；估計要拆兩次派工：甲＝發現 1，乙＝其餘）。交件後**只把尾段**（`git diff` 相對於 `logs/m32/F1.diff` 的差異；做法：派工前先 `git add -A -- plugin`，修完的 `git diff` 就是尾段）送冷讀第 2 輪，直到尾段為空。然後 mutation（把兩份清單做成 `logs/m32/mut/table_f1.py`，工具 `logs/m32/mut/run.py`）→ 整套閘門 → commit → push → 看 CI。
+              - 主對話對 11 條發現的決定（寫規格前讀 `F1-review1.md` 對應段落）：
+                - 發現 1（**要修**，中）：請求行與標頭是在工作執行緒上、`handle` 之前讀的，看門狗看不到。只送半份標頭就能永久佔住執行緒，比原本的 F1 還便宜。**這是 reviewer 憑記憶推的，沒驗證。** 修復輪第一步先寫測試證明它（24 個 socket 各送不完整的標頭，堆疊應含 `ServerImpl$Exchange.run`、不含 `SurferHttpServer.handle`，`stallInterrupts == 0`），紅了才修；不成立就只記錄。修法草案（**主對話的想法，未驗證**）：`ThreadPoolExecutor` 子類，`beforeExecute` 登記執行緒並進入「標頭階段」區段，`handle` 開頭離開該區段，`afterExecute` 收尾並 `close()`（fired 時清旗標）。`StallWatchdog` 要加非詞法的 `enter()`／`leave()`。keep-alive 的下一個請求是新的工作，會再走一次 `beforeExecute`。
+                - 發現 2（要修）：U12 殺不掉 `now >= since + stall`。`startIo()` 後立刻 `scan()` 斷言 0。
+                - 發現 3（要修）：加 `stop()` 再 `start()` 的測試（E12，重啟後 E1 的手法仍被釋放），殺 W37。
+                - 發現 4（要修）：`StallWatchdog` 加 `internal val stallTimeoutMillis`，E11 讀實際值，殺 S18。
+                - 發現 5（要修）：`waitBusy(1)` 改成「忙碌數 ≥ 1 或 `stallInterrupts` 已增加」；E9 的 stall 拉到 3000 ms。
+                - 發現 6（不修，記錄）：一個區段只 fire 一次。理由：interrupt 關閉通道是 `InterruptibleChannel` 的規格行為，spike 在 JBR 25 量到 1 ms 內釋放；重複 fire 換來的只是對「不可中斷的阻塞」多打幾次無效的 interrupt。
+                - 發現 7（要修）：KDoc 寫清楚「寫回應是無進度；讀 body 與排乾是區段牆鐘上限」，並在發現 1 修完後更新涵蓋範圍的說法。
+                - 發現 8（不修，記錄）：JCEF 30 秒以上不讀 socket 時合法下載會被切。設計取捨。列入 B3（JCEF 實跑）要驗的事：大波形檔載入中暫停 devtools 超過 30 秒會怎樣。
+                - 發現 9（不修，記錄）：看門狗執行緒在 `start()` 到 `stop()` 之間常駐。目前 main 沒有 `ensureStarted()` 的呼叫者；接線那一刀再看要不要改成第一次 `open` 才啟動。
+                - 發現 10（要修）：`startTimer` 移到 `s.start()` 之後。
+                - 發現 11（要修）：兩個測試檔 `tearDown` 的收尾改成每個 fixture／worker 各自 try/finally。
+              - mutation 清單裡標 GREEN 的預期存活：W2、W15、W16、W23（鎖外 interrupt，只能靠閱讀）、W25、W29、W30、W32、W36、S5、S6、S16。W20、W37、S18 在修復輪後應變 RED。
+          - 2026-11-18 第十五個 session（使用者 /clear 後說「請繼續」）：照上面的接手點。
+            - 第 1 輪已冷讀的批次已 `git add -A -- plugin`（index＝`logs/m32/F1.diff` 的內容）。之後 `git diff -- plugin` 就是修復輪的尾段。
+            - `logs/m32/spec-F1-fix1.md` 寫好（甲＝發現 1；乙＝發現 2、3、4、5、7、10、11，KDoc 最終文字等甲交件再補）。甲、乙動同一批檔案，**依序派，不平行**。
+            - 甲的設計：`ThreadPoolExecutor` 子類在 `beforeExecute` 做 `open`＋`enter`，`handle` 開頭 `leave`＋`relabel`，`afterExecute` 做 `leave`＋`close`；`StallWatchdog` 加 `enter()`／`leave()`／`relabel()`，`io` 改用前兩個。新測試 U15–U18、E13–E17（E12 留給乙）。
+            - **修復輪甲的 implementer 已派出**（背景，不准 `git add`）。硬性順序：先只寫 E13、不改產品碼跑一次，紅了才實作；綠就停下來回報「不成立」。log `logs/m32/f1-fix1a-test-<n>.log`。交件後：`ps` 查殘留 → 補乙的 KDoc 文字 → 派乙（新的 implementer）→ `git diff -- plugin` 存 `logs/m32/F1-fix1.diff` 送冷讀第 2 輪（只審尾段，要 mutation 清單的增補）。
+            - ✅ 甲交件（17 次工具呼叫，3 輪 Gradle，最後整個 embedded 套件綠：`f1-fix1a-test-3.log`）。**發現 1 成立**：E13 在未修改的產品碼上 RED（`f1-fix1a-test-1.log`，堆疊停在 `Request.headers` ← `ServerImpl$Exchange.run`，JBR 25.0.4）。照設計實作，U15–U18、E13–E17 都寫了。E17 實測 JDK 對 `BOGUS\r\n\r\n` 回 400、不呼叫 `handle`。推演殺不掉的兩條：`afterExecute` 的 `leave()`（等價）、`relabel`（沒人讀 label）。implementer 不放心：E13 第 25 條連線發出時 24 條是否都已佔住，有時序。尾段未 stage、**未冷讀**（274 行增、31 行減）。
+            - 乙的規格補完（KDoc 意思、U19 讀 label 的 seam、`afterExecute` 的 `leave()` 加註解不補測試）。**修復輪乙的 implementer 已派出**（背景，不准 `git add`，疊在甲上面）。log `logs/m32/f1-fix1b-test-<n>.log`、`f1-fix1b-summary.txt`。交件後：`ps` 查殘留 → `git diff -- plugin` 存 `logs/m32/F1-fix1.diff` → 冷讀第 2 輪（甲＋乙整個尾段都沒人冷讀過）。
+            - ✅ 乙交件（14 次工具呼叫，1 輪 Gradle，整個 embedded 套件綠：`f1-fix1b-test-1.log`、`f1-fix1b-summary.txt`；`StallWatchdogTest` 19 條、`SurferHttpStallWatchdogTest` 17 條）。全部項目都做了，加 E12、U19。implementer 的提醒：發現 5 放寬後 `stallCase` 那一步不再證明 worker 曾經忙過（後面的 `interrupts == before + 1` 仍把關）；E12 靠「重啟沿用同一個 `StallWatchdog` 實例」才殺得掉 W37。沒有殘留程序。
+            - 尾段（甲＋乙）存 `logs/m32/F1-fix1.diff`（596 行），未 stage、**未冷讀**。**冷讀第 2 輪已派出**（背景，唯讀，不跑 Gradle，只審尾段，要 mutation 清單的增補）。**審查期間不動工作樹（含 PLAN.md）。** 回來後：報告代存 `logs/m32/F1-review2.md`、清單增補代存 `logs/m32/F1-review2-mutations.md` → 有要修就再一輪（先 `git add -A -- plugin`）→ 尾段為空後 mutation（`logs/m32/mut/table_f1.py`）→ 閘門 → commit → push → 看 CI。
+            - ✅ 冷讀第 2 輪交件，審查期間工作樹沒被動。報告 `logs/m32/F1-review2.md`，mutation 增補 `logs/m32/F1-review2-mutations.md`（X1–X20、Y1–Y7，含第 1 輪清單哪些片段失效：S3 → X1、W29 → Y6；W20、W37、S18 改預期 RED）。產品碼沒有找到 bug。修復輪 1 的尾段已 `git add -A -- plugin`。
+            - 主對話對第 2 輪發現的決定：
+              - F-1（修）：E15 在 300 ms 睡眠內一次 scan 都沒跑到，沒有鑑別力。改 stall 3000、睡 1600。
+              - F-2（修）：`leave()` 的 `if (!e.inIo) return false` 沒人把關。U15 加「fire 後第二次 `leave()` 回 false、保留外來 interrupt」。
+              - F-3（修）：`afterExecute` 的 `leave()` 真正目的是在鎖內結束區段再取消登記（`scan` 的迭代器可能握著已移除的 entry）。改註解；`close()` 加固成鎖內設 `inIo = false`；U20 只記錄行為（競態不可觀測）。
+              - F-4（不修，記錄）：`beforeExecute` 丟例外會丟工作並漏連線。只有上一次 `afterExecute` 被跳過才會發生（實務上只剩 OOM）。不加「先 `close()` 再 `open`」的自癒：它會讓「`afterExecute` 漏 `close()`」變成不可觀測。
+              - F-5（部分修）：標頭階段是牆鐘上限，300 ms 在慢的 CI 上可能假紅。E17 改 3000、E14／E16 改 1000。E1、E2、E8 等仍用 300，看 CI；抖了再調。
+              - F-6（不修，記錄）：`relabel` 的呼叫與 `HEAD_LABEL` 只進日誌，端到端不可觀測。
+              - F-7（修）：三處措辭（`>=` 寫成 more than、外來 interrupt 的例外、`handle` 開頭的註解）。
+              - F-8、F-9（不修，記錄）：`io` 改寫只在「區段內 `close()`」的邊角與原版不同，產品不可達；E14 名稱暗示的旗標那一半不可觀測；ET `tearDown` 的 `first` 可能被外層 `finally` 的例外蓋掉。
+            - `logs/m32/spec-F1-fix2.md` 寫好。**修復輪 2 的 implementer 已派出**（背景，不准 `git add`）。log `logs/m32/f1-fix2-test-<n>.log`。交件後：`ps` 查殘留 → `git diff -- plugin` 存 `logs/m32/F1-fix2.diff` → 冷讀第 3 輪（只審這份尾段）。
+            - **接手點（2026-11-18 第十五個 session，context 過 150K 在此停）**：
+              - 狀態：index＝第 1 輪＋修復輪 1（都已冷讀）。未 stage 的 `plugin/` 改動＝修復輪 2，**未冷讀**。全部未 commit。`PLAN.md` 未 commit。
+              - ✅ 修復輪 2 已交件（寫接手點之後回來的）：5 項全做，1 輪 Gradle，embedded 套件 327 條全綠（`f1-fix2-test-1.log`）。E14／E16／E17 改用區域的 `f`。加了 U20（與 U8 前半重疊，只是記錄性）。`close()` 的 `inIo = false` 加固沒有任何測試能鑑別。沒有殘留程序，沒有背景任務。尾段已存 `logs/m32/F1-fix2.diff`，**未 stage、未冷讀**。
+              - 1. 確認 `git --no-pager diff -- plugin` 與 `logs/m32/F1-fix2.diff` 相同，派冷讀第 3 輪（只審這份；說明前兩輪看過什麼；講明沒東西就直說；要 mutation 增補；報告代存 `F1-review3.md`）。審查期間不動工作樹。
+              - 2. 有要修就 `git add -A -- plugin` 後再一輪，直到尾段為空。
+              - 3. mutation：把 `F1-review1-mutations.md`、`F1-review2-mutations.md`（加第 3 輪的增補）做成 `logs/m32/mut/table_f1.py`（派 implementer 做表並跑 `--check`；失效的片段照 `F1-review2-mutations.md` 末段處理：S3 → X1、W29 → Y6、W20／W37／S18 預期 RED），主對話背景跑 `MUT_TABLE=table_f1 python3 logs/m32/mut/run.py f1-mut.tsv`（帶 `timeout`），看 UNEXPECTED。
+              - 4. 整套閘門 → commit（F1：無進度看門狗）→ push → 看 CI（留意 F-5：`fx` 的 300 ms 標頭上限在 Linux runner 上是否抖）。
+              - 5. commit 後 PLAN 補一行：B3（JCEF 實跑）要驗第 1 輪發現 8（大波形檔載入中暫停超過 30 秒）。
+          - 2026-11-19 第十六個 session（使用者 /clear 後說「請繼續」）：照上面的接手點。
+            - ✅ 冷讀第 3 輪交件（只審 `F1-fix2.diff`，審查期間工作樹沒被動）。報告 `logs/m32/F1-review3.md`，mutation 增補 `logs/m32/F1-review3-mutations.md`（Z1–Z12）。產品碼沒有 bug，沒有規格以外的產品碼變動。修復輪 2 的尾段已 `git add -A -- plugin`。
+            - 主對話對第 3 輪發現的決定：
+              - F1（照做，做 mutation 表時處理）：舊清單 W3 改用 Z1／Z2（原替換會編譯失敗）；W9 改用 Z6（片段現在出現兩次）；X11 改預期 RED（U15）；X20 改預期 E15 RED。
+              - F2（修）：「stale-iterator 競態不可觀測」的前提是錯的。`nanoTime` 是注入的，而且在 entry 鎖內被呼叫，可以把 scan 卡在第一個 entry 上。U20 換成決定性測試，殺 Z4、Z5。implementer 要實際做一次變異確認 RED。
+              - F3（只改 KDoc）：`close()` 是先 remove 再上鎖設 `inIo = false`，KDoc 的 "first" 拿掉。不改程式碼順序：窗口只在「區段內直接 `close()`」才有，伺服器流程先 `leave()`，到不了。
+              - F4（修）：兩處措辭（外來 interrupt 的例外寫寬；S 類別 KDoc 的 longer than 改 at least）。
+              - F5（修）：E15 睡眠 1600 → 2000，第二次 scan 的餘裕從約 100 ms 變約 500 ms，離 3000 的上限還有 1 秒。
+              - F6（不修，記錄）：`fx` 仍是 300 ms 標頭上限，看 CI，抖了再調。
+              - F7（不修，記錄）：E17 末尾的 `stallInterrupts == 0` 在 stall 3000 下是純防禦性的。
+            - `logs/m32/spec-F1-fix3.md` 寫好。**修復輪 3 的 implementer 已派出**（背景，不准 `git add`，產品碼只改註解與 KDoc）。log `logs/m32/f1-fix3-test-<n>.log`。交件後：`ps` 查殘留 → 確認 W 的 `synchronized(e) { e.inIo = false }` 在原位 → `git diff -- plugin` 存 `logs/m32/F1-fix3.diff` → 冷讀第 4 輪（只審這份尾段，**未冷讀**）→ 尾段為空後照上面接手點的 3、4、5。
+            - ✅ 修復輪 3 交件（14 次工具呼叫，3 輪 Gradle，整個 embedded 套件綠：`f1-fix3-test-3.log`）。舊 U20 換成 `testU20_closeEndsTheSectionForAScanThatStillHoldsTheEntry`；實跑變異（拿掉 `close()` 的加固行）RED：`expected:<1> but was:<2>`（`f1-fix3-test-2.log`）。尾段 `logs/m32/F1-fix3.diff`（137 行）。
+            - ✅ 冷讀第 4 輪交件（只審 `F1-fix3.diff`，審查期間工作樹沒被動）。報告 `logs/m32/F1-review4.md`，mutation 增補 `logs/m32/F1-review4-mutations.md`（N1–N10）。**沒有要改程式的發現**，產品碼這一輪只動註解。只記錄不修：
+              - F1：新 U20 的鑑別力靠 `ConcurrentHashMap` 迭代器預取下一個節點（JDK 實作細節）。註解已寫明。JDK 改了的話 Z4、Z5 會無聲變 GREEN。
+              - F2：新 U20 釘住三個結構細節（`nanoTime()` 在 entry 鎖內、`close()` 先 remove 再上鎖、被卡住那條會 fire）。之後有人重構 `scan()` 或 `close()` 看到 U20 紅，要先判斷是退化還是測試太具體。
+              - F3–F6：`first` 的 CAS 冗餘、`closed` latch 的訊息不精確、worker `finally` 的清旗標不可觀測、`close()` KDoc 沒說可能帶旗標返回。都不影響行為。
+            - 修復輪 3 的尾段已 `git add -A -- plugin`。**F1 冷讀收斂，沒有未冷讀的程式碼。** index＝四輪全部。
+            - mutation 表拆兩份平行派出（背景，各自一個檔，只跑 `--check`，不跑 Gradle）：`logs/m32/mut/table_f1.py`（第 1 輪 W、S）與 `logs/m32/mut/table_f1b.py`（第 2–4 輪 X、Y、Z、N）。交件後主對話依序背景跑 `MUT_TABLE=table_f1 python3 logs/m32/mut/run.py f1-mut.tsv`、`MUT_TABLE=table_f1b python3 logs/m32/mut/run.py f1-mut2.tsv`（帶 `timeout`，進度 log `logs/m32/f1-mut-run.log`），看 UNEXPECTED。跑的期間不動 `plugin/`。中斷的話看 `logs/m32/mut/IN_PROGRESS` 與 `bak/`。之後照上面接手點的 4、5。
+            - ✅ 兩份表交件，`--check` 都是 `problems 0`：`table_f1.py` 55 條（跳過 W3、W9、W29、S3、S17；S17 是迴圈不前進）、`table_f1b.py` 41 條（Z7 併入 X11、Z10 併入 X20、N8 併入 Z11；跳過 Y7、Z12）。判讀注意：N7 是對照組，會因單元測試跟著紅被標 UNEXPECTED，只看失敗清單有沒有 E15；S22、S23 沒實際編譯過，看到 COMPILE-ERR 要重寫片段。
+            - **mutation 已在背景跑**（2026-11-19，先 `f1-mut.tsv` 再 `f1-mut2.tsv`，進度 log `logs/m32/f1-mut-run.log`，各有 `timeout`）。跑的期間不動 `plugin/`。跑完看兩份 tsv 的 UNEXPECTED → 整套閘門 → commit → push → 看 CI。
+            - ✅ mutation 跑完（96 條，75 RED、21 GREEN，工作樹已還原、沒有 `IN_PROGRESS`）。UNEXPECTED 只有 N7，是預期中的判讀點：失敗清單沒有 E15，對照組成立。Z4、Z5、N6 只由新 U20 殺；N10 只由 E15 殺；W37 由 E12、S18 由 E11、X11 由 U15 殺。存活的 21 條都在預期名單內：W2、W15、W16、W23、W25、W30、W32、W36、S5、S6、S16、X5、X6、X7a、X7b、X9、X15、X19、Y4、Y5、Y6。mutation 之後沒有改任何產品碼或測試。
+            - ✅ 整套閘門綠（`logs/m32/F1-gate-1.log`，rc=0，BUILD SUCCESSFUL，verifyPlugin PY 與 IU 都 Compatible）。✅ **F1 已 commit `308aba6`**。
+            - **B3（JCEF 實跑）要多驗一件事**（第 1 輪發現 8）：大波形檔載入中，頁面暫停（例如 devtools 斷點）超過 30 秒不讀 socket，合法下載會被看門狗切斷。看實際會怎樣，再決定要不要調。
+            - CI 要留意的：`fx` 的 300 ms 標頭上限（E1–E12）在 Linux runner 上會不會抖（第 2 輪 F-5、第 3 輪 F6）。抖了就把 `fx` 的 stall 拉高。
           - （原訂流程）C1 的 implementer 已派出（背景）。改動留在未 stage 的工作樹，**未冷讀**。測試 log `logs/m32/b2c1-test-<n>.log`。交件後：`ps` 查殘留 → 派 C2（新的 implementer）→ C1＋C2 整批 `git diff` 存 `logs/m32/B2c.diff` 送冷讀第 1 輪（要 mutation 清單，代存 `B2c-review1.md`、`B2c-review1-mutations.md`）→ 修復輪派新的 implementer → 收斂後 mutation、整套閘門、commit、push、看 CI（CI 上 `node` 在不在要看這次）。
         - 交件後（以下為原訂流程，已被上面的接手點取代）：`ps` 查殘留、`git diff` 存 `logs/m32/B2b.diff`、送冷讀第 1 輪（要 mutation 清單，代存 `B2b-review1.md` 與 `B2b-review1-mutations.md`）。修復輪派新的 implementer。收斂後 mutation、整套閘門、commit、push、看 CI。
       1. (甲) 冷讀報告存 `logs/m32/flaky/review1.md`，處理發現；有改就把尾段再送冷讀，直到尾段為空。然後用路徑 `git add` 那個測試檔。
