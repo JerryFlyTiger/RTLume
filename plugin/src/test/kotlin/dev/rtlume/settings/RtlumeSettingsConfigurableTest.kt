@@ -65,6 +65,92 @@ class RtlumeSettingsConfigurableTest : RtlumePlatformTestCase() {
     }
 
     /**
+     * M32 S4: the Waveform viewer combo round-trips through apply/reset. settings -> UI uses the non-default
+     * value; UI -> settings goes through both values, so a getter or setter hard-wired to the default is caught.
+     */
+    fun testWaveformViewerModeRoundTripsThroughApplyAndReset() {
+        val settings = RtlumeSettings.getInstance()
+        val saved = settings.waveformViewerMode
+        val configurable = RtlumeSettingsConfigurable()
+        try {
+            settings.waveformViewerMode = RtlumeWaveformViewerMode.EXTERNAL
+            configurable.createComponent()
+            configurable.reset()
+            // settings -> UI with the non-default value.
+            assertEquals(RtlumeWaveformViewerMode.EXTERNAL, configurable.waveformViewerModeForTest())
+            assertFalse(configurable.isModified)
+
+            // UI -> settings with the default value.
+            configurable.setWaveformViewerModeForTest(RtlumeWaveformViewerMode.EMBEDDED_WHEN_AVAILABLE)
+            assertTrue(configurable.isModified)
+            configurable.apply()
+            assertEquals(RtlumeWaveformViewerMode.EMBEDDED_WHEN_AVAILABLE, settings.waveformViewerMode)
+
+            // And the other way, UI -> settings.
+            configurable.setWaveformViewerModeForTest(RtlumeWaveformViewerMode.EXTERNAL)
+            configurable.apply()
+            assertEquals(RtlumeWaveformViewerMode.EXTERNAL, settings.waveformViewerMode)
+
+            settings.waveformViewerMode = RtlumeWaveformViewerMode.EMBEDDED_WHEN_AVAILABLE
+            configurable.reset()
+            assertEquals(RtlumeWaveformViewerMode.EMBEDDED_WHEN_AVAILABLE, configurable.waveformViewerModeForTest())
+            assertFalse(configurable.isModified)
+        } finally {
+            configurable.disposeUIResources()
+            settings.waveformViewerMode = saved
+        }
+    }
+
+    /** M32 H9: the combo's accessible description, its two display strings, and the JCEF explanation row. */
+    fun testWaveformViewerComboAccessibilityDisplayTextAndComment() {
+        val configurable = RtlumeSettingsConfigurable()
+        try {
+            val root = configurable.createComponent()
+            val combos = ArrayList<javax.swing.JComboBox<*>>()
+            val comments = ArrayList<DslLabel>()
+            fun walk(c: java.awt.Component) {
+                if (c is javax.swing.JComboBox<*> && c.itemCount > 0 && c.getItemAt(0) is RtlumeWaveformViewerMode) combos.add(c)
+                if (c is DslLabel && c.type == DslLabelType.COMMENT) comments.add(c)
+                if (c is java.awt.Container) c.components.forEach(::walk)
+            }
+            walk(root)
+            assertEquals("exactly one Waveform viewer combo", 1, combos.size)
+            val combo = combos.single()
+
+            val description = combo.accessibleContext.accessibleDescription
+            assertFalse("combo must carry an accessibleDescription", description.isNullOrEmpty())
+            assertFalse("accessibleDescription must be plain text: $description", description.contains('<'))
+
+            @Suppress("UNCHECKED_CAST")
+            val renderer = combo.renderer as javax.swing.ListCellRenderer<Any?>
+            fun shown(mode: RtlumeWaveformViewerMode): String? {
+                val c = renderer.getListCellRendererComponent(javax.swing.JList<Any?>(), mode, 0, false, false)
+                fun textOf(x: java.awt.Component): String? = when (x) {
+                    is javax.swing.JLabel -> x.text
+                    is com.intellij.ui.SimpleColoredComponent -> x.getCharSequence(true).toString()
+                    is java.awt.Container -> x.components.firstNotNullOfOrNull(::textOf)
+                    else -> null
+                }
+                return textOf(c)
+            }
+            assertEquals("Embedded (when available)", shown(RtlumeWaveformViewerMode.EMBEDDED_WHEN_AVAILABLE))
+            assertEquals("External", shown(RtlumeWaveformViewerMode.EXTERNAL))
+            assertEquals("Embedded (when available)", waveformViewerModeDisplay(RtlumeWaveformViewerMode.EMBEDDED_WHEN_AVAILABLE))
+            assertEquals("External", waveformViewerModeDisplay(RtlumeWaveformViewerMode.EXTERNAL))
+
+            assertTrue(
+                "a comment row must explain the embedded viewer (mentions JCEF); got ${comments.map { it.userText }}",
+                comments.any { it.userText?.contains("JCEF") == true },
+            )
+            val jcefRow = comments.first { it.userText?.contains("JCEF") == true }.userText.orEmpty()
+            assertTrue("JCEF row must mention Windows: $jcefRow", jcefRow.contains("Windows"))
+            assertTrue("JCEF row must mention darkfield: $jcefRow", jcefRow.contains("darkfield"))
+        } finally {
+            configurable.disposeUIResources()
+        }
+    }
+
+    /**
      * Every path row must be bound to its own setting. Lists every `*Path` property of [RtlumeSettings]
      * in page row order; field i is expected to show property i. One of them, the Darkfield UVM source
      * directory, is not an executable. The count assertion only counts [TextFieldWithBrowseButton] rows,

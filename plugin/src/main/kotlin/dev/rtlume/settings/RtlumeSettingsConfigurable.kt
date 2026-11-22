@@ -3,6 +3,7 @@ package dev.rtlume.settings
 import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer
 import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.project.ProjectManager
+import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.openapi.ui.TextFieldWithBrowseButton
 import com.intellij.openapi.util.text.StringUtil
@@ -11,7 +12,9 @@ import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.Cell
 import com.intellij.ui.dsl.builder.MAX_LINE_LENGTH_WORD_WRAP
+import com.intellij.ui.dsl.builder.bindItem
 import com.intellij.ui.dsl.builder.bindText
+import com.intellij.ui.dsl.listCellRenderer.textListCellRenderer
 import com.intellij.ui.dsl.builder.panel
 import dev.rtlume.lsp.RtlumeLspIntegrationProvider
 import dev.rtlume.lsp.RtlumeLspNotificationState
@@ -30,6 +33,18 @@ private const val DARKFIELD_UVM_SRC_COMMENT =
     "The <code>src</code> directory of uvm-core, passed to darkfield-lsp as <code>--uvm-src</code>. " +
         "Leave empty to not pass it. Ignored by Darkfield when the project root has a " +
         "<code>.darkfield.json</code>; has no effect while the darkfield-lsp path is empty."
+
+private const val WAVEFORM_VIEWER_MODE_COMMENT =
+    "Embedded viewing needs JCEF and the default <code>wcpCommand</code>. When either is " +
+        "missing, the external viewer is used automatically. A change takes effect on Apply " +
+        "(Apply restarts slang-server). Embedded viewing is not available on Windows, " +
+        "or when darkfield-lsp is used."
+
+/** The text shown for [mode] in the Waveform viewer combo; internal so the test can call it directly. */
+internal fun waveformViewerModeDisplay(mode: RtlumeWaveformViewerMode): String = when (mode) {
+    RtlumeWaveformViewerMode.EMBEDDED_WHEN_AVAILABLE -> "Embedded (when available)"
+    RtlumeWaveformViewerMode.EXTERNAL -> "External"
+}
 
 /** Row comments are separate rows (see the comment in [RtlumeSettingsConfigurable.createPanel]), so the field's accessible description is set by hand. */
 private fun plainAccessibleText(htmlComment: String): String = StringUtil.removeHtmlTags(htmlComment)
@@ -53,6 +68,7 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume") {
     /** Set by [createPanel]; used only by the Bender/FuseSoC [TestOnly] seams below. */
     private lateinit var benderField: Cell<TextFieldWithBrowseButton>
     private lateinit var fusesocField: Cell<TextFieldWithBrowseButton>
+    private lateinit var waveformViewerModeCombo: Cell<ComboBox<RtlumeWaveformViewerMode>>
 
     override fun createPanel(): DialogPanel = panel {
         row("slang-server path:") {
@@ -138,6 +154,21 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume") {
                 .comment("Leave empty to resolve <code>vvp</code> from PATH.", maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
                 .align(AlignX.FILL)
                 .resizableColumn()
+        }
+        row("Waveform viewer:") {
+            waveformViewerModeCombo = comboBox(
+                RtlumeWaveformViewerMode.values().toList(),
+                textListCellRenderer("") { if (it == null) "" else waveformViewerModeDisplay(it) },
+            )
+                .bindItem(
+                    { settings.waveformViewerMode },
+                    { if (it != null) settings.waveformViewerMode = it },
+                )
+                .accessibleDescription(plainAccessibleText(WAVEFORM_VIEWER_MODE_COMMENT))
+        }
+        // Separate comment row, same reason as the one below.
+        row {
+            comment(WAVEFORM_VIEWER_MODE_COMMENT, maxLineLength = MAX_LINE_LENGTH_WORD_WRAP)
         }
         row("External waveform viewer path:") {
             textFieldWithBrowseButton("Select External Waveform Viewer Executable")
@@ -227,4 +258,15 @@ class RtlumeSettingsConfigurable : BoundConfigurable("RTLume") {
     /** [TestOnly] seam: the text currently shown in the FuseSoC path field. */
     @TestOnly
     fun fusesocPathTextForTest(): String = fusesocField.component.text
+
+    /** [TestOnly] seam: selects a mode in the Waveform viewer combo the way the user would. [createComponent] must have already been called. */
+    @TestOnly
+    fun setWaveformViewerModeForTest(mode: RtlumeWaveformViewerMode) {
+        waveformViewerModeCombo.component.selectedItem = mode
+    }
+
+    /** [TestOnly] seam: the mode currently selected in the Waveform viewer combo. */
+    @TestOnly
+    fun waveformViewerModeForTest(): RtlumeWaveformViewerMode? =
+        waveformViewerModeCombo.component.selectedItem as RtlumeWaveformViewerMode?
 }

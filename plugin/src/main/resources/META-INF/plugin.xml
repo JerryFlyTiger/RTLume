@@ -32,6 +32,10 @@
          RTLume. Recheck on platform upgrades (the plugin id may change). -->
     <depends optional="true" config-file="rtlume-testrunner.xml">intellij.testRunner.plugin</depends>
 
+    <extensionPoints>
+        <extensionPoint qualifiedName="dev.rtlume.embeddedWaveformHost" interface="dev.rtlume.run.waveform.embedded.EmbeddedWaveformHost" dynamic="true"/>
+    </extensionPoints>
+
     <extensions defaultExtensionNs="com.intellij">
         <fileType
             name="SystemVerilog"

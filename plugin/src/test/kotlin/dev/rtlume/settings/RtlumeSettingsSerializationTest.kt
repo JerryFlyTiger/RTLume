@@ -48,4 +48,55 @@ class RtlumeSettingsSerializationTest : RtlumePlatformTestCase() {
         assertEquals("", restored.cocotbConfigPath)
         assertEquals("", restored.dotPath)
     }
+
+    /** M32 S1. */
+    fun testWaveformViewerModeRoundTripsThroughXml() {
+        val original = RtlumeSettings.State().apply { waveformViewerMode = RtlumeWaveformViewerMode.EXTERNAL }
+
+        val restored = XmlSerializer.deserialize(XmlSerializer.serialize(original), RtlumeSettings.State::class.java)
+
+        assertEquals(RtlumeWaveformViewerMode.EXTERNAL, restored.waveformViewerMode)
+    }
+
+    /** M32 S2. */
+    fun testOldSettingsFileWithoutWaveformViewerModeLoadsAsEmbedded() {
+        val restored = XmlSerializer.deserialize(Element("RtlumeSettings"), RtlumeSettings.State::class.java)
+
+        assertEquals(RtlumeWaveformViewerMode.EMBEDDED_WHEN_AVAILABLE, restored.waveformViewerMode)
+    }
+
+    /**
+     * M32 S3: an unrecognised enum string in the file loads as the default, without throwing.
+     * The mechanism: XmlSerializer falls back to the enum's first constant, which is only the default
+     * because the default is declared first; the next test pins that.
+     */
+    fun testUnknownWaveformViewerModeStringLoadsAsDefault() {
+        val element = Element("RtlumeSettings").addContent(
+            Element("option").setAttribute("name", "waveformViewerMode").setAttribute("value", "NOT_A_MODE"),
+        )
+
+        val restored = XmlSerializer.deserialize(element, RtlumeSettings.State::class.java)
+
+        assertEquals(RtlumeWaveformViewerMode.EMBEDDED_WHEN_AVAILABLE, restored.waveformViewerMode)
+    }
+
+    /** H4: the fallback for an unknown string is the first constant, so the default must be the first constant. */
+    fun testDefaultWaveformViewerModeIsTheFirstConstant() {
+        assertEquals(RtlumeWaveformViewerMode.values().first(), RtlumeSettings.State().waveformViewerMode)
+    }
+
+    /**
+     * Guards against the proxy reading or writing a neighbour's field. Both directions use the
+     * non-default EXTERNAL on a fresh instance, so a getter or setter hard-wired to the default fails.
+     * The instances are local; nothing global is touched.
+     */
+    fun testWaveformViewerModeAccessorUsesItsOwnStateField() {
+        val writer = RtlumeSettings()
+        writer.waveformViewerMode = RtlumeWaveformViewerMode.EXTERNAL
+        assertEquals(RtlumeWaveformViewerMode.EXTERNAL, writer.state.waveformViewerMode)
+
+        val reader = RtlumeSettings()
+        reader.state.waveformViewerMode = RtlumeWaveformViewerMode.EXTERNAL
+        assertEquals(RtlumeWaveformViewerMode.EXTERNAL, reader.waveformViewerMode)
+    }
 }

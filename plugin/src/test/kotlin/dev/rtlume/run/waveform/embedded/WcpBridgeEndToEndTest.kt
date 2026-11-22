@@ -120,10 +120,10 @@ class WcpBridgeEndToEndTest : TestCase() {
         assertTrue("slang did not accept", fake.awaitAccepted(3_000))
         fake.sendFrame(greetingJson)
         awaitState(BridgeState.LINKED)
-        return BridgeLaunch(launch.token)
+        return BridgeLaunch(launch.token, launch.attachUrl)
     }
 
-    private class BridgeLaunch(val token: String)
+    private class BridgeLaunch(val token: String, val attachUrl: String)
 
     private fun loadJson(path: String): String =
         JsonObject().apply {
@@ -734,5 +734,90 @@ class WcpBridgeEndToEndTest : TestCase() {
         assertTrue(url, expectedUrlRegex("new2.vcd").matches(url))
         awaitCount(what = "requestShow") { host.shows.get() >= 1 }
         assertEquals(1, host.shows.get())
+    }
+
+    // ---- M32 C1c: clearLaunch ----
+
+    // L1
+    fun testClearLaunchRevokesUnattachedToken() {
+        val fake = listening()
+        val launch = bridge.prepareLaunch()!!
+        assertEquals(BridgeState.ELIGIBLE, bridge.state)
+        bridge.clearLaunch()
+        assertEquals(BridgeState.NONE, bridge.state)
+        assertEquals(403, page.attach(launch.attachUrl, launch.token, fake.port).first)
+        assertFalse("slang got a connection", fake.awaitAccepted(300))
+    }
+
+    // L2
+    fun testClearLaunchAfterLinkedLeavesOldSessionSilent() {
+        val fake = listening()
+        val old = linkUp(fake)
+        bridge.clearLaunch()
+        assertEquals(BridgeState.NONE, bridge.state)
+        val oldUrl = old.attachUrl
+        // Premise of the barrier below: before the peer closes, the old token is still registered (200, not 403).
+        assertEquals(200 to "external", page.attach(oldUrl, old.token, fake.port))
+        fake.closeClient()
+        // Barrier: the old token is unregistered in onClosed (step 3); 403 means the close handling has run.
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (page.attach(oldUrl, old.token, fake.port).first != 403) {
+            if (System.nanoTime() >= deadline) fail("old token still accepted 5 s after the peer closed")
+            Thread.sleep(20)
+        }
+        assertEquals(BridgeState.NONE, bridge.state)
+        assertTrue(host.lost.isEmpty())
+    }
+
+    // L5 (K5): a LINKED session from a cleared launch stays in `live`, so dispose() closes its TCP.
+    fun testClearLaunchKeepsLinkedSessionForDispose() {
+        val fake = listening()
+        linkUp(fake)
+        bridge.clearLaunch()
+        bridge.dispose()
+        assertTrue("old session's TCP was not closed by dispose", fake.awaitPeerClosed(3_000))
+    }
+
+    // L5 (CONNECTING variant): a CONNECTING session from a cleared launch is also closed by dispose().
+    fun testClearLaunchKeepsConnectingSessionForDispose() {
+        val fake = listening()
+        val launch = bridge.prepareLaunch()!!
+        assertEquals("embedded", page.attach(launch.attachUrl, launch.token, fake.port).second)
+        assertTrue("slang did not accept", fake.awaitAccepted(3_000))
+        assertEquals(BridgeState.CONNECTING, bridge.state)
+        bridge.clearLaunch()
+        bridge.dispose()
+        // Window must stay shorter than the bridge's greeting timeout (greetingTimeoutMillis = 3_000); otherwise the
+        // session closing itself with NO_GREETING would also make this pass.
+        assertTrue("connecting session's TCP was not closed by dispose", fake.awaitPeerClosed(1_000))
+    }
+
+    // L3
+    fun testPrepareLaunchAfterClearLaunchWorks() {
+        val fake = listening()
+        val first = bridge.prepareLaunch()!!
+        bridge.clearLaunch()
+        val second = bridge.prepareLaunch()!!
+        assertEquals(BridgeState.ELIGIBLE, bridge.state)
+        assertFalse(first.token == second.token)
+        assertEquals(200 to "embedded", page.attach(second.attachUrl, second.token, fake.port))
+        assertTrue("slang did not accept", fake.awaitAccepted(3_000))
+    }
+
+    // L4
+    fun testClearLaunchIsIdempotentAndNeverThrows() {
+        bridge.clearLaunch()
+        bridge.clearLaunch()
+        assertEquals(BridgeState.NONE, bridge.state)
+        assertEquals(0, bridge.threadsCreated.get())
+        bridge.prepareLaunch()!!
+        bridge.clearLaunch()
+        bridge.clearLaunch()
+        assertEquals(BridgeState.NONE, bridge.state)
+        assertEquals(0, bridge.threadsCreated.get())
+        bridge.dispose()
+        bridge.clearLaunch()
+        assertEquals(BridgeState.NONE, bridge.state)
+        assertEquals(0, bridge.threadsCreated.get())
     }
 }

@@ -7,6 +7,15 @@ import com.intellij.openapi.components.Storage
 import com.intellij.openapi.components.service
 
 /**
+ * Where the waveform viewer opens (PLAN.md §4 M32): in the IDE when the embedded
+ * viewer can be used, or always in the external viewer.
+ *
+ * The default must stay the first constant: XmlSerializer loads a string it does not recognise
+ * as the first constant, so reordering would change what an unreadable settings file means.
+ */
+enum class RtlumeWaveformViewerMode { EMBEDDED_WHEN_AVAILABLE, EXTERNAL }
+
+/**
  * Application-level (PLAN.md §4 M2 spec 1: server path is machine-specific,
  * not something to check into a project) settings for the slang-server
  * integration.
@@ -77,6 +86,12 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
          * [darkfieldLspPath] is empty.
          */
         var darkfieldUvmSrcPath: String = ""
+
+        /**
+         * [RtlumeWaveformViewerMode.EMBEDDED_WHEN_AVAILABLE] still falls back to the external viewer
+         * when the embedded one cannot be used (see [dev.rtlume.run.waveform.embedded.EmbeddedEligibility]).
+         */
+        var waveformViewerMode: RtlumeWaveformViewerMode = RtlumeWaveformViewerMode.EMBEDDED_WHEN_AVAILABLE
     }
 
     private var state = State()
@@ -175,6 +190,12 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
         get() = state.darkfieldUvmSrcPath
         set(value) {
             state.darkfieldUvmSrcPath = value
+        }
+
+    var waveformViewerMode: RtlumeWaveformViewerMode
+        get() = state.waveformViewerMode
+        set(value) {
+            state.waveformViewerMode = value
         }
 
     companion object {

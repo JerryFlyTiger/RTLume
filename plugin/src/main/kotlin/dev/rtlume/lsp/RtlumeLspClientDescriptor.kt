@@ -44,6 +44,7 @@ import dev.rtlume.lang.isRtlumeFile
 import dev.rtlume.lang.isRtlumeFileType
 import dev.rtlume.lsp.encoding.LspTranscodingProcess
 import dev.rtlume.project.RtlumeCompilationSourceSync
+import dev.rtlume.run.waveform.embedded.EmbeddedLaunch
 import java.awt.event.MouseEvent
 import java.util.concurrent.atomic.AtomicBoolean
 import org.eclipse.lsp4j.CodeLens
@@ -176,7 +177,10 @@ class RtlumeLspClientDescriptor(
         } else {
             GeneralCommandLine(serverPath)
         }
-        return commandLine.withWorkDirectory(roots.firstOrNull()?.path)
+        commandLine.withWorkDirectory(roots.firstOrNull()?.path)
+        // M32: embedded waveform viewer environment; must come after every other environment setting.
+        EmbeddedLaunch.prepare(project, darkfield != null)?.let { EmbeddedLaunch.applyTo(commandLine, it) }
+        return commandLine
     }
 
     /**

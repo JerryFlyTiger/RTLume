@@ -1,0 +1,45 @@
+#!/bin/sh
+# RTLume WCP shim. It is on PATH only for a slang-server started by RTLume.
+# slang runs "surfer --wcp-initiate <port>"; this asks the IDE whether it takes the connection itself.
+if [ -n "$RTLUME_WCP_SHIM_ACTIVE" ]; then
+  echo "rtlume wcp shim: re-entered, no real surfer on PATH" >&2
+  exit 127
+fi
+port_ok=
+case "$2" in
+  ''|*[!0-9]*) ;;
+  *) port_ok=1 ;;
+esac
+if [ "$#" -eq 2 ] && [ "$1" = "--wcp-initiate" ] && [ -n "$port_ok" ] \
+   && [ -n "$RTLUME_WCP_ATTACH_URL" ] && [ -n "$RTLUME_WCP_TOKEN" ] \
+   && command -v curl >/dev/null 2>&1; then
+  # -q must be first (no .curlrc); the token goes through stdin so it never shows up in ps.
+  # The token is lowercase hex made by the IDE, so it needs no escaping inside the curl config double quotes.
+  reply=$(printf 'header = "X-Rtlume-Token: %s"\n' "$RTLUME_WCP_TOKEN" \
+          | curl -q -fsS -g --noproxy '*' --max-time 3 -X POST -K - \
+            "$RTLUME_WCP_ATTACH_URL?port=$2" 2>/dev/null)
+  [ "$reply" = "embedded" ] && exit 0
+fi
+# Fall through to the real viewer: drop our own directory from PATH, then exec it.
+if [ -n "$RTLUME_WCP_SHIM_DIR" ]; then
+  set -f
+  old_ifs=$IFS
+  IFS=:
+  new_path=
+  for d in $PATH; do
+    [ "$d" = "$RTLUME_WCP_SHIM_DIR" ] && continue
+    new_path="${new_path:+$new_path:}$d"
+  done
+  IFS=$old_ifs
+  set +f
+  if [ -z "$new_path" ]; then
+    echo "rtlume wcp shim: PATH is empty without the shim directory, not running surfer" >&2
+    exit 127
+  fi
+  PATH=$new_path
+  export PATH
+fi
+RTLUME_WCP_SHIM_ACTIVE=1
+export RTLUME_WCP_SHIM_ACTIVE
+unset RTLUME_WCP_TOKEN RTLUME_WCP_ATTACH_URL
+exec surfer "$@"

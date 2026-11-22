@@ -158,6 +158,20 @@ class WcpBridge(
         return Launch("$origin/wcp/attach", session.token)
     }
 
+    /** C1 calls this when slang-server is about to start without the embedded viewer. Idempotent. */
+    fun clearLaunch() {
+        val staleToken: String?
+        synchronized(lock) {
+            if (disposed) return
+            val prev = latest
+            staleToken = if (prev != null && prev.phase == BridgeState.ELIGIBLE) prev.token else null
+            if (prev != null && staleToken != null) live.remove(prev)
+            latest = null
+            stateField = BridgeState.NONE
+        }
+        staleToken?.let { http.attach.unregister(it) }
+    }
+
     private fun attachHandler(session: Session) = AttachRegistry.Handler { port ->
         val tcp: WcpTcpSession
         synchronized(lock) {

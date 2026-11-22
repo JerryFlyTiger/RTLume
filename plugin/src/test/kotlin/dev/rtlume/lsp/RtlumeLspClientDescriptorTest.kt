@@ -9,10 +9,12 @@ import com.intellij.execution.configurations.GeneralCommandLine
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.popup.JBPopup
 import com.intellij.openapi.util.Disposer
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspServer
@@ -25,6 +27,7 @@ import com.intellij.platform.lsp.api.customization.LspFormattingCustomizer
 import com.intellij.platform.lsp.api.customization.LspFormattingDisabled
 import com.intellij.platform.lsp.api.customization.LspRenameSupport
 import com.intellij.psi.util.PsiModificationTracker
+import com.intellij.testFramework.ExtensionTestUtil
 import com.intellij.testFramework.LoggedErrorProcessor
 import com.intellij.testFramework.PlatformTestUtil
 import com.intellij.ui.ChooserInterceptor
@@ -34,6 +37,16 @@ import com.intellij.ui.UiInterceptors
 import com.intellij.ui.awt.RelativePoint
 import com.intellij.ui.components.JBList
 import dev.rtlume.RtlumePlatformTestCase
+import dev.rtlume.run.waveform.RtlumeWaveformOpener
+import dev.rtlume.run.waveform.embedded.EmbeddedLaunch
+import dev.rtlume.run.waveform.embedded.EmbeddedTestSupport
+import dev.rtlume.run.waveform.embedded.EmbeddedWaveformHost
+import dev.rtlume.run.waveform.embedded.SurferDistLocator
+import dev.rtlume.run.waveform.embedded.WcpBridge
+import dev.rtlume.settings.RtlumeSettings
+import dev.rtlume.settings.RtlumeWaveformViewerMode
+import java.io.File
+import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import org.eclipse.lsp4j.CodeLens
 import org.eclipse.lsp4j.Command
@@ -901,6 +914,131 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
         PlatformTestUtil.dispatchAllInvocationEventsInIdeEventQueue()
 
         assertEquals(0, platformCalls)
+    }
+
+    // ---- M32 C1c: embedded waveform viewer environment ----
+
+    private val embeddedToken = "0123456789abcdef0123456789abcdef"
+
+    private class EmbeddedFakeHost : EmbeddedWaveformHost {
+        override fun isSupported(): Boolean = true
+        override fun show(project: Project) {}
+    }
+
+    /**
+     * Runs [body] with a fake host, a valid fake dist, a fake shim dir and a fake launch source (never the real
+     * `prepareLaunch()`: that would start the app-level HTTP server). Everything is restored afterwards.
+     */
+    private fun withEmbeddedConditions(registerHost: Boolean = true, body: (shimDir: String) -> Unit) {
+        val savedHome = RtlumeWaveformOpener.homeDir
+        val savedMode = RtlumeSettings.getInstance().waveformViewerMode
+        val savedOverride = SurferDistLocator.testOverride
+        val savedLaunch = EmbeddedLaunch.testLaunchSource
+        val savedShim = EmbeddedLaunch.testShimDirSource
+        var dist: java.nio.file.Path? = null
+        var shim: java.nio.file.Path? = null
+        try {
+            dist = Files.createTempDirectory("rtlume-c1c-dist")
+            shim = Files.createTempDirectory("rtlume-c1c-shim")
+            RtlumeWaveformOpener.homeDir = null
+            RtlumeSettings.getInstance().waveformViewerMode = RtlumeWaveformViewerMode.EMBEDDED_WHEN_AVAILABLE
+            EmbeddedTestSupport.writeDist(dist)
+            SurferDistLocator.testOverride = dist
+            val shimPath = shim
+            EmbeddedLaunch.testShimDirSource = { shimPath }
+            EmbeddedLaunch.testLaunchSource = { WcpBridge.Launch("http://127.0.0.1:1/wcp/attach", embeddedToken) }
+            if (registerHost) {
+                ExtensionTestUtil.maskExtensions(EmbeddedWaveformHost.EP_NAME, listOf<EmbeddedWaveformHost>(EmbeddedFakeHost()), testRootDisposable)
+            }
+            body(shim.toString())
+        } finally {
+            try {
+                EmbeddedLaunch.testLaunchSource = savedLaunch
+                EmbeddedLaunch.testShimDirSource = savedShim
+                SurferDistLocator.testOverride = savedOverride
+                RtlumeWaveformOpener.homeDir = savedHome
+                RtlumeSettings.getInstance().waveformViewerMode = savedMode
+            } finally {
+                try {
+                    if (dist != null) EmbeddedTestSupport.deleteAndAssertGone(dist)
+                } finally {
+                    if (shim != null) EmbeddedTestSupport.deleteAndAssertGone(shim)
+                }
+            }
+        }
+    }
+
+    private fun assertNoEmbeddedVariables(commandLine: GeneralCommandLine) {
+        assertTrue("environment: ${commandLine.environment.keys}", commandLine.environment.isEmpty())
+    }
+
+    // D1
+    fun testEmbeddedConditionsAddFourVariables() {
+        val plain = RtlumeLspClientDescriptor(project, "/opt/slang-server").createCommandLine()
+        withEmbeddedConditions { shim ->
+            val commandLine = RtlumeLspClientDescriptor(project, "/opt/slang-server").createCommandLine()
+            val env = commandLine.environment
+            assertEquals("http://127.0.0.1:1/wcp/attach", env[EmbeddedLaunch.ENV_ATTACH_URL])
+            assertEquals(embeddedToken, env[EmbeddedLaunch.ENV_TOKEN])
+            assertEquals(shim, env[EmbeddedLaunch.ENV_SHIM_DIR])
+            assertEquals(shim, env["PATH"]!!.split(File.pathSeparator).first())
+            assertEquals(shim + File.pathSeparator + plain.effectiveEnvironment["PATH"], env["PATH"])
+            assertEquals(plain.exePath, commandLine.exePath)
+            assertEquals(plain.parametersList.list, commandLine.parametersList.list)
+            assertEquals(plain.workDirectory, commandLine.workDirectory)
+        }
+    }
+
+    // D2
+    fun testNoHostAddsNoVariables() {
+        withEmbeddedConditions(registerHost = false) {
+            assertNoEmbeddedVariables(RtlumeLspClientDescriptor(project, "/opt/slang-server").createCommandLine())
+        }
+    }
+
+    // D3
+    fun testDarkfieldDescriptorAddsNoVariables() {
+        withEmbeddedConditions {
+            val commandLine = RtlumeLspClientDescriptor(
+                project,
+                "/opt/slang-server",
+                darkfield = RtlumeDarkfieldPathResolver.Resolution.Found("/opt/darkfield-lsp", null),
+            ).createCommandLine()
+            assertNoEmbeddedVariables(commandLine)
+            assertEquals("/opt/darkfield-lsp", commandLine.exePath)
+            assertEquals(listOf("--slang-server", "/opt/slang-server"), commandLine.parametersList.list)
+        }
+    }
+
+    // D4
+    fun testExternalModeAddsNoVariables() {
+        withEmbeddedConditions {
+            RtlumeSettings.getInstance().waveformViewerMode = RtlumeWaveformViewerMode.EXTERNAL
+            assertNoEmbeddedVariables(RtlumeLspClientDescriptor(project, "/opt/slang-server").createCommandLine())
+        }
+    }
+
+    // D5
+    fun testCustomWcpCommandInWorkspaceAddsNoVariables() {
+        val root = myFixture.addFileToProject("top.sv", "module top; endmodule\n").virtualFile.parent
+        WriteAction.runAndWait<RuntimeException> {
+            val dir = VfsUtil.createDirectoryIfMissing(root, ".slang")
+            val file = dir.findChild("server.json") ?: dir.createChildData(this, "server.json")
+            file.setBinaryContent("{\n  \"wcpCommand\": \"other-viewer {}\"\n}\n".toByteArray())
+        }
+        withEmbeddedConditions {
+            assertNoEmbeddedVariables(RtlumeLspClientDescriptor(project, "/opt/slang-server").createCommandLine())
+        }
+    }
+
+    // D6
+    fun testTokenNeverAppearsInCommandLineStrings() {
+        withEmbeddedConditions {
+            val commandLine = RtlumeLspClientDescriptor(project, "/opt/slang-server").createCommandLine()
+            assertEquals("precondition: the token is in the environment", embeddedToken, commandLine.environment[EmbeddedLaunch.ENV_TOKEN])
+            assertFalse(commandLine.toString().contains(embeddedToken))
+            assertFalse(commandLine.commandLineString.contains(embeddedToken))
+        }
     }
 
     private fun refreshFromPooledThread(client: com.intellij.platform.lsp.api.Lsp4jClient): CompletableFuture<Void> =

@@ -145,7 +145,7 @@ object RtlumeWaveformOpener {
         runCatching { RtlumeProjectPaths.projectRoot(project)?.toNioPath() }.getOrNull()
 
     /** [RtlumeWcpCommandResolver.resolve] fed with the three real config files' text (spec 1). */
-    private fun effectiveWcpCommand(project: Project): RtlumeWcpCommandResolver.Resolution {
+    internal fun effectiveWcpCommand(project: Project): RtlumeWcpCommandResolver.Resolution {
         val root = RtlumeProjectPaths.projectRoot(project)
         val workspaceText = root?.findFileByRelativePath(".slang/server.json")?.let(::readTextOrNull)
         val localText = root?.findFileByRelativePath(".slang/local/server.json")?.let(::readTextOrNull)
