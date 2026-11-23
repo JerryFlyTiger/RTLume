@@ -58,12 +58,20 @@ object EmbeddedEligibility {
      * Does blocking file I/O (the dist lookup and the three `server.json` layers), so it must not be called on the EDT.
      * May throw when [project] is already disposed; the caller has to handle that.
      */
-    fun evaluate(project: Project, darkfield: Boolean): Verdict = decide(
+    fun evaluate(project: Project, darkfield: Boolean): Verdict = evaluateWith(darkfield) { RtlumeWaveformOpener.effectiveWcpCommand(project) }
+
+    /**
+     * Same real inputs as [evaluate], but the caller already read the three `server.json` layers and passes the
+     * [resolution] in. Still does blocking I/O for the dist lookup.
+     */
+    fun evaluate(darkfield: Boolean, resolution: RtlumeWcpCommandResolver.Resolution): Verdict = evaluateWith(darkfield) { resolution }
+
+    private fun evaluateWith(darkfield: Boolean, resolution: () -> RtlumeWcpCommandResolver.Resolution): Verdict = decide(
         host = EmbeddedWaveformHost.current(),
         mode = RtlumeSettings.getInstance().waveformViewerMode,
         isWindows = SystemInfo.isWindows,
         darkfield = darkfield,
         distPresent = { SurferDistLocator.current() != null },
-        resolution = { RtlumeWaveformOpener.effectiveWcpCommand(project) },
+        resolution = resolution,
     )
 }

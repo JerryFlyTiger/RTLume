@@ -47,8 +47,9 @@ object EmbeddedLaunch {
             if (project.isDisposed) return null
             val verdict = EmbeddedEligibility.evaluate(project, darkfield)
             if (verdict != EmbeddedEligibility.Verdict.ELIGIBLE) {
-                if (verdict == EmbeddedEligibility.Verdict.NO_HOST) return null
                 clear(project)
+                // No EP is the normal case: stay quiet, but a stale launch must still go (the opener reads the bridge state).
+                if (verdict == EmbeddedEligibility.Verdict.NO_HOST) return null
                 LOG.info("Embedded waveform viewer not used for this slang-server start: $verdict")
                 return null
             }

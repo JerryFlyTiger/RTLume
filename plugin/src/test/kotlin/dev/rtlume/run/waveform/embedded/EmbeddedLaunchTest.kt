@@ -412,7 +412,7 @@ class EmbeddedLaunchTest : RtlumePlatformTestCase() {
         assertEquals(BridgeState.ELIGIBLE, bridge.state)
     }
 
-    fun testNoHostDoesNotTouchTheBridge() = withBridge { bridge ->
+    fun testNoHostClearsTheBridge() = withBridge { bridge ->
         // While the EP is masked it is read-only and cannot be registered again: mask the fake host under its own
         // disposable, drop it (unmasks), then mask nothing.
         val hostScope = Disposer.newDisposable(testRootDisposable, "fake host")
@@ -423,6 +423,6 @@ class EmbeddedLaunchTest : RtlumePlatformTestCase() {
         }
         noHost()
         assertNull(EmbeddedLaunch.prepare(project, darkfield = false))
-        assertEquals(BridgeState.ELIGIBLE, bridge.state)
+        assertEquals(BridgeState.NONE, bridge.state)
     }
 }

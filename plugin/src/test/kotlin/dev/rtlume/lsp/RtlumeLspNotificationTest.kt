@@ -96,8 +96,9 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
             "notifyVerilatorLintFailed" to { RtlumeLspNotifications.notifyVerilatorLintFailed(p, "boom") },
             "notifyWaveformViewerUnavailable" to { RtlumeLspNotifications.notifyWaveformViewerUnavailable(p) },
             "notifyNoRunningLspClientForWaveform" to { RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(p) },
+            "notifyEmbeddedViewerUnsupported" to { RtlumeLspNotifications.notifyEmbeddedViewerUnsupported(p) },
         )
-        assertEquals("expected all 11 dedup entry points to be covered", 11, entries.size)
+        assertEquals("expected all 12 dedup entry points to be covered", 12, entries.size)
 
         val testThread = Thread.currentThread()
         val injected: List<Pair<String, () -> Throwable>> = listOf(
@@ -249,6 +250,9 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         RtlumeLspNotifications.notifyLintExecutableNotFound(disposedProject, "/does/not/exist")
         RtlumeLspNotifications.notifyWaveformViewerUnavailable(disposedProject)
         RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(disposedProject)
+        RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(disposedProject)
+        RtlumeLspNotifications.notifyEmbeddedViewerFailedToStart(disposedProject)
+        RtlumeLspNotifications.notifyEmbeddedViewerUnsupported(disposedProject)
     }
 
     /** PLAN.md §4 M3b spec 3: dedup mirrors [RtlumeLspNotifications.notifyServerNotFound]. */
@@ -510,6 +514,52 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
             "expected a 'Restart slang-server' action",
             notifications.single().actions.any { it.templateText == "Restart slang-server" },
         )
+    }
+
+    // N1
+    fun testEmbeddedWcpLinkLostOffersRestartActionNotDeduplicated() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(project)
+        }
+        assertEquals(1, notifications.size)
+        assertTrue(notifications.single().content.contains("lost its connection"))
+        assertTrue(notifications.single().actions.any { it.templateText == "Restart slang-server" })
+        val twice = collectNotifications {
+            RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(project)
+            RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(project)
+        }
+        assertEquals(2, twice.size)
+    }
+
+    // N2
+    fun testEmbeddedViewerFailedToStartOffersRestartActionNotDeduplicated() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyEmbeddedViewerFailedToStart(project)
+        }
+        assertEquals(1, notifications.size)
+        assertTrue(notifications.single().content.contains("couldn't be used"))
+        assertTrue(notifications.single().actions.any { it.templateText == "Restart slang-server" })
+        val twice = collectNotifications {
+            RtlumeLspNotifications.notifyEmbeddedViewerFailedToStart(project)
+            RtlumeLspNotifications.notifyEmbeddedViewerFailedToStart(project)
+        }
+        assertEquals(2, twice.size)
+    }
+
+    // N3
+    fun testEmbeddedViewerUnsupportedNotifiesOncePerReset() {
+        RtlumeLspNotificationState.getInstance(project).reset()
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyEmbeddedViewerUnsupported(project)
+            RtlumeLspNotifications.notifyEmbeddedViewerUnsupported(project)
+        }
+        assertEquals(1, notifications.size)
+        assertTrue(notifications.single().content.contains("JCEF"))
+        RtlumeLspNotificationState.getInstance(project).reset()
+        val again = collectNotifications {
+            RtlumeLspNotifications.notifyEmbeddedViewerUnsupported(project)
+        }
+        assertEquals(1, again.size)
     }
 
     /**

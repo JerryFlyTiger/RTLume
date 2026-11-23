@@ -56,6 +56,7 @@ object RtlumeLspNotifications {
     private const val REASON_VERILATOR_LINT_FAILED = "verilator-lint-failed"
     private const val REASON_WAVEFORM_VIEWER_UNAVAILABLE = "waveform-viewer-unavailable"
     private const val REASON_NO_RUNNING_CLIENT_FOR_WAVEFORM = "no-running-client-for-waveform"
+    private const val REASON_EMBEDDED_VIEWER_UNSUPPORTED = "embedded-viewer-unsupported"
 
     fun notifyServerNotFound(project: Project, configuredPath: String) {
         if (project.isDisposed) return
@@ -320,6 +321,56 @@ object RtlumeLspNotifications {
                 "slang-server didn't respond to a waveform-viewer request in time; it may be stuck.",
                 NotificationType.WARNING,
             )
+            .addAction(
+                object : NotificationAction("Restart slang-server") {
+                    override fun actionPerformed(e: AnActionEvent, notification: Notification) {
+                        restartSlangServerIfNotDisposed(project)
+                    }
+                },
+            )
+            .notify(project)
+    }
+
+    /**
+     * M32 C2: the embedded waveform viewer's WCP link to slang-server broke, so the opener fell back to an external
+     * viewer. Not deduplicated (same as [notifySlangServerMaybeStuck]): after the user restarts, the next failure
+     * must be visible again. The action only restarts when the user clicks it.
+     */
+    fun notifyEmbeddedWcpLinkLost(project: Project) {
+        if (project.isDisposed) return
+        notifyWithRestartAction(
+            project,
+            "The embedded waveform viewer lost its connection to slang-server, so the file was opened outside it. " +
+                "Restart slang-server to use the embedded viewer again.",
+        )
+    }
+
+    /** M32 C2: the embedded viewer could not be used with the running slang-server. Not deduplicated, see [notifyEmbeddedWcpLinkLost]. */
+    fun notifyEmbeddedViewerFailedToStart(project: Project) {
+        if (project.isDisposed) return
+        notifyWithRestartAction(
+            project,
+            "The embedded waveform viewer couldn't be used with the running slang-server, so the file was opened " +
+                "outside it. Restart slang-server to try again.",
+        )
+    }
+
+    /** M32 C2: this IDE runtime has no JCEF. Once per project. */
+    fun notifyEmbeddedViewerUnsupported(project: Project) {
+        if (project.isDisposed) return
+        notifyOnce(project, REASON_EMBEDDED_VIEWER_UNSUPPORTED) {
+            notify(
+                project,
+                "The embedded waveform viewer needs JCEF, which this IDE runtime doesn't support. RTLume uses the " +
+                    "external waveform viewer instead.",
+            )
+        }
+    }
+
+    private fun notifyWithRestartAction(project: Project, content: String) {
+        NotificationGroupManager.getInstance()
+            .getNotificationGroup(GROUP_ID)
+            .createNotification(content, NotificationType.WARNING)
             .addAction(
                 object : NotificationAction("Restart slang-server") {
                     override fun actionPerformed(e: AnActionEvent, notification: Notification) {

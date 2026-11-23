@@ -11,14 +11,19 @@ import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.platform.lsp.api.LspServerState
+import dev.rtlume.lsp.RtlumeLspClientDescriptor
 import dev.rtlume.lsp.RtlumeLspIntegrationProvider
 import dev.rtlume.lsp.RtlumeLspNotifications
 import dev.rtlume.project.RtlumeProjectPaths
+import dev.rtlume.run.waveform.embedded.BridgeState
+import dev.rtlume.run.waveform.embedded.EmbeddedEligibility
+import dev.rtlume.run.waveform.embedded.RtlumeWcpBridgeService
 import dev.rtlume.settings.RtlumeSettings
 import org.eclipse.lsp4j.ExecuteCommandParams
 import org.jetbrains.annotations.TestOnly
 import java.nio.file.Path
 import java.nio.file.Paths
+import java.util.concurrent.CancellationException
 
 /**
  * "Open Waveform" (PLAN.md §4 M5c spec 3): sends `slang.openWaveform` to a
@@ -27,6 +32,10 @@ import java.nio.file.Paths
  * otherwise falls back to an external/system-default program. Never sends
  * the command in the fallback case - see [RtlumeWaveformViewer]'s KDoc for
  * why.
+ *
+ * Exception (M32 C2): when this slang-server start went through the embedded viewer (bridge state is not `NONE`)
+ * and the embedded verdict is `ELIGIBLE`, the command is sent without consulting `isAvailable`, because the shim
+ * or the existing link takes over.
  */
 object RtlumeWaveformOpener {
 
@@ -84,29 +93,122 @@ object RtlumeWaveformOpener {
 
         val resolution = effectiveWcpCommand(project)
         val client = runningClient(project)
+        val state = bridgeState(project)
+
+        if (state == BridgeState.NONE) {
+            decideLegacy(project, path, resolution, client)
+            return
+        }
+
+        // This slang-server start went through the embedded viewer (M32 C2): the bridge state decides, and
+        // RtlumeWaveformViewer.isAvailable is deliberately not consulted (the shim or the existing link takes over).
+        // The first read only separates NONE from the rest. The verdict computation (dist check, host probe) takes
+        // a while, so the state is read again afterwards and that value decides: the link may have broken meanwhile.
+        // Whether the verdict can change the outcome for this state is asked of embeddedAction itself (no second
+        // list of states to keep in sync); when it can't (BROKEN, STUCK), the dist check and host probe are skipped.
+        val verdictMatters = embeddedAction(state, hasClient = true, verdict = EmbeddedEligibility.Verdict.ELIGIBLE) == EmbeddedAction.SEND
+        val verdict = if (client != null && verdictMatters) embeddedVerdict(client, resolution) else null
+        val action = embeddedAction(bridgeState(project), client != null, verdict)
+        when (action) {
+            EmbeddedAction.SEND -> sendOpenWaveform(project, checkNotNull(client), path)
+            EmbeddedAction.NO_CLIENT -> {
+                fallBack(path)
+                RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(project)
+            }
+            EmbeddedAction.LINK_LOST -> {
+                fallBack(path)
+                RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(project)
+            }
+            EmbeddedAction.FAILED -> {
+                fallBack(path)
+                RtlumeLspNotifications.notifyEmbeddedViewerFailedToStart(project)
+            }
+        }
+    }
+
+    internal enum class EmbeddedAction { SEND, NO_CLIENT, LINK_LOST, FAILED }
+
+    /**
+     * The decision when the bridge state is not NONE. Split out so it's testable without a platform.
+     * Never SEND after the link broke (slang-server would abort) or while STUCK; NONE here means the launch was
+     * cleared mid-way, which also never sends.
+     */
+    internal fun embeddedAction(
+        state: BridgeState,
+        hasClient: Boolean,
+        verdict: EmbeddedEligibility.Verdict?,
+    ): EmbeddedAction = when {
+        !hasClient -> EmbeddedAction.NO_CLIENT
+        state == BridgeState.BROKEN -> EmbeddedAction.LINK_LOST
+        state == BridgeState.STUCK || state == BridgeState.NONE -> EmbeddedAction.FAILED
+        verdict == EmbeddedEligibility.Verdict.ELIGIBLE -> EmbeddedAction.SEND
+        else -> EmbeddedAction.FAILED
+    }
+
+    /** The behaviour from before the embedded viewer existed; the bridge has no launch for this slang-server start. */
+    private fun decideLegacy(
+        project: Project,
+        path: String,
+        resolution: RtlumeWcpCommandResolver.Resolution,
+        client: LspClient?,
+    ) {
         val available = resolution.unreadableConfigFile == null &&
             RtlumeWaveformViewer.isAvailable(resolution.wcpCommand, projectRootPath(project))
 
         if (available && client != null) {
             sendOpenWaveform(project, client, path)
-            return
+        } else {
+            // Viewer unavailable, or unknown, or no running client to send to -
+            // never send slang.openWaveform (spec 3: sending it would hang
+            // slang-server).
+            fallBack(path)
+            when {
+                client == null -> RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(project)
+                else -> RtlumeLspNotifications.notifyWaveformViewerUnavailable(project, resolution.unreadableConfigFile)
+            }
         }
 
-        // Viewer unavailable, or unknown, or no running client to send to -
-        // never send slang.openWaveform (spec 3: sending it would hang
-        // slang-server).
+        // The user opened a waveform on a runtime without JCEF: tell them once. Must not affect the result above.
+        if (client != null && embeddedVerdict(client, resolution) == EmbeddedEligibility.Verdict.HOST_UNSUPPORTED) {
+            RtlumeLspNotifications.notifyEmbeddedViewerUnsupported(project)
+        }
+    }
+
+    private fun fallBack(path: String) {
         val externalViewerPath = RtlumeSettings.getInstance().externalWaveformViewerPath
         if (externalViewerPath.isNotBlank()) {
             fallback.openWithExternalViewer(path, externalViewerPath)
         } else {
             fallback.openWithSystemDefault(path)
         }
-
-        when {
-            client == null -> RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(project)
-            else -> RtlumeLspNotifications.notifyWaveformViewerUnavailable(project, resolution.unreadableConfigFile)
-        }
     }
+
+    /** Null when the verdict could not be computed (not [EmbeddedEligibility.Verdict.ELIGIBLE], not HOST_UNSUPPORTED). */
+    private fun embeddedVerdict(client: LspClient, resolution: RtlumeWcpCommandResolver.Resolution): EmbeddedEligibility.Verdict? =
+        try {
+            val darkfield = (client.descriptor as? RtlumeLspClientDescriptor)?.darkfield != null
+            EmbeddedEligibility.evaluate(darkfield, resolution)
+        } catch (e: ProcessCanceledException) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            thisLogger().warn("RtlumeWaveformOpener: embedded eligibility could not be computed", e)
+            null
+        } catch (e: LinkageError) {
+            thisLogger().warn("RtlumeWaveformOpener: embedded eligibility could not be computed", e)
+            null
+        }
+
+    private fun bridgeState(project: Project): BridgeState {
+        testBridgeStateSource?.let { return it(project) }
+        return project.getServiceIfCreated(RtlumeWcpBridgeService::class.java)?.bridge?.state ?: BridgeState.NONE
+    }
+
+    /** Test seam: replaces the bridge state read, so tests need no real bridge. */
+    @Volatile
+    @TestOnly
+    var testBridgeStateSource: ((Project) -> BridgeState)? = null
 
     private fun sendOpenWaveform(project: Project, client: LspClient, path: String) {
         val start = System.currentTimeMillis()

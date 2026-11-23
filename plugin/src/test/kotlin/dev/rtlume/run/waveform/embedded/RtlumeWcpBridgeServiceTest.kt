@@ -14,6 +14,8 @@ class RtlumeWcpBridgeServiceTest : RtlumePlatformTestCase() {
         val first = RtlumeWcpBridgeService.getInstance(project)
         val second = RtlumeWcpBridgeService.getInstance(project)
         assertSame(first, second)
+        // The Opener reads the bridge state this way (a light service must be visible to getServiceIfCreated).
+        assertSame(first, project.getServiceIfCreated(RtlumeWcpBridgeService::class.java))
         assertEquals(BridgeState.NONE, first.bridge.state)
     }
 

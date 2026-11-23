@@ -7,6 +7,7 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.ExtensionTestUtil
 import dev.rtlume.RtlumePlatformTestCase
 import dev.rtlume.run.waveform.RtlumeWaveformOpener
+import dev.rtlume.run.waveform.RtlumeWcpCommandResolver
 import dev.rtlume.run.waveform.embedded.EmbeddedEligibility.Verdict
 import dev.rtlume.settings.RtlumeSettings
 import dev.rtlume.settings.RtlumeWaveformViewerMode
@@ -150,6 +151,25 @@ class EmbeddedEligibilityPlatformTest : RtlumePlatformTestCase() {
         useValidDist()
         RtlumeSettings.getInstance().waveformViewerMode = RtlumeWaveformViewerMode.EXTERNAL
         assertEquals(Verdict.MODE_EXTERNAL, EmbeddedEligibility.evaluate(project, darkfield = false))
+    }
+
+    // F9: the overload that takes an already-resolved Resolution uses exactly what it is given.
+    fun testEvaluateWithGivenResolution() {
+        registerFakeHost()
+        useValidDist()
+        val default = RtlumeWcpCommandResolver.Resolution(RtlumeWcpCommandResolver.DEFAULT_WCP_COMMAND, null)
+        assertEquals(Verdict.ELIGIBLE, EmbeddedEligibility.evaluate(darkfield = false, default))
+        assertEquals(
+            Verdict.CUSTOM_WCP_COMMAND,
+            EmbeddedEligibility.evaluate(darkfield = false, RtlumeWcpCommandResolver.Resolution("other-viewer {}", null)),
+        )
+        assertEquals(
+            Verdict.UNREADABLE_CONFIG,
+            EmbeddedEligibility.evaluate(
+                darkfield = false,
+                RtlumeWcpCommandResolver.Resolution(RtlumeWcpCommandResolver.DEFAULT_WCP_COMMAND, ".slang/server.json"),
+            ),
+        )
     }
 
     /** Extra: no dist means NO_DIST even with a host (testOverride is null and the system property is unset in unit tests). */

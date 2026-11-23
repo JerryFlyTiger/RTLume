@@ -13,6 +13,11 @@ import java.nio.file.Path
  * slang-server forever (PLAN.md §4 M5 開工前偵察: `fork()+execvp()` then an
  * unbounded `accept()` on the single worker thread that also serves every
  * other request).
+ *
+ * Exception (M32 C2): when this slang-server start went through the embedded
+ * viewer (bridge state is not `NONE`) and the embedded verdict is `ELIGIBLE`,
+ * [RtlumeWaveformOpener] sends without consulting this, because the shim or
+ * the existing link takes over.
  */
 object RtlumeWaveformViewer {
 
