@@ -11,7 +11,10 @@ interface EmbeddedWaveformHost {
     /** False when JCEF cannot be used in this IDE session. */
     fun isSupported(): Boolean
 
-    /** Brings the embedded viewer's tool window to the front. */
+    /**
+     * Brings the embedded viewer's tool window to the front. May be called from any thread; must not block
+     * and must not wait for the EDT: implementations `invokeLater` themselves.
+     */
     fun show(project: Project)
 
     companion object {

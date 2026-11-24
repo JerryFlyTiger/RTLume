@@ -355,6 +355,19 @@ object RtlumeLspNotifications {
         )
     }
 
+    /**
+     * M32 D1a: slang asked to show the embedded viewer, but no viewer page reported ready within the timeout.
+     * Not deduplicated, see [notifyEmbeddedWcpLinkLost].
+     */
+    fun notifyEmbeddedViewerNotReady(project: Project) {
+        if (project.isDisposed) return
+        notifyWithRestartAction(
+            project,
+            "The embedded waveform viewer didn't finish loading within 30 seconds. Check the RTLume Waveform " +
+                "tool window, or restart slang-server to try again.",
+        )
+    }
+
     /** M32 C2: this IDE runtime has no JCEF. Once per project. */
     fun notifyEmbeddedViewerUnsupported(project: Project) {
         if (project.isDisposed) return

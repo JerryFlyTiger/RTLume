@@ -125,6 +125,10 @@ cd "$REPO_ROOT"
 echo "== check-notification-lists =="
 bash dev/check-notification-lists.sh
 
+# M32 D: core code must not reference JCEF/CEF or the optional jcef package (static, fast, runs always).
+echo "== check-jcef-isolation =="
+bash dev/check-jcef-isolation.sh
+
 # Self-tests. dev/gate.test.sh runs a copy of this script, which would run them again:
 # RTLUME_GATE_SELFTEST=1 (set by gate.test.sh) skips them there, so no recursion and
 # no slow re-run of the other self-tests (PLAN.md M9).
@@ -138,6 +142,8 @@ if [ "${RTLUME_GATE_SELFTEST:-0}" != "1" ]; then
     bash dev/check-real-server-tests.test.sh
     echo "== check-notification-lists self-test =="
     bash dev/check-notification-lists.test.sh
+    echo "== check-jcef-isolation self-test =="
+    bash dev/check-jcef-isolation.test.sh
     echo "== gate self-test =="
     bash dev/gate.test.sh
 else

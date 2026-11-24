@@ -1,9 +1,10 @@
 package dev.rtlume.run.waveform.embedded
 
 import com.intellij.openapi.diagnostic.Logger
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 enum class BridgeState { NONE, ELIGIBLE, CONNECTING, LINKED, BROKEN, STUCK }
@@ -22,9 +23,10 @@ enum class BridgeState { NONE, ELIGIBLE, CONNECTING, LINKED, BROKEN, STUCK }
 class WcpBridge(
     private val http: RtlumeSurferHttpServer,
     private val timings: WcpTcpSession.Timings = WcpTcpSession.Timings(),
+    private val readyTimeoutMillis: Long = 30_000,
 ) {
     /**
-     * Both callbacks run on the serial thread `RTLume WCP bridge`. They must not block and must not wait
+     * All callbacks run on the serial thread `RTLume WCP bridge`. They must not block and must not wait
      * for the EDT: a stuck callback stalls every session, every viewer message and the final dispose task.
      * [dispose] and a callback can race by a tiny window, so implementations must tolerate one more
      * callback arriving after [dispose] returned.
@@ -32,6 +34,9 @@ class WcpBridge(
     interface Host {
         fun requestShow()
         fun linkLost(reason: WcpTcpSession.CloseReason)
+
+        /** slang asked to show the viewer but no viewer page reported ready within the timeout. At most once per `load` burst. */
+        fun viewerNotReady() {}
     }
 
     data class Launch(val attachUrl: String, val token: String) {
@@ -61,6 +66,7 @@ class WcpBridge(
     // Serial thread only.
     private var current: Session? = null
     private var readyVt: String? = null
+    private var readyTimer: ScheduledFuture<*>? = null
 
     /** Test seam: counts serial threads ever created. */
     internal val threadsCreated = AtomicInteger()
@@ -69,9 +75,12 @@ class WcpBridge(
     @Volatile
     internal var logSink: (String) -> Unit = { LOG.info(it) }
 
-    private val executor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+    private val executor = ScheduledThreadPoolExecutor(1) { r ->
         threadsCreated.incrementAndGet()
         Thread(r, "RTLume WCP bridge").also { it.isDaemon = true }
+    }.apply {
+        setExecuteExistingDelayedTasksAfterShutdownPolicy(false)
+        removeOnCancelPolicy = true
     }
 
     private inner class Session(val origin: String) {
@@ -103,6 +112,7 @@ class WcpBridge(
                 override fun requestShow() {
                     if (current !== this@Session) return
                     if (synchronized(lock) { disposed }) return
+                    armReadyTimer(this@Session)
                     try {
                         host?.requestShow()
                     } catch (e: Throwable) {
@@ -126,6 +136,32 @@ class WcpBridge(
             }
         } catch (_: RejectedExecutionException) {
             // disposed
+        }
+    }
+
+    /** Serial thread only. Starts the "no /ready" countdown unless a viewer is ready or one is already counting. */
+    private fun armReadyTimer(session: Session) {
+        if (readyVt != null || readyTimer != null) return
+        try {
+            readyTimer = executor.schedule(
+                { post { onReadyTimeout(session) } },
+                readyTimeoutMillis,
+                TimeUnit.MILLISECONDS,
+            )
+        } catch (_: RejectedExecutionException) {
+            // disposed
+        }
+    }
+
+    /** Serial thread only. */
+    private fun onReadyTimeout(session: Session) {
+        readyTimer = null
+        if (readyVt == null && current === session && !synchronized(lock) { disposed }) {
+            try {
+                host?.viewerNotReady()
+            } catch (e: Throwable) {
+                LOG.warn("WCP host.viewerNotReady failed", e)
+            }
         }
     }
 
@@ -183,6 +219,10 @@ class WcpBridge(
         }
         // Posted before start(), so it precedes every onMessage task.
         post {
+            // Attaching a new session clears the previous session's timer: it would fire with `current !== old` and notify nobody,
+            // but would still block the new session from arming its own. A session attaches only once (phase guard).
+            readyTimer?.cancel(false)
+            readyTimer = null
             current = session
             readyVt?.let { session.core.onViewerReady(it) }
         }
@@ -275,6 +315,8 @@ class WcpBridge(
                 val ch = synchronized(lock) { if (viewerVt == vt) viewerChannel else null } ?: return@post
                 ch.accept()
                 readyVt = vt
+                readyTimer?.cancel(false)
+                readyTimer = null
                 current?.core?.onViewerReady(vt)
             }
         }

@@ -58,7 +58,7 @@ chmod +x "$TSTUB/timeout"
 # A PATH with no timeout/gtimeout anywhere: symlinks to only what gate.sh needs.
 SYSBIN="$WORK/sysbin"
 mkdir -p "$SYSBIN"
-for t in python3 bash sh env dirname uname date mkdir grep cat rm ls sort tail head tr sed basename sleep; do
+for t in python3 bash sh env dirname uname date mkdir grep cat rm ls sort tail head tr sed basename sleep awk; do
     p="$(command -v "$t")" && ln -s "$p" "$SYSBIN/$t"
 done
 
@@ -75,6 +75,9 @@ new_repo() {
     # gate.sh runs the notification-list guard before gradle; give it an empty test tree to scan.
     cp "$HERE/check-notification-lists.sh" "$REPO/dev/check-notification-lists.sh"
     mkdir -p "$REPO/plugin/src/test/kotlin"
+    # ... and the JCEF isolation guard likewise scans plugin/src/main/kotlin.
+    cp "$HERE/check-jcef-isolation.sh" "$REPO/dev/check-jcef-isolation.sh"
+    mkdir -p "$REPO/plugin/src/main/kotlin"
     # gradlew records its start time, then sleeps 1s so a gate_started taken after gradle is visible.
     printf '#!/bin/sh\ndate "+%%Y-%%m-%%d %%H:%%M:%%S" > "%s"\nsleep 1\nexit %s\n' "$WORK/$1.gradle-start" "$2" > "$REPO/gradlew"
     chmod +x "$REPO/gradlew"
@@ -201,6 +204,14 @@ run_gate "$NORMAL_PATH"
 check "9a guard hit -> gate exit 1" "$([ "$GATE_EXIT" = 1 ]; echo $?)" "got $GATE_EXIT: $(tail -3 "$GATE_OUT")"
 check "9b output names X.kt:" "$(grep -q 'X\.kt:' "$GATE_OUT"; echo $?)" "$(tail -3 "$GATE_OUT")"
 check "9c gradle was not called" "$([ ! -e "$GRADLE_START_FILE" ]; echo $?)" "gradle stub ran: $(cat "$GRADLE_START_FILE" 2>/dev/null)"
+
+# 10: a core file referencing org.cef fails the JCEF isolation guard -> gate exit 1 before gradle runs
+new_repo c10 0
+printf 'package x\n\nimport org.cef.CefApp\n' > "$REPO/plugin/src/main/kotlin/X.kt"
+run_gate "$NORMAL_PATH"
+check "10a isolation hit -> gate exit 1" "$([ "$GATE_EXIT" = 1 ]; echo $?)" "got $GATE_EXIT: $(tail -3 "$GATE_OUT")"
+check "10b output names X.kt:" "$(grep -q 'X\.kt:' "$GATE_OUT"; echo $?)" "$(tail -3 "$GATE_OUT")"
+check "10c gradle was not called" "$([ ! -e "$GRADLE_START_FILE" ]; echo $?)" "gradle stub ran: $(cat "$GRADLE_START_FILE" 2>/dev/null)"
 
 echo "gate.test: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]

@@ -14,6 +14,14 @@ class RtlumeWcpBridgeService : Disposable {
     override fun dispose() = bridge.dispose()
 
     companion object {
-        fun getInstance(project: Project): RtlumeWcpBridgeService = project.service()
+        /**
+         * Installs [EmbeddedHostAdapter] as the bridge host on first use. Two threads may both install one;
+         * the adapters are equivalent, so no lock.
+         */
+        fun getInstance(project: Project): RtlumeWcpBridgeService {
+            val service = project.service<RtlumeWcpBridgeService>()
+            if (service.bridge.host == null) service.bridge.host = EmbeddedHostAdapter(project)
+            return service
+        }
     }
 }

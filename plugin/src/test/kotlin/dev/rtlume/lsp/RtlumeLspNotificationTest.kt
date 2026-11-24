@@ -2,6 +2,7 @@ package dev.rtlume.lsp
 
 import com.intellij.notification.Notification
 import com.intellij.notification.NotificationGroupManager
+import com.intellij.notification.NotificationType
 import com.intellij.notification.Notifications
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.progress.ProcessCanceledException
@@ -252,6 +253,7 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(disposedProject)
         RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(disposedProject)
         RtlumeLspNotifications.notifyEmbeddedViewerFailedToStart(disposedProject)
+        RtlumeLspNotifications.notifyEmbeddedViewerNotReady(disposedProject)
         RtlumeLspNotifications.notifyEmbeddedViewerUnsupported(disposedProject)
     }
 
@@ -542,6 +544,22 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         val twice = collectNotifications {
             RtlumeLspNotifications.notifyEmbeddedViewerFailedToStart(project)
             RtlumeLspNotifications.notifyEmbeddedViewerFailedToStart(project)
+        }
+        assertEquals(2, twice.size)
+    }
+
+    // N4
+    fun testEmbeddedViewerNotReadyOffersRestartActionNotDeduplicated() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyEmbeddedViewerNotReady(project)
+        }
+        assertEquals(1, notifications.size)
+        assertEquals(NotificationType.WARNING, notifications.single().type)
+        assertTrue(notifications.single().content.contains("30 seconds"))
+        assertEquals(listOf("Restart slang-server"), notifications.single().actions.map { it.templateText })
+        val twice = collectNotifications {
+            RtlumeLspNotifications.notifyEmbeddedViewerNotReady(project)
+            RtlumeLspNotifications.notifyEmbeddedViewerNotReady(project)
         }
         assertEquals(2, twice.size)
     }

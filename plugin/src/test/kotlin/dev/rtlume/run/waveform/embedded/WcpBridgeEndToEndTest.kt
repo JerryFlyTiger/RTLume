@@ -19,6 +19,7 @@ class WcpBridgeEndToEndTest : TestCase() {
 
     private class RecHost : WcpBridge.Host {
         val shows = AtomicInteger()
+        val notReady = AtomicInteger()
         val lost = CopyOnWriteArrayList<WcpTcpSession.CloseReason>()
         override fun requestShow() {
             shows.incrementAndGet()
@@ -26,6 +27,10 @@ class WcpBridgeEndToEndTest : TestCase() {
 
         override fun linkLost(reason: WcpTcpSession.CloseReason) {
             lost.add(reason)
+        }
+
+        override fun viewerNotReady() {
+            notReady.incrementAndGet()
         }
     }
 
@@ -819,5 +824,160 @@ class WcpBridgeEndToEndTest : TestCase() {
         bridge.clearLaunch()
         assertEquals(BridgeState.NONE, bridge.state)
         assertEquals(0, bridge.threadsCreated.get())
+    }
+
+    /** Replaces the shared bridge (30 s ready timeout) with one that times out after [timeoutMillis]. */
+    private fun shortReadyBridge(timeoutMillis: Long = 300) {
+        bridge.dispose()
+        bridge = WcpBridge(
+            http,
+            WcpTcpSession.Timings(connectRetryMillis = 10, connectTimeoutMillis = 1_500, greetingTimeoutMillis = 3_000, writeGapMillis = 5),
+            readyTimeoutMillis = timeoutMillis,
+        )
+        bridge.host = host
+    }
+
+    // R1
+    fun testReadyTimeoutFiresExactlyOnceWithoutViewer() {
+        shortReadyBridge()
+        val fake = listening()
+        linkUp(fake)
+        fake.sendFrame(loadJson(waveFile().toString()))
+        awaitCount(timeoutMillis = 3_000, what = "viewerNotReady") { host.notReady.get() >= 1 }
+        Thread.sleep(400)
+        assertEquals(1, host.notReady.get())
+    }
+
+    // R2
+    fun testReadyViewerBeforeLoadNeverTimesOut() {
+        shortReadyBridge()
+        val fake = listening()
+        val v = bridge.openViewer()!!
+        page.ready(v.vt)
+        linkUp(fake)
+        fake.sendFrame(loadJson(waveFile().toString()))
+        awaitCount(what = "requestShow") { host.shows.get() >= 1 }
+        Thread.sleep(600)
+        assertEquals(0, host.notReady.get())
+        assertEquals(1, host.shows.get())
+    }
+
+    // R3
+    fun testReadyArrivingBeforeTimeoutCancelsIt() {
+        shortReadyBridge(timeoutMillis = 800)
+        val fake = listening()
+        linkUp(fake)
+        fake.sendFrame(loadJson(waveFile().toString()))
+        awaitCount(what = "requestShow") { host.shows.get() >= 1 }
+        val v = bridge.openViewer()!!
+        page.ready(v.vt)
+        Thread.sleep(1_600)
+        assertEquals(0, host.notReady.get())
+    }
+
+    // R4
+    fun testTwoLoadsInOneWindowTimeOutOnce() {
+        shortReadyBridge(timeoutMillis = 800)
+        val fake = listening()
+        linkUp(fake)
+        fake.sendFrame(loadJson(waveFile("a.vcd").toString()))
+        fake.sendFrame(loadJson(waveFile("b.vcd").toString()))
+        awaitCount(what = "both requestShow") { host.shows.get() >= 2 }
+        awaitCount(timeoutMillis = 3_000, what = "viewerNotReady") { host.notReady.get() >= 1 }
+        Thread.sleep(1_000)
+        assertEquals(1, host.notReady.get())
+    }
+
+    // R5
+    fun testLoadAfterTimeoutArmsAgain() {
+        shortReadyBridge()
+        val fake = listening()
+        linkUp(fake)
+        fake.sendFrame(loadJson(waveFile("a.vcd").toString()))
+        awaitCount(timeoutMillis = 3_000, what = "first viewerNotReady") { host.notReady.get() >= 1 }
+        fake.sendFrame(loadJson(waveFile("b.vcd").toString()))
+        awaitCount(timeoutMillis = 3_000, what = "second viewerNotReady") { host.notReady.get() >= 2 }
+        Thread.sleep(400)
+        assertEquals(2, host.notReady.get())
+    }
+
+    // R6: only guards that after dispose the sequencing thread ends without waiting for the delayed task.
+    fun testDisposeWhileTimeoutPendingNeverFiresAndThreadEnds() {
+        // Longer than the awaitNoThread bound: without setExecuteExistingDelayedTasksAfterShutdownPolicy(false) the thread outlives it.
+        shortReadyBridge(timeoutMillis = 10_000)
+        val fake = listening()
+        linkUp(fake)
+        fake.sendFrame(loadJson(waveFile().toString()))
+        awaitCount(what = "requestShow") { host.shows.get() >= 1 }
+        bridge.dispose()
+        awaitNoThread(timeoutMillis = 2_000) { it == "RTLume WCP bridge" }
+    }
+
+    // R7
+    fun testHostReadAtFireTimeNotAtArmTime() {
+        shortReadyBridge(timeoutMillis = 300)
+        bridge.host = null
+        val fake = listening()
+        linkUp(fake)
+        fake.sendFrame(loadJson(waveFile().toString()))
+        Thread.sleep(900) // timeout elapsed with a null host
+        bridge.host = host
+        Thread.sleep(900)
+        assertEquals(0, host.notReady.get())
+        assertEquals(0, host.shows.get())
+    }
+
+    // R7b: counterpart of R7, the host is installed before the timeout fires.
+    fun testHostInstalledBeforeTimeoutIsUsed() {
+        shortReadyBridge(timeoutMillis = 1_200)
+        bridge.host = null
+        val fake = listening()
+        linkUp(fake)
+        fake.sendFrame(loadJson(waveFile().toString()))
+        Thread.sleep(200)
+        bridge.host = host
+        awaitCount(timeoutMillis = 4_000, what = "viewerNotReady") { host.notReady.get() >= 1 }
+        assertEquals(1, host.notReady.get())
+    }
+
+    // R8: session X's timer must not stop session Y (attached later) from arming its own.
+    fun testNewSessionLoadArmsItsOwnTimerAfterOldSessionTimer() {
+        shortReadyBridge(timeoutMillis = 2_000)
+        val fake1 = listening()
+        val fake2 = listening()
+        linkUp(fake1)
+        fake1.sendFrame(loadJson(waveFile("a.vcd").toString()))
+        awaitCount(what = "requestShow of X") { host.shows.get() >= 1 }
+        val launch = bridge.prepareLaunch()!!
+        assertEquals(200 to "embedded", page.attach(launch.attachUrl, launch.token, fake2.port))
+        assertTrue("slang 2 did not accept", fake2.awaitAccepted(3_000))
+        fake2.sendFrame(greeting2)
+        awaitState(BridgeState.LINKED)
+        fake2.sendFrame(loadJson(waveFile("b.vcd").toString()))
+        assertEquals("precondition: X's timer must not have fired yet", 0, host.notReady.get())
+        awaitCount(what = "requestShow of Y") { host.shows.get() >= 2 }
+        awaitCount(timeoutMillis = 6_000, what = "viewerNotReady of Y") { host.notReady.get() >= 1 }
+        Thread.sleep(400)
+        assertEquals(1, host.notReady.get())
+    }
+
+    // R9: ready cancels the timer and clears it, so a load after the viewer retired arms again.
+    fun testReadyThenRetireThenLoadArmsAgain() {
+        shortReadyBridge(timeoutMillis = 500)
+        val fake = listening()
+        linkUp(fake)
+        fake.sendFrame(loadJson(waveFile("a.vcd").toString()))
+        awaitCount(what = "first requestShow") { host.shows.get() >= 1 }
+        val v = bridge.openViewer()!!
+        val after = page.ready(v.vt)
+        // Barrier: greeting plus replayed load mean onReady's task has run, so the timer is already cancelled.
+        page.collect(v.vt, after, 2)
+        bridge.closeViewer(v.vt)
+        Thread.sleep(1_000)
+        assertEquals(0, host.notReady.get())
+        fake.sendFrame(loadJson(waveFile("b.vcd").toString()))
+        awaitCount(timeoutMillis = 3_000, what = "viewerNotReady after retire") { host.notReady.get() >= 1 }
+        Thread.sleep(400)
+        assertEquals(1, host.notReady.get())
     }
 }
