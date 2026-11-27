@@ -37,6 +37,12 @@ internal object SurferRequestPolicy {
         return Navigation.CANCEL
     }
 
+    /** True when the navigation must be cancelled in the page (everything but [Navigation.ALLOW]). */
+    fun cancelsNavigation(n: Navigation): Boolean = n != Navigation.ALLOW
+
+    /** True when the resource request must be cancelled. */
+    fun cancelsResource(url: String, origin: String): Boolean = !isResourceAllowed(url, origin)
+
     /** `http://127.0.0.1:1234/surfer/index.html#vt=...` becomes `http://127.0.0.1:1234`; null when not `http://host:port`. */
     fun originOf(pageUrl: String): String? = ORIGIN_OF.matchEntire(pageUrl)?.groupValues?.get(1)
 }
@@ -47,3 +53,9 @@ private val VT_IN_PATH = Regex("/v/[0-9a-f]{32}[0-9a-f]*")
 /** [redactWaveTokens], then viewer tokens (`vt=` or `/v/` plus 32 or more lower-case hex) become `vt=<redacted>` and `/v/<redacted>`. */
 internal fun redactPageText(text: String): String =
     VT_IN_PATH.replace(VT_IN_TEXT.replace(redactWaveTokens(text), "vt=<redacted>"), "/v/<redacted>")
+
+private const val MAX_LOG_CHARS = 500
+
+/** Page text for one log line: [redactPageText] first, then cut to 500 chars (so a token cannot be split at the cut), then line breaks become spaces. */
+internal fun oneLineForLog(text: String?): String =
+    redactPageText(text ?: "").take(MAX_LOG_CHARS).replace('\r', ' ').replace('\n', ' ')

@@ -51,4 +51,51 @@ class RtlumePluginXmlDependenciesTest : TestCase() {
         val root = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(config).documentElement
         assertEquals("root element of $configFile", "idea-plugin", root.nodeName)
     }
+
+    /**
+     * A non-optional jcef dependency would stop RTLume loading on OS/CPU combinations without the jcef plugin
+     * (PLAN.md M32 D2); verifyPlugin does not catch it because both target IDEs bundle jcef.
+     */
+    fun testPluginXmlHasOptionalJcefModuleDependency() {
+        val file = File("src/main/resources/META-INF/plugin.xml")
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(file)
+        val depends = doc.documentElement.getElementsByTagName("depends").let { nodes ->
+            (0 until nodes.length).map { nodes.item(it) }
+        }.filter { it.textContent.trim() == "com.intellij.modules.jcef" }
+
+        assertEquals("exactly one <depends> on com.intellij.modules.jcef", 1, depends.size)
+        assertSame("<depends> must be a direct child of <idea-plugin>", doc.documentElement, depends.single().parentNode)
+        val attributes = depends.single().attributes
+        assertEquals("true", attributes.getNamedItem("optional")?.nodeValue)
+        assertEquals("rtlume-jcef.xml", attributes.getNamedItem("config-file")?.nodeValue)
+        assertTrue("missing rtlume-jcef.xml", File("src/main/resources/META-INF/rtlume-jcef.xml").isFile)
+    }
+
+    /** A `<dependencies>` entry naming jcef would make it a required dependency (K9); no such block passes. */
+    fun testPluginXmlDependenciesBlockNamesNoJcef() {
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(File("src/main/resources/META-INF/plugin.xml"))
+        val blocks = doc.documentElement.getElementsByTagName("dependencies")
+        for (i in 0 until blocks.length) {
+            val all = (blocks.item(i) as org.w3c.dom.Element).getElementsByTagName("*")
+            for (j in 0 until all.length) {
+                val attrs = all.item(j).attributes
+                for (k in 0 until attrs.length) {
+                    val a = attrs.item(k)
+                    assertFalse(
+                        "<dependencies> must not name jcef: ${all.item(j).nodeName} ${a.nodeName}=${a.nodeValue}",
+                        a.nodeValue.contains("jcef", ignoreCase = true),
+                    )
+                }
+            }
+        }
+    }
+
+    fun testJcefClassesAreOnlyReferencedFromTheOptionalXml() {
+        val core = File("src/main/resources/META-INF/plugin.xml").readText()
+        assertFalse("core plugin.xml must not mention embedded.jcef", core.contains("embedded.jcef"))
+        val optional = File("src/main/resources/META-INF/rtlume-jcef.xml").readText()
+        assertTrue(optional.contains("embedded.jcef.RtlumeWaveformToolWindowFactory"))
+        assertTrue(optional.contains("embedded.jcef.RtlumeJcefWaveformHost"))
+    }
 }

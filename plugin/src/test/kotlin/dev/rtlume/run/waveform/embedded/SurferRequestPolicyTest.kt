@@ -73,6 +73,17 @@ class SurferRequestPolicyTest : TestCase() {
         }
     }
 
+    fun testCancelsNavigation() {
+        assertFalse(SurferRequestPolicy.cancelsNavigation(Nav.ALLOW))
+        assertTrue(SurferRequestPolicy.cancelsNavigation(Nav.CANCEL))
+        assertTrue(SurferRequestPolicy.cancelsNavigation(Nav.OPEN_EXTERNALLY))
+    }
+
+    fun testCancelsResource() {
+        assertFalse(SurferRequestPolicy.cancelsResource("$origin/surfer/surfer.js", origin))
+        assertTrue(SurferRequestPolicy.cancelsResource("http://gc.zgo.at/count.js", origin))
+    }
+
     fun testOriginOf() {
         assertEquals(origin, SurferRequestPolicy.originOf("$origin/surfer/index.html#vt=abc"))
         assertEquals(origin, SurferRequestPolicy.originOf(origin))
@@ -100,5 +111,26 @@ class SurferRequestPolicyTest : TestCase() {
         assertEquals(shortPath, redactPageText(shortPath))
         assertEquals("x#vt=<redacted>", redactPageText("x#vt=${vt}0"))
         assertEquals("/v/<redacted>/poll", redactPageText("/v/${vt}abc/poll"))
+    }
+
+    fun testOneLineForLogRedactsBeforeCutting() {
+        val vt = "0123456789abcdef".repeat(2)
+        val out = oneLineForLog("x".repeat(470) + "#vt=" + vt)
+        assertFalse(out, Regex("vt=[0-9a-f]").containsMatchIn(out))
+        assertTrue(out, out.endsWith("vt=<redacted>"))
+    }
+
+    fun testOneLineForLogHasNoLineBreaks() {
+        val out = oneLineForLog("a\r\nb\nc\rd")
+        assertFalse(out, out.contains('\r') || out.contains('\n'))
+        assertEquals("a  b c d", out)
+    }
+
+    fun testOneLineForLogNullIsEmpty() {
+        assertEquals("", oneLineForLog(null))
+    }
+
+    fun testOneLineForLogCapsLength() {
+        assertEquals(500, oneLineForLog("y".repeat(900)).length)
     }
 }

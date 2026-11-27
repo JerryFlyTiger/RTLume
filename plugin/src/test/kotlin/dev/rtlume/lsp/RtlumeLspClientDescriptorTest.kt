@@ -949,6 +949,9 @@ class RtlumeLspClientDescriptorTest : RtlumePlatformTestCase() {
             EmbeddedLaunch.testLaunchSource = { WcpBridge.Launch("http://127.0.0.1:1/wcp/attach", embeddedToken) }
             if (registerHost) {
                 ExtensionTestUtil.maskExtensions(EmbeddedWaveformHost.EP_NAME, listOf<EmbeddedWaveformHost>(EmbeddedFakeHost()), testRootDisposable)
+            } else {
+                // M32 D2: the optional JCEF module registers a real host in the sandbox; "no host" must be explicit.
+                ExtensionTestUtil.maskExtensions(EmbeddedWaveformHost.EP_NAME, emptyList<EmbeddedWaveformHost>(), testRootDisposable)
             }
             body(shim.toString())
         } finally {

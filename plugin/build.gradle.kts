@@ -65,6 +65,7 @@ dependencies {
         // cocotb run configuration's test tree uses the platform SMTRunner (M22).
         bundledModule("intellij.platform.smRunner")
         bundledModule("intellij.platform.testRunner")
+        bundledPlugin("com.intellij.modules.jcef")
 
         testFramework(TestFrameworkType.Platform)
     }

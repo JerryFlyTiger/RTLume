@@ -1,0 +1,12 @@
+<idea-plugin>
+    <!-- Loaded only when com.intellij.modules.jcef is present (optional <depends> in plugin.xml).
+         The tool window id mirrors RtlumeWaveformToolWindowFactory.TOOL_WINDOW_ID. -->
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="RTLume Waveform" anchor="bottom" icon="/icons/rtlume.svg"
+                    factoryClass="dev.rtlume.run.waveform.embedded.jcef.RtlumeWaveformToolWindowFactory"
+                    canCloseContents="false" doNotActivateOnStart="true"/>
+    </extensions>
+    <extensions defaultExtensionNs="dev.rtlume">
+        <embeddedWaveformHost implementation="dev.rtlume.run.waveform.embedded.jcef.RtlumeJcefWaveformHost"/>
+    </extensions>
+</idea-plugin>
