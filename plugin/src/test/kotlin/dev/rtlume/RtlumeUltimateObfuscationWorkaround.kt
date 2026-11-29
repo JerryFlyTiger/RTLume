@@ -21,7 +21,7 @@ import com.intellij.testFramework.LoggedErrorProcessor
  * StartupManagerImpl.doRunPostStartupActivities.
  *
  * Shared by both [RtlumePlatformTestCase] (light fixture) and
- * [dev.rtlume.lsp.RtlumeLspIntegrationTest] (heavy fixture, so it hits
+ * [dev.rtlume.lsp.RtlumeHeavyLspTestCase] (heavy fixture, so it hits
  * project-open startup activities too).
  *
  * Remove this workaround once the platform build we target no longer hits

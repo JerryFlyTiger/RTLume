@@ -73,11 +73,14 @@ abstract class RtlumeHeavyLspTestCase : CodeInsightFixtureTestCase<ModuleFixture
                 throw AssertionError("${e.message}: $names", e)
             }
         } finally {
+            // UsefulTestCase.tearDown() nulls our non-final reference fields (clearFields),
+            // so read the token before calling it or finish() never runs.
+            val token = errorProcessorToken
+            errorProcessorToken = null
             try {
                 super.tearDown()
             } finally {
-                errorProcessorToken?.finish()
-                errorProcessorToken = null
+                token?.finish()
             }
         }
     }

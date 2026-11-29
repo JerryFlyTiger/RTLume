@@ -199,11 +199,17 @@ jobs:
       - name: Check real-server tests ran
         run: dev/check-real-server-tests.sh
 
+      # Not only on failure: a green run still needs test-results/ XML to tell
+      # whether a JCEF test really ran (look for "SKIPPED:" in <system-out>;
+      # those tests return early, so skipped= stays 0). Skip cancelled runs.
+      # overwrite: a re-run of the same run would otherwise 409 on the name.
       - name: Upload test reports
-        if: failure()
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: test-reports
+          overwrite: true
+          retention-days: 7
           path: |
             plugin/build/reports/
             plugin/build/test-results/
