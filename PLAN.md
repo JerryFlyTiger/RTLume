@@ -8293,125 +8293,6 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
       3. B2a 收斂後寫 B2b 派工規格（接在 `spec-B2.md` 後面），帶上 `survey-B2.md` 第 1、2、8 題的錨點與既有測試要改的三處（`SurferHttpServerTest.kt:388-400`）。
       4. (甲) 可以和 B2a 一起過閘門後各自 commit（flaky 修法單獨一個 commit）。
 
-### M8 — 淺層 PSI（有證據才做）
-
-- 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
-- 若做：Grammar-Kit，只解析 design unit 外殼、port、instance；遵守第 2 節 PSI 規則。
-
-### 公開發佈前（2026-10-01 使用者決定延後，repo 目前 private）
-
-- 🟡 macOS 簽章＋公證：需要使用者本人申請 Apple Developer Program（年費 99 美元）。沒簽章的 `.dmg` 在新版 macOS 上一般使用者裝不起來。
-- 🟡 商標查詢：USPTO、台灣智慧財產局商標檢索（都免費）。沒衝突就先不註冊，確定商業化再說。
-- 🟡 下次建 RTLume.app 時必驗（M22 B1a F4）：外掛對 `intellij.platform.smRunner` 是硬相依，產品若沒帶 smRunner／testRunner，整個 RTLume 外掛載不起來。開 `.app` 看外掛狀態 loaded、跑一次 cocotb 設定出測試樹。
-- 🟡 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。
-- ✅ portTypes 上游 issue：已送出 https://github.com/hudson-trading/slang-server/issues/555。2026-10-01 維護者回覆願意收 PR；2026-10-04 決定先不送（理由見 M2 inlay hint 那段）。2026-10-20 上游以 PR #556 修好並關閉 #555，尚未出版（v0.3.1 不含）。
-
-### 之後的候選
-
-- 內嵌 Surfer（JCEF 載入 wasm 版）。前提：產品 runtime 要改 `runtimeDistribution = JCEF`（見 M7 末尾，社群版建置抓不抓得到沒查證）、Surfer 是 EUPL-1.2，隨附前要評估。
-- ~~FSM 狀態圖、schematic 視圖~~ → M23。
-- ~~FuseSoC `.core` / Bender 匯入~~ → M18。~~cocotb 測試整合~~ → M22。
-
----
-
-## 5. 閘門（M0 定稿）
-
-```
-./dev/gate.sh
-  = ./gradlew check verifyPlugin buildPlugin
-    check          # 單元測試 + 平台測試 + 真 slang-server 整合測試（需要 slang-server 在 PATH）
-    verifyPlugin   # 相容性：IntelliJ IDEA 2026.2.3 + PyCharm 2026.2.2，不可有 deprecated API 用法
-    buildPlugin    # 能打包
-```
-
-- 加入非 Java IDE 的驗證，是為了抓出「不小心用到 Java 外掛 API」。只在 IDEA 裡 `runIde` 看不出這個問題，到 M7 才會爆。
-- 耗時：快取命中時約 10 秒；`verifyPlugin` 冷跑約 75 秒。
-
----
-
-## 6. 風險
-
-| 風險 | 影響 | 對策 |
-|---|---|---|
-| slang-server 還在 0.x | 自訂指令改名或行為變動 | 鎖版本；M6 合約測試 |
-| 內建 LSP API 缺某項能力 | M2 做不完整 | M0 限時查證；備案 LSP4IJ |
-| 淺層編譯的限制 | 未採用的 `ifdef` 分支、深層階層參照、UVM `include` 進 package 的 class 支援差 | 上游已知限制；在文件中說明 |
-| 標頭檔診斷噪音 | 使用者被假錯誤淹沒 | M2 過濾 `.vh`/`.svh` |
-| 獨立 IDE 建置很重 | M7 卡住 | M0 就開始探路；外掛版本隨時可發佈 |
-| 意外相依 Java 外掛 API | M7 獨立 IDE 壞掉 | `verifyPlugin` 加入 PyCharm |
-| 商標未查 | 公開發佈受阻 | 發佈前查 USPTO / 台灣智慧財產局 |
-
----
-
-## 7. 第三方元件與授權
-
-| 元件 | 授權 | 用途 | 打包注意 |
-|---|---|---|---|
-| intellij-community | Apache-2.0 | 平台（含 LSP API） | 不可使用 JetBrains / IntelliJ 名稱與商標 |
-| slang-server | MIT（已查證） | 語意分析 | M7 隨附各平台二進位檔 |
-| Verible | Apache-2.0 | 格式化、lint | M7 隨附 |
-| One Dark theme | ISC | 預設配色（M7e） | IDE 隨附（`third-party-plugins/one-dark-theme/`） |
-| LSP4IJ | EPL-2.0 | 備案 LSP 用戶端 | 只在 D3 改用時才需要 |
-| Icarus Verilog | GPL-2.0 | 模擬 | 只呼叫外部程式，不隨附 |
-| Verilator | LGPL-3.0 / Artistic-2.0 | 模擬、lint | 只呼叫外部程式 |
-| Surfer | EUPL-1.2 | 波形 | 外部程式；內嵌前再評估 |
-| corpus 內的 RTL | 各自不同 | 測試 | 逐一記錄 |
-
----
-
-## 8. 研究來源
-
-- IntelliJ Platform 2026.2：https://blog.jetbrains.com/idea/2026/07/intellij-idea-2026-2/
-- 2025.3 統一發行版對外掛的影響：https://blog.jetbrains.com/platform/2025/11/intellij-platform-2025-3-what-plugin-developers-should-know/
-- LSP API 免費開放：https://blog.jetbrains.com/platform/2025/09/the-lsp-api-is-now-available-to-all-intellij-idea-users-and-plugin-developers/
-- LSP API 原始碼：https://github.com/JetBrains/intellij-community/tree/master/platform/lsp
-  - 本機查證（2026-11-13 起）：`~/Developer/intellij-community` 已刪。用 `~/.gradle/caches/9.7.1/transforms/*/transformed/pycharm-2026.2.2-aarch64/lib/` 的 jar 跑 `javap -c -p`（`intellij.platform.lsp.impl.jar`、`intellij.platform.lsp.jar` 等）。PLAN 前面各段的舊路徑是當時的紀錄，不改。
-- LSP4IJ：https://github.com/redhat-developer/lsp4ij
-- slang-server（設定、限制、功能文件在 `docs/`）：https://github.com/hudson-trading/slang-server
-- slang：https://github.com/MikePopoloski/slang
-- Verible：https://github.com/chipsalliance/verible
-- Surfer：https://surfer-project.org/
-- TerosHDL（功能對照參考）：https://github.com/TerosTechnology/vscode-terosHDL
-- 2026-11-02 /clear 後接手：B2b2 implementer 已派（背景，`spec-B2b2.md`，scratchpad `m22-B2b2/`；只跑 cocotb 套件，全套與 verifyPlugin 留給主對話 `./dev/gate.sh`）。交件 `logs/m22/B2b2.diff`、`logs/m22/B2b2-results.md`。
-- B2b2 交件（`logs/m22/B2b2.diff`，457 行，主對話比對與工作樹內容相同，**unstaged、未冷讀**）：locator（自訂 `RtlumeCocotbLineLocation`，沒用 `FileUrlProvider`：`.py` 在獨立 IDE 是 TextMate，line→offset 全落 0）、console properties、`execute` 接線、端到端。cocotb 套件 182 條綠。C7 紅 1、C8 ±1 各紅 5、C10 紅 2（`B2b2-results.md`，腳本 `B2b2-run-mut.sh`）。未驗證、留給 runIde：節點跳轉落在 def 行、stacktrace 面板連結、零測試根節點文字、畫面上沒有重跑按鈕。冷讀第 1 輪已派（背景，不跑 gradle，主對話代存 `logs/m22/B2b2-review-round1.md`）。
-- B2b2 冷讀第 1 輪（`logs/m22/B2b2-review-round1.md`，主對話代存）：沒有會讓功能壞掉的 bug。第 1 批比對相同後已用路徑 `git add`。決定：
-  - F1 選 (a)：失敗節點跳 traceback 失敗行（平台 `OPEN_FAILURE_LINE` 預設行為，JUnit 也一樣，使用者可關），其餘節點跳 def 行。**修改 spec-common「跳轉落點 def 行」的決定**：只適用於非失敗節點。改註解、補測試。情境 B（module 不在 workDir，失敗節點也沒反應）只在 KDoc 記錄。
-  - 修：F2＋F3（端到端 location 測試、斷言改 `navigatable`）、F4（`DumbAware`）、F5（先讀編輯器 document）、F8（`__init__.py` 測試）、import 順序。
-  - 不修：F6（主對話 commit 前連跑 10 次 `RtlumeCocotbRunProfileStateTest`）、F7（部分不可驗證）、F9（runIde 看有沒有 "synchronous refresh under read lock"）、NUL 字元、`x.py` 與 `x/__init__.py` 並存順序。
-  - 主對話 mutation（修復輪收斂後跑）：報告的 M4、M6、M9、M11、M13、M14。
-  - runIde 清單追加：雙擊失敗／通過節點落點、module 不在 workDir、工具列重跑按鈕與「Include non-started」、索引中雙擊。
-  - 修復輪 1 已派（背景，`spec-B2b2-fix1.md`，scratchpad `m22-B2b2-fix1/`，交件 `B2b2-fix1.diff`、`B2b2-fix1-results.md`）。
-- B2b2-fix1 交件（`logs/m22/B2b2-fix1.diff`，244 行，主對話比對與工作樹相同，**unstaged、未冷讀**）：F1 註解、F2 端到端 location 測試（`fails` 經 `getDescriptor` 落 traceback 行，fixture 路徑用 regex 換成 `work/test_dff.py`）、F3、F4、F5、F8、import。cocotb 測試 186 條綠。M7a、M7b、M8、M12、M-F4、M-F5 各紅 1（`B2b2-fix1-results.md`）。冷讀第 2 輪已派（背景，不跑 gradle，只審 `B2b2-fix1.diff`，主對話代存 `logs/m22/B2b2-review-round2.md`）。
-- B2b2 冷讀第 2 輪（`logs/m22/B2b2-review-round2.md`）：沒有正確性 bug。修復輪 1 比對相同後已用路徑 `git add`。主對話自己改尾段（3 行）：R2-1 註解改成齒輪選單實際標籤「Open Source at Exception」、R2-2 dumb 區塊內加 `getLocation` 斷言、R2-5 KDoc「the loaded document」。不修：R2-3（平台 CachedValue 延遲、traceback 行號本質是歷史）、R2-4（綁平台類別，可接受）、R2-5 其餘（FQN、`.toString()`、字串內 import）。尾段 unstaged、**未冷讀**，跑完 locator 測試後交冷讀第 3 輪（`B2b2-tail1.diff`）。主對話 mutation 追加 N1、N2、N4、N5（N3 抓不到，記錄）。
-- B2b2 冷讀第 3 輪（`logs/m22/B2b2-review-round3.md`）：沒有要修的。R3-1（註解一行 150 字元）不修：無 line-length 閘門，同目錄有 152 字元先例。尾段比對相同後已用路徑 `git add`，**B2b2 冷讀收斂**。
-- 主對話 mutation 電池已開跑（背景，外層 `timeout 5400`，**執行中會暫改產品碼與測試碼，trap 還原**）：BASE＋M4、M6、M9、M11、M13、M14（第 1 輪）、N1、N2、N4、N5（第 2 輪）、MT1（第 3 輪），每條跑全部 cocotb 測試；之後 F6 連跑 10 次 `RtlumeCocotbRunProfileStateTest`。結果 `logs/m22/main-mut/B2b2-summary.txt`，腳本跑完存 `B2b2-main-run.sh`／`B2b2-main-mutate.py`。若中斷：備份在 scratchpad `m22-B2b2-mainmut/bk/`，先 `cmp` 再還原。
-- 下一步：電池全紅、F6 10/10 綠後，runIde 看測試樹（清單見上面各輪），`./dev/gate.sh`（含全套與 verifyPlugin），M22 A＋B commit。C 刀規格還沒寫。
-- ✅ 2026-11-02 主對話 B2b2 mutation（`logs/m22/main-mut/B2b2-summary.txt`，腳本 `B2b2-main-run.sh`／`B2b2-main-mutate.py`）：BASE 綠，產品碼、測試碼還原 `cmp` 相同。M4 紅 7、M6 紅 2、M9 紅 1、M11 紅 8、M13 紅 1、M14 紅 1、N1 紅 1、N2 紅 2、N4 紅 1、MT1 紅 1，紅的測試都對得上各輪預期。**N5 存活**（`repeat(5)` → `repeat(0)`）：平台的 descriptor 直接帶 traceback 行號 16，不看檔案實際長度，所以墊行不承重；斷言仍能分辨 def 行（9）與失敗行（16），不修。F6：`RtlumeCocotbRunProfileStateTest` 連跑 10 次全綠。**B2b2 刀收斂。**
-- **接手點（2026-11-02，context 過 150K）**：
-  - git 狀態：A、B1a、B1b、B2a、B2b1、B2b2（第 1 批＋修復輪 1＋主對話尾段）全部冷讀收斂並 staged。unstaged 只有 PLAN.md。沒有背景任務，沒有未冷讀的程式碼。
-  - 1. runIde 看測試樹：失敗節點雙擊落 traceback 行、通過節點落 def 行；module 不在 workDir 的節點；零測試根節點文字（B2b1 F7）；F15 traceback 重複；顏色／stderr 紅字；rc≠0 無測試事件；工具列沒有重跑失敗按鈕與「Include non-started」；索引中雙擊；有沒有 "synchronous refresh under read lock" 錯誤通知；RTLume 外掛狀態 loaded（B1a F4）。runIde 做法見 memory「IDE smoke test recipe」。
-  - 2. 重跑 B1a 的 M3、`./dev/gate.sh`（含全套與 verifyPlugin 兩平台，B1a 要求 B2 之後重跑）。
-  - 3. M22 A＋B 一起 commit，推上去看 CI。
-  - 4. C 刀規格還沒寫（真 cocotb 測試、gate／CI 裝 cocotb、README、單條重跑＋F11 重跑路徑重驗 filter、R6、R4 備註）。
-- 2026-11-03 /clear 後接手（主對話）：
-  - ✅ B1a M3 重跑（`logs/m22/main-mut/B1a-M3-rerun.log`，腳本 `B1a-M3-rerun.sh`）：刪掉 `bundledModule("intellij.platform.smRunner")` 後 `compileKotlin` rc=1、35 個 `Unresolved reference`（`RtlumeCocotbConsoleProperties.kt` 等）。`build.gradle.kts` trap 還原，`cmp` 相同。**M3 現在紅了**（上次存活是因為當時還沒有程式碼用到 smRunner）。
-  - runIde 冒煙進行到一半（專案與工具存在 `logs/m22/runide/`：`proj/` 是冒煙專案，`proj/.idea/workspace.xml` 有四個 cocotb 設定，**路徑寫死在舊 scratchpad，重用前先改路徑**；`mouse.swift`／`winlist.swift` 要 `swiftc -O` 編譯；`cap.sh` 的 pid 寫死要改）。帶既有 `.idea` 的專案**沒有跳 Trust 對話框**。操作心得：工具列下拉選單要先 hover 列、再點該列右邊的播放鍵；Ctrl+Option+R 沒打開 Run 選單，字會打進專案樹。
-  - 已看到的結果：
-    - ✅ 測試樹：`cocotb main`（test_dff＋tests.test_sub）顯示「2 tests failed, 2 passed, 1 ignored, 5 tests total」，每個 module 一個 suite，skip 是 ignored 圖示。
-    - ✅ 工具列：rerun、stop、show passed、show ignored、sort、import、history。**沒有「重跑失敗測試」按鈕**。「⋮」裡的「Include non-started」還沒看。
-    - ✅ rc≠0 無測試事件（`cocotb broken`，make 找不到 target）：console 有 make 錯誤，根節點寫「Test framework quit unexpectedly」。可以接受。
-    - ❌ **F7 成立（要修）**：`cocotb zero`（filter `nomatch`）cocotb 正常結束、印「No tests left after filtering with: nomatch」，根節點卻寫「Test framework quit unexpectedly」。修法：parser 看到 cocotb regression 開始（或第一個 cocotb 事件）時呼叫 `processor.onTestsReporterAttached()`，這樣零測試顯示「No tests were found」，make 在 cocotb 之前失敗則維持「quit unexpectedly」。改 converter＋測試兩檔，派 implementer，之後冷讀。
-    - ⚠️ F15 成立，**決定不修**：失敗節點輸出有兩份 traceback（cocotb 原始 log 白字＋平台印的 stacktrace 紅字）。拿掉 stacktrace 會讓「Open Source at Exception」失去失敗行（B2b2 F1 的決定靠它），規格也要求原始行都要出現。檔案路徑在兩份裡都是可點連結。
-    - ✅ 顏色：說明行與命令列是紅字，因為共用 handler 把 preamble 以 STDERR 送（`RtlumeIverilogProcessHandler.kt:72`，iverilog／verilator／yosys 一樣），屬既有設計。
-    - ✅ idea.log 沒有 ERROR，也沒有「synchronous refresh under read lock」。右上角通知鈴有紅點，沒點開看（log 沒錯誤，可能是一般通知）。
-    - 選失敗節點時底部 breadcrumb 顯示 `sim > test_dff.py`。
-  - 還沒看：雙擊失敗節點落 traceback 行、通過節點落 def 行（CGEvent 雙擊沒打開編輯器，下次改用選節點後按 F4／Cmd+↓ Jump to Source）；`cocotb outside`（module 在 workDir 外）；stderr 使用者輸出（`passes` 有 `print(file=sys.stderr)`，要開 show passed）；「⋮」的 Include non-started；索引中雙擊；通知鈴內容；RTLume 外掛狀態 loaded（B1a F4，log 有 `Loaded custom plugins: RTLume (0.1.0)`）。
-- **接手點（2026-11-03，context 過 150K）**：
-  - git 狀態：A＋B 全部冷讀收斂並 staged。unstaged 只有 PLAN.md。沒有背景任務、沒有 IDE 在跑，沒有未冷讀的程式碼。
-  - 1. 派 implementer 修 F7（上面那條），交件後冷讀，主對話 mutation（拿掉 `onTestsReporterAttached` 呼叫要有測試紅）。
-  - 2. runIde 補看「還沒看」那幾項（含 F7 修完後 zero 的根節點文字）。
-  - 3. `./dev/gate.sh`（全套＋verifyPlugin 兩平台），M22 A＋B commit，推上去看 CI。
-  - 4. C 刀規格還沒寫（真 cocotb 測試、gate／CI 裝 cocotb、README、單條重跑＋F11 重跑路徑重驗 filter、R6、R4 備註）。
                                                       - **第二十七個 session（2026-11-24，/clear 後「請繼續」）**：開工 **D**（JCEF 這一層，`logs/m32/architect.md:387-400`）。D 接線點的 surveyor **已派出**（背景，唯讀）。回來後主對話代存 `logs/m32/survey-D.md` → 寫 `logs/m32/spec-D.md`（硬規則沿用 `spec-C2.md` 的執行紀律一節）→ 派 implementer。/clear 後通知不會送到新 session：`survey-D.md` 不在就重派 surveyor（派工內容＝`architect.md:22-47,199-237,387-400` 加 `survey-platform-jcef.md`、`logs/m32/x4/`、EP／Host 介面／BridgeService `host` 欄位與 `requestShow`／`linkLost`／attach handler、`RtlumeHierarchyToolWindowFactory` 樣板、`plugin.xml`／`build.gradle.kts`、`dev/gate.sh:125-140` 與 `check-notification-lists.sh` 樣板、頁面 boot／`/ready`／看門狗出處）。
                                                         - D 規格要帶的事項（各 session 累積）：四件 JCEF 人工驗證（boot 段執行、`onLoadEnd` 之前 `start_wcp()`、同源 POST `fetch` 帶不帶 `Origin`、暫停超過 30 秒被看門狗切斷）；「30 秒沒 `/ready` 通知」；接 `Host.requestShow`；`bridge.host` 產品碼從沒設過，D 要接（`requestShow` → `EmbeddedWaveformHost.show`；`linkLost` 不發通知，理由 survey-C2 ⚠7）；attach handler 不重新評估 eligibility（survey-C2 ⚠2）；K6（DEBUG log 印 token，已知限制）；`PLAN.md:7777` 載入失敗只能在 HTTP 端（`/w/` 404）或逾時看。
                                                         - ✅ surveyor 交件，`logs/m32/survey-D.md`（開頭九條 ⚠）。✅ `logs/m32/spec-D.md` 寫好，分 **D1a**（`WcpBridge` 的 30 秒 ready 逾時＋`Host.viewerNotReady` default 方法、`EmbeddedHostAdapter`、`getInstance` 裝 host、`notifyEmbeddedViewerNotReady`）→ **D1b**（`SurferRequestPolicy`、`check-jcef-isolation.sh`＋自測、`gate.sh`／`gate.test.sh`）→ **D2**（`rtlume-jcef.xml`、`J/` 三檔、gradle／plugin.xml、註冊測試、verifyPlugin）→ 主對話 runIde 人工驗證 17 項（清單在 spec 末尾）。三批依序跑（平行 Gradle 會撞 build 目錄），都不准 `git add`。
@@ -8563,3 +8444,155 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
                                                               - ✅ 閘門 `F6-gate-1.log` `rc=0`（一次就過）。F6 commit（`M32 F6: static guard against direct platform fixture subclasses`）並 push；下一步看 CI（重點：mawk 下自測 `decl_crlf`）。
                                                               - ✅ **CI 綠**（F6 = `5b2d453`，gate run `46421546956`，一次就過）。Linux runner 上自測 `all passed (67 cases)`，`decl_crlf` ok（mawk 的 `\r` 疑慮解除）。**M32 F6 收尾完成**：index 是空的，沒有背景任務。
                                                             - **接手點（2026-11-30 第四十一個 session，F6 收尾在此停；從這裡接）**：F6 完成。architect 切刀計畫 A–E 加 F6 都已完成。下一步：讀 `logs/m32/architect.md` 與 PLAN M32 段，確認 M32 是否還有未排入的項目；沒有就做 M32 結案盤點。
+                                                            - **第四十二個 session（2026-11-30，/clear 後「請繼續」）**：M32 結案盤點。surveyor 已派（背景，唯讀）：列出 M32 段與 `architect.md` 裡還開著的承諾、待決事項、移交到 M32 之外的事。報告回來後代存 `logs/m32/closeout-survey.md`。/clear 後通知不會到：沒有這個檔就重派。
+
+#### M32 結案（2026-11-30）
+
+- 狀態：切刀 A、B1、B2、B3、C1、C2、D、E 加 F6 都已 commit，CI 綠（最後一刀 F6 = `5b2d453`）。B2b F1 的看門狗另開一刀也已完成（`308aba6`）。盤點原文 `logs/m32/closeout-survey.md`。
+- 上面「（原訂流程）」「從這裡接」的步驟都是歷史紀錄，已全部做完，不要照著執行。舊的「待使用者決定：crash 要不要回報上游」也已決定（已送上游 #622）。
+- **內嵌 Surfer 目前只有開發者能用，使用者端不會啟用**：
+  - wasm 位置只有 `runIde` 設了系統屬性 `rtlume.surfer.dist`（`plugin/build.gradle.kts`）。M32 不隨附 wasm，`<pluginPath>/surfer/` 不存在。
+  - 沒有 wasm 時退回外部 Surfer，行為和 M32 之前一樣。
+- 沒驗證的事（都不擋結案，寫在這裡讓後續的刀知道）：
+  - RTLume.app 有沒有帶 jcef-plugin：沒查。沒有 JCEF 時走 `HOST_UNSUPPORTED`，退回外部。
+  - `SurferDistLocator` 第 3 層（`<pluginPath>/surfer/`）：沒有實機證據。runIde 只用系統屬性。
+  - D 刀 S13 只驗了「頁面暫停 45 秒，長輪詢不受影響」。「大波形檔下載中暫停超過 30 秒會不會被看門狗切斷」沒實測。
+  - JCEF 在 Linux 沒實跑過（CI 沒有 JCEF，`RtlumeSurferPanelNoDistTest` 在 CI 是 skip）。
+  - FST 只測過 110 KB 小檔。大檔、載入要好幾秒的檔沒測。
+- 已有 Linux 證據：`logs/m32/k7-ci-xml/`（`beb8279`，run 46241654784）embedded 套件 29 個類別全部 skipped=0、failures=0、errors=0。
+- 已知限制（接受，不修）：
+  - wasm 載入失敗不回報，使用者只會看到「30 秒沒 ready」那種通知。renderer crash、手動 reload 不處理。
+  - slang 重啟後 `lastLoad` 丟掉，重載頁面是空的 viewer。
+  - slang 第一則訊息不是合法 greeting 時一直停在 `CONNECTING`（B3 F6）。
+  - 舊 launch 還 `LINKED` 時，舊 slang 的 `load` 會多登記一個沒人知道的 token（C2 J1）。
+  - 同一個 URL 極快重載時，指令會被第一則 `waveforms_loaded` 提早放行（A2 F5）。
+  - DEBUG log 會印出 `RTLUME_WCP_TOKEN`（C1c K6）。
+  - 其他各輪的「不修」項目與理由在各份 `logs/m32/*-review*.md`。注意標籤撞名：C1c 的「K7」和 K7 那一刀是兩回事。
+- 移交到 M32 之外：
+  - 隨附 Surfer wasm：M30 P2 的授權義務（EUPL-1.2）、wasm 取得方式（存 CI 產物並記 commit，或從 tag 自建）。`index.html` 的三處改動（拿掉 goatcounter、拿掉 SW 註冊、注入 hook）要列進授權評估。
+  - 產品帶 JCEF：先查 RTLume.app 有沒有 jcef-plugin。要建置時請使用者用 `!` 跑。
+  - darkfield 模式不啟用內嵌（經 `darkfield-lsp` 的路徑沒測）。Windows 不啟用（shim 是 `/bin/sh`）。
+  - 上游 slang-server #622：修好並出版之前，「斷過線就不再送 `openWaveform`」照舊。出版後才能放寬 `BROKEN` 的處理。
+  - 🔴 **外部 Surfer 路徑的 crash 沒有緩解**：外掛只在內嵌路徑擋住 `BROKEN`／`STUCK`。使用者用外部模式（或內嵌退回外部）時，關掉 Surfer 再開波形，slang-server 會 SIGABRT。重現用的是假 viewer（`logs/m32/crash/`），用真的外部 Surfer 重現（architect X1(c)）沒跑過。列進「之後的候選」第一項。
+- **接手點（2026-11-30 第四十二個 session，M32 結案在此停；從這裡接）**：M32 已結案。下一個里程碑還沒選，候選看「之後的候選」第一項（外部 Surfer 路徑的 crash 緩解）。沒有背景任務。
+
+### M8 — 淺層 PSI（有證據才做）
+
+- 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
+- 若做：Grammar-Kit，只解析 design unit 外殼、port、instance；遵守第 2 節 PSI 規則。
+
+### 公開發佈前（2026-10-01 使用者決定延後，repo 目前 private）
+
+- 🟡 macOS 簽章＋公證：需要使用者本人申請 Apple Developer Program（年費 99 美元）。沒簽章的 `.dmg` 在新版 macOS 上一般使用者裝不起來。
+- 🟡 商標查詢：USPTO、台灣智慧財產局商標檢索（都免費）。沒衝突就先不註冊，確定商業化再說。
+- 🟡 下次建 RTLume.app 時必驗（M22 B1a F4）：外掛對 `intellij.platform.smRunner` 是硬相依，產品若沒帶 smRunner／testRunner，整個 RTLume 外掛載不起來。開 `.app` 看外掛狀態 loaded、跑一次 cocotb 設定出測試樹。
+- 🟡 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。
+- ✅ portTypes 上游 issue：已送出 https://github.com/hudson-trading/slang-server/issues/555。2026-10-01 維護者回覆願意收 PR；2026-10-04 決定先不送（理由見 M2 inlay hint 那段）。2026-10-20 上游以 PR #556 修好並關閉 #555，尚未出版（v0.3.1 不含）。
+
+### 之後的候選
+
+- 🔴 外部 Surfer 路徑的 slang-server crash 緩解（見 M32 結案）：關掉外部 Surfer 再開波形會 SIGABRT（上游 #622）。先用真的外部 Surfer 重現，再決定外掛端怎麼擋（例如斷線後不再送 `openWaveform`、通知重啟 server）。
+- 隨附內嵌 Surfer 的 wasm（M32 已完成內嵌，但不隨附 wasm，`rtlume.surfer.dist` 只在 runIde 設定）：EUPL-1.2 授權評估、wasm 取得方式、驗證 `SurferDistLocator` 第 3 層。產品要不要改 `runtimeDistribution = JCEF`：M32 測繪指出 262 的 JCEF 來自 jcef-plugin，這個前提可能不成立，RTLume.app 帶不帶 jcef-plugin 沒查。
+- ~~FSM 狀態圖、schematic 視圖~~ → M23。
+- ~~FuseSoC `.core` / Bender 匯入~~ → M18。~~cocotb 測試整合~~ → M22。
+
+---
+
+## 5. 閘門（M0 定稿）
+
+```
+./dev/gate.sh
+  = ./gradlew check verifyPlugin buildPlugin
+    check          # 單元測試 + 平台測試 + 真 slang-server 整合測試（需要 slang-server 在 PATH）
+    verifyPlugin   # 相容性：IntelliJ IDEA 2026.2.3 + PyCharm 2026.2.2，不可有 deprecated API 用法
+    buildPlugin    # 能打包
+```
+
+- 加入非 Java IDE 的驗證，是為了抓出「不小心用到 Java 外掛 API」。只在 IDEA 裡 `runIde` 看不出這個問題，到 M7 才會爆。
+- 耗時：快取命中時約 10 秒；`verifyPlugin` 冷跑約 75 秒。
+
+---
+
+## 6. 風險
+
+| 風險 | 影響 | 對策 |
+|---|---|---|
+| slang-server 還在 0.x | 自訂指令改名或行為變動 | 鎖版本；M6 合約測試 |
+| 內建 LSP API 缺某項能力 | M2 做不完整 | M0 限時查證；備案 LSP4IJ |
+| 淺層編譯的限制 | 未採用的 `ifdef` 分支、深層階層參照、UVM `include` 進 package 的 class 支援差 | 上游已知限制；在文件中說明 |
+| 標頭檔診斷噪音 | 使用者被假錯誤淹沒 | M2 過濾 `.vh`/`.svh` |
+| 獨立 IDE 建置很重 | M7 卡住 | M0 就開始探路；外掛版本隨時可發佈 |
+| 意外相依 Java 外掛 API | M7 獨立 IDE 壞掉 | `verifyPlugin` 加入 PyCharm |
+| 商標未查 | 公開發佈受阻 | 發佈前查 USPTO / 台灣智慧財產局 |
+
+---
+
+## 7. 第三方元件與授權
+
+| 元件 | 授權 | 用途 | 打包注意 |
+|---|---|---|---|
+| intellij-community | Apache-2.0 | 平台（含 LSP API） | 不可使用 JetBrains / IntelliJ 名稱與商標 |
+| slang-server | MIT（已查證） | 語意分析 | M7 隨附各平台二進位檔 |
+| Verible | Apache-2.0 | 格式化、lint | M7 隨附 |
+| One Dark theme | ISC | 預設配色（M7e） | IDE 隨附（`third-party-plugins/one-dark-theme/`） |
+| LSP4IJ | EPL-2.0 | 備案 LSP 用戶端 | 只在 D3 改用時才需要 |
+| Icarus Verilog | GPL-2.0 | 模擬 | 只呼叫外部程式，不隨附 |
+| Verilator | LGPL-3.0 / Artistic-2.0 | 模擬、lint | 只呼叫外部程式 |
+| Surfer | EUPL-1.2 | 波形 | 外部程式；內嵌 wasm 目前不隨附（開發用系統屬性），隨附前再評估 |
+| corpus 內的 RTL | 各自不同 | 測試 | 逐一記錄 |
+
+---
+
+## 8. 研究來源
+
+- IntelliJ Platform 2026.2：https://blog.jetbrains.com/idea/2026/07/intellij-idea-2026-2/
+- 2025.3 統一發行版對外掛的影響：https://blog.jetbrains.com/platform/2025/11/intellij-platform-2025-3-what-plugin-developers-should-know/
+- LSP API 免費開放：https://blog.jetbrains.com/platform/2025/09/the-lsp-api-is-now-available-to-all-intellij-idea-users-and-plugin-developers/
+- LSP API 原始碼：https://github.com/JetBrains/intellij-community/tree/master/platform/lsp
+  - 本機查證（2026-11-13 起）：`~/Developer/intellij-community` 已刪。用 `~/.gradle/caches/9.7.1/transforms/*/transformed/pycharm-2026.2.2-aarch64/lib/` 的 jar 跑 `javap -c -p`（`intellij.platform.lsp.impl.jar`、`intellij.platform.lsp.jar` 等）。PLAN 前面各段的舊路徑是當時的紀錄，不改。
+- LSP4IJ：https://github.com/redhat-developer/lsp4ij
+- slang-server（設定、限制、功能文件在 `docs/`）：https://github.com/hudson-trading/slang-server
+- slang：https://github.com/MikePopoloski/slang
+- Verible：https://github.com/chipsalliance/verible
+- Surfer：https://surfer-project.org/
+- TerosHDL（功能對照參考）：https://github.com/TerosTechnology/vscode-terosHDL
+- 2026-11-02 /clear 後接手：B2b2 implementer 已派（背景，`spec-B2b2.md`，scratchpad `m22-B2b2/`；只跑 cocotb 套件，全套與 verifyPlugin 留給主對話 `./dev/gate.sh`）。交件 `logs/m22/B2b2.diff`、`logs/m22/B2b2-results.md`。
+- B2b2 交件（`logs/m22/B2b2.diff`，457 行，主對話比對與工作樹內容相同，**unstaged、未冷讀**）：locator（自訂 `RtlumeCocotbLineLocation`，沒用 `FileUrlProvider`：`.py` 在獨立 IDE 是 TextMate，line→offset 全落 0）、console properties、`execute` 接線、端到端。cocotb 套件 182 條綠。C7 紅 1、C8 ±1 各紅 5、C10 紅 2（`B2b2-results.md`，腳本 `B2b2-run-mut.sh`）。未驗證、留給 runIde：節點跳轉落在 def 行、stacktrace 面板連結、零測試根節點文字、畫面上沒有重跑按鈕。冷讀第 1 輪已派（背景，不跑 gradle，主對話代存 `logs/m22/B2b2-review-round1.md`）。
+- B2b2 冷讀第 1 輪（`logs/m22/B2b2-review-round1.md`，主對話代存）：沒有會讓功能壞掉的 bug。第 1 批比對相同後已用路徑 `git add`。決定：
+  - F1 選 (a)：失敗節點跳 traceback 失敗行（平台 `OPEN_FAILURE_LINE` 預設行為，JUnit 也一樣，使用者可關），其餘節點跳 def 行。**修改 spec-common「跳轉落點 def 行」的決定**：只適用於非失敗節點。改註解、補測試。情境 B（module 不在 workDir，失敗節點也沒反應）只在 KDoc 記錄。
+  - 修：F2＋F3（端到端 location 測試、斷言改 `navigatable`）、F4（`DumbAware`）、F5（先讀編輯器 document）、F8（`__init__.py` 測試）、import 順序。
+  - 不修：F6（主對話 commit 前連跑 10 次 `RtlumeCocotbRunProfileStateTest`）、F7（部分不可驗證）、F9（runIde 看有沒有 "synchronous refresh under read lock"）、NUL 字元、`x.py` 與 `x/__init__.py` 並存順序。
+  - 主對話 mutation（修復輪收斂後跑）：報告的 M4、M6、M9、M11、M13、M14。
+  - runIde 清單追加：雙擊失敗／通過節點落點、module 不在 workDir、工具列重跑按鈕與「Include non-started」、索引中雙擊。
+  - 修復輪 1 已派（背景，`spec-B2b2-fix1.md`，scratchpad `m22-B2b2-fix1/`，交件 `B2b2-fix1.diff`、`B2b2-fix1-results.md`）。
+- B2b2-fix1 交件（`logs/m22/B2b2-fix1.diff`，244 行，主對話比對與工作樹相同，**unstaged、未冷讀**）：F1 註解、F2 端到端 location 測試（`fails` 經 `getDescriptor` 落 traceback 行，fixture 路徑用 regex 換成 `work/test_dff.py`）、F3、F4、F5、F8、import。cocotb 測試 186 條綠。M7a、M7b、M8、M12、M-F4、M-F5 各紅 1（`B2b2-fix1-results.md`）。冷讀第 2 輪已派（背景，不跑 gradle，只審 `B2b2-fix1.diff`，主對話代存 `logs/m22/B2b2-review-round2.md`）。
+- B2b2 冷讀第 2 輪（`logs/m22/B2b2-review-round2.md`）：沒有正確性 bug。修復輪 1 比對相同後已用路徑 `git add`。主對話自己改尾段（3 行）：R2-1 註解改成齒輪選單實際標籤「Open Source at Exception」、R2-2 dumb 區塊內加 `getLocation` 斷言、R2-5 KDoc「the loaded document」。不修：R2-3（平台 CachedValue 延遲、traceback 行號本質是歷史）、R2-4（綁平台類別，可接受）、R2-5 其餘（FQN、`.toString()`、字串內 import）。尾段 unstaged、**未冷讀**，跑完 locator 測試後交冷讀第 3 輪（`B2b2-tail1.diff`）。主對話 mutation 追加 N1、N2、N4、N5（N3 抓不到，記錄）。
+- B2b2 冷讀第 3 輪（`logs/m22/B2b2-review-round3.md`）：沒有要修的。R3-1（註解一行 150 字元）不修：無 line-length 閘門，同目錄有 152 字元先例。尾段比對相同後已用路徑 `git add`，**B2b2 冷讀收斂**。
+- 主對話 mutation 電池已開跑（背景，外層 `timeout 5400`，**執行中會暫改產品碼與測試碼，trap 還原**）：BASE＋M4、M6、M9、M11、M13、M14（第 1 輪）、N1、N2、N4、N5（第 2 輪）、MT1（第 3 輪），每條跑全部 cocotb 測試；之後 F6 連跑 10 次 `RtlumeCocotbRunProfileStateTest`。結果 `logs/m22/main-mut/B2b2-summary.txt`，腳本跑完存 `B2b2-main-run.sh`／`B2b2-main-mutate.py`。若中斷：備份在 scratchpad `m22-B2b2-mainmut/bk/`，先 `cmp` 再還原。
+- 下一步：電池全紅、F6 10/10 綠後，runIde 看測試樹（清單見上面各輪），`./dev/gate.sh`（含全套與 verifyPlugin），M22 A＋B commit。C 刀規格還沒寫。
+- ✅ 2026-11-02 主對話 B2b2 mutation（`logs/m22/main-mut/B2b2-summary.txt`，腳本 `B2b2-main-run.sh`／`B2b2-main-mutate.py`）：BASE 綠，產品碼、測試碼還原 `cmp` 相同。M4 紅 7、M6 紅 2、M9 紅 1、M11 紅 8、M13 紅 1、M14 紅 1、N1 紅 1、N2 紅 2、N4 紅 1、MT1 紅 1，紅的測試都對得上各輪預期。**N5 存活**（`repeat(5)` → `repeat(0)`）：平台的 descriptor 直接帶 traceback 行號 16，不看檔案實際長度，所以墊行不承重；斷言仍能分辨 def 行（9）與失敗行（16），不修。F6：`RtlumeCocotbRunProfileStateTest` 連跑 10 次全綠。**B2b2 刀收斂。**
+- **接手點（2026-11-02，context 過 150K）**：
+  - git 狀態：A、B1a、B1b、B2a、B2b1、B2b2（第 1 批＋修復輪 1＋主對話尾段）全部冷讀收斂並 staged。unstaged 只有 PLAN.md。沒有背景任務，沒有未冷讀的程式碼。
+  - 1. runIde 看測試樹：失敗節點雙擊落 traceback 行、通過節點落 def 行；module 不在 workDir 的節點；零測試根節點文字（B2b1 F7）；F15 traceback 重複；顏色／stderr 紅字；rc≠0 無測試事件；工具列沒有重跑失敗按鈕與「Include non-started」；索引中雙擊；有沒有 "synchronous refresh under read lock" 錯誤通知；RTLume 外掛狀態 loaded（B1a F4）。runIde 做法見 memory「IDE smoke test recipe」。
+  - 2. 重跑 B1a 的 M3、`./dev/gate.sh`（含全套與 verifyPlugin 兩平台，B1a 要求 B2 之後重跑）。
+  - 3. M22 A＋B 一起 commit，推上去看 CI。
+  - 4. C 刀規格還沒寫（真 cocotb 測試、gate／CI 裝 cocotb、README、單條重跑＋F11 重跑路徑重驗 filter、R6、R4 備註）。
+- 2026-11-03 /clear 後接手（主對話）：
+  - ✅ B1a M3 重跑（`logs/m22/main-mut/B1a-M3-rerun.log`，腳本 `B1a-M3-rerun.sh`）：刪掉 `bundledModule("intellij.platform.smRunner")` 後 `compileKotlin` rc=1、35 個 `Unresolved reference`（`RtlumeCocotbConsoleProperties.kt` 等）。`build.gradle.kts` trap 還原，`cmp` 相同。**M3 現在紅了**（上次存活是因為當時還沒有程式碼用到 smRunner）。
+  - runIde 冒煙進行到一半（專案與工具存在 `logs/m22/runide/`：`proj/` 是冒煙專案，`proj/.idea/workspace.xml` 有四個 cocotb 設定，**路徑寫死在舊 scratchpad，重用前先改路徑**；`mouse.swift`／`winlist.swift` 要 `swiftc -O` 編譯；`cap.sh` 的 pid 寫死要改）。帶既有 `.idea` 的專案**沒有跳 Trust 對話框**。操作心得：工具列下拉選單要先 hover 列、再點該列右邊的播放鍵；Ctrl+Option+R 沒打開 Run 選單，字會打進專案樹。
+  - 已看到的結果：
+    - ✅ 測試樹：`cocotb main`（test_dff＋tests.test_sub）顯示「2 tests failed, 2 passed, 1 ignored, 5 tests total」，每個 module 一個 suite，skip 是 ignored 圖示。
+    - ✅ 工具列：rerun、stop、show passed、show ignored、sort、import、history。**沒有「重跑失敗測試」按鈕**。「⋮」裡的「Include non-started」還沒看。
+    - ✅ rc≠0 無測試事件（`cocotb broken`，make 找不到 target）：console 有 make 錯誤，根節點寫「Test framework quit unexpectedly」。可以接受。
+    - ❌ **F7 成立（要修）**：`cocotb zero`（filter `nomatch`）cocotb 正常結束、印「No tests left after filtering with: nomatch」，根節點卻寫「Test framework quit unexpectedly」。修法：parser 看到 cocotb regression 開始（或第一個 cocotb 事件）時呼叫 `processor.onTestsReporterAttached()`，這樣零測試顯示「No tests were found」，make 在 cocotb 之前失敗則維持「quit unexpectedly」。改 converter＋測試兩檔，派 implementer，之後冷讀。
+    - ⚠️ F15 成立，**決定不修**：失敗節點輸出有兩份 traceback（cocotb 原始 log 白字＋平台印的 stacktrace 紅字）。拿掉 stacktrace 會讓「Open Source at Exception」失去失敗行（B2b2 F1 的決定靠它），規格也要求原始行都要出現。檔案路徑在兩份裡都是可點連結。
+    - ✅ 顏色：說明行與命令列是紅字，因為共用 handler 把 preamble 以 STDERR 送（`RtlumeIverilogProcessHandler.kt:72`，iverilog／verilator／yosys 一樣），屬既有設計。
+    - ✅ idea.log 沒有 ERROR，也沒有「synchronous refresh under read lock」。右上角通知鈴有紅點，沒點開看（log 沒錯誤，可能是一般通知）。
+    - 選失敗節點時底部 breadcrumb 顯示 `sim > test_dff.py`。
+  - 還沒看：雙擊失敗節點落 traceback 行、通過節點落 def 行（CGEvent 雙擊沒打開編輯器，下次改用選節點後按 F4／Cmd+↓ Jump to Source）；`cocotb outside`（module 在 workDir 外）；stderr 使用者輸出（`passes` 有 `print(file=sys.stderr)`，要開 show passed）；「⋮」的 Include non-started；索引中雙擊；通知鈴內容；RTLume 外掛狀態 loaded（B1a F4，log 有 `Loaded custom plugins: RTLume (0.1.0)`）。
+- **接手點（2026-11-03，context 過 150K）**：
+  - git 狀態：A＋B 全部冷讀收斂並 staged。unstaged 只有 PLAN.md。沒有背景任務、沒有 IDE 在跑，沒有未冷讀的程式碼。
+  - 1. 派 implementer 修 F7（上面那條），交件後冷讀，主對話 mutation（拿掉 `onTestsReporterAttached` 呼叫要有測試紅）。
+  - 2. runIde 補看「還沒看」那幾項（含 F7 修完後 zero 的根節點文字）。
+  - 3. `./dev/gate.sh`（全套＋verifyPlugin 兩平台），M22 A＋B commit，推上去看 CI。
+  - 4. C 刀規格還沒寫（真 cocotb 測試、gate／CI 裝 cocotb、README、單條重跑＋F11 重跑路徑重驗 filter、R6、R4 備註）。

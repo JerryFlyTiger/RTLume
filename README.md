@@ -43,7 +43,9 @@ the IntelliJ Platform's built-in LSP client; formatting and lint come from
   reruns just that test; it is disabled while a cocotb run is active in the
   same directory
 - Waveforms: opens Surfer through slang-server (WCP), otherwise an external
-  viewer — not yet verified end to end with a real Surfer
+  viewer — not yet verified end to end with a real Surfer. An embedded Surfer
+  tool window exists, but the Surfer web build is not bundled yet, so it is
+  only active in development runs; otherwise the external viewer is used
 
 The RTLume IDE bundles slang-server and Verible. The plugin on its own looks
 them up in its settings, then on `PATH`.
