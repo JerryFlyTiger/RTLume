@@ -129,6 +129,10 @@ bash dev/check-notification-lists.sh
 echo "== check-jcef-isolation =="
 bash dev/check-jcef-isolation.sh
 
+# M32 F6: tests must extend the Rtlume base classes, not a platform fixture directly (static, fast, runs always).
+echo "== check-test-fixture-base =="
+bash dev/check-test-fixture-base.sh
+
 # Self-tests. dev/gate.test.sh runs a copy of this script, which would run them again:
 # RTLUME_GATE_SELFTEST=1 (set by gate.test.sh) skips them there, so no recursion and
 # no slow re-run of the other self-tests (PLAN.md M9).
@@ -144,6 +148,8 @@ if [ "${RTLUME_GATE_SELFTEST:-0}" != "1" ]; then
     bash dev/check-notification-lists.test.sh
     echo "== check-jcef-isolation self-test =="
     bash dev/check-jcef-isolation.test.sh
+    echo "== check-test-fixture-base self-test =="
+    bash dev/check-test-fixture-base.test.sh
     echo "== gate self-test =="
     bash dev/gate.test.sh
 else

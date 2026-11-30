@@ -78,6 +78,11 @@ new_repo() {
     # ... and the JCEF isolation guard likewise scans plugin/src/main/kotlin.
     cp "$HERE/check-jcef-isolation.sh" "$REPO/dev/check-jcef-isolation.sh"
     mkdir -p "$REPO/plugin/src/main/kotlin"
+    # ... and the test fixture base guard needs both base classes in the test tree (its positive control).
+    cp "$HERE/check-test-fixture-base.sh" "$REPO/dev/check-test-fixture-base.sh"
+    mkdir -p "$REPO/plugin/src/test/kotlin/dev/rtlume/lsp"
+    printf 'abstract class RtlumePlatformTestCase : BasePlatformTestCase()\n' > "$REPO/plugin/src/test/kotlin/dev/rtlume/RtlumePlatformTestCase.kt"
+    printf 'abstract class RtlumeHeavyLspTestCase : CodeInsightFixtureTestCase<ModuleFixtureBuilder<*>>()\n' > "$REPO/plugin/src/test/kotlin/dev/rtlume/lsp/RtlumeHeavyLspTestCase.kt"
     # gradlew records its start time, then sleeps 1s so a gate_started taken after gradle is visible.
     printf '#!/bin/sh\ndate "+%%Y-%%m-%%d %%H:%%M:%%S" > "%s"\nsleep 1\nexit %s\n' "$WORK/$1.gradle-start" "$2" > "$REPO/gradlew"
     chmod +x "$REPO/gradlew"
@@ -212,6 +217,14 @@ run_gate "$NORMAL_PATH"
 check "10a isolation hit -> gate exit 1" "$([ "$GATE_EXIT" = 1 ]; echo $?)" "got $GATE_EXIT: $(tail -3 "$GATE_OUT")"
 check "10b output names X.kt:" "$(grep -q 'X\.kt:' "$GATE_OUT"; echo $?)" "$(tail -3 "$GATE_OUT")"
 check "10c gradle was not called" "$([ ! -e "$GRADLE_START_FILE" ]; echo $?)" "gradle stub ran: $(cat "$GRADLE_START_FILE" 2>/dev/null)"
+
+# 11: a test extending a platform fixture directly fails the fixture base guard -> gate exit 1 before gradle runs
+new_repo c11 0
+printf 'package x\n\nclass X : BasePlatformTestCase()\n' > "$REPO/plugin/src/test/kotlin/X.kt"
+run_gate "$NORMAL_PATH"
+check "11a fixture base hit -> gate exit 1" "$([ "$GATE_EXIT" = 1 ]; echo $?)" "got $GATE_EXIT: $(tail -3 "$GATE_OUT")"
+check "11b output names X.kt:" "$(grep -q 'X\.kt:' "$GATE_OUT"; echo $?)" "$(tail -3 "$GATE_OUT")"
+check "11c gradle was not called" "$([ ! -e "$GRADLE_START_FILE" ]; echo $?)" "gradle stub ran: $(cat "$GRADLE_START_FILE" 2>/dev/null)"
 
 echo "gate.test: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
