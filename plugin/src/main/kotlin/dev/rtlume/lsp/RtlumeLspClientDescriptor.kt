@@ -194,11 +194,14 @@ class RtlumeLspClientDescriptor(
      */
     @Throws(ExecutionException::class)
     override fun startServerProcess(): BaseProcessHandler<*> {
-        if (lspCommunicationChannel != LspCommunicationChannel.StdIO) return super.startServerProcess()
+        wcpSentinel = null
+        if (lspCommunicationChannel != LspCommunicationChannel.StdIO) {
+            return super.startServerProcess()
+        }
         val commandLine = createCommandLine().withCharset(Charsets.UTF_8)
         thisLogger().info("$this: starting LSP server (position transcoding): $commandLine")
         val process = LspTranscodingProcess(commandLine.createProcess())
-        return object : OSProcessHandler(process, commandLine.commandLineString, Charsets.UTF_8) {
+        val handler = object : OSProcessHandler(process, commandLine.commandLineString, Charsets.UTF_8) {
             override fun readerOptions(): BaseOutputReader.Options = object : BaseOutputReader.Options() {
                 override fun policy(): BaseDataReader.SleepingPolicy = BaseOutputReader.Options.forMostlySilentProcess().policy()
 
@@ -206,7 +209,17 @@ class RtlumeLspClientDescriptor(
                 override fun splitToLines(): Boolean = false
             }
         }
+        wcpSentinel = attachWcpSentinel(handler)
+        return handler
     }
+
+    /**
+     * M33: tracks slang's WCP link state for the server process started last (null before the first
+     * start and on non-StdIO channels). A fresh sentinel per start, so a restart forgets a dead link.
+     */
+    @Volatile
+    var wcpSentinel: SlangWcpSentinel? = null
+        private set
 
     /**
      * Pushes an immediate notification the moment the server dies (PLAN.md §4

@@ -8476,6 +8476,62 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 🔴 **外部 Surfer 路徑的 crash 沒有緩解**：外掛只在內嵌路徑擋住 `BROKEN`／`STUCK`。使用者用外部模式（或內嵌退回外部）時，關掉 Surfer 再開波形，slang-server 會 SIGABRT。重現用的是假 viewer（`logs/m32/crash/`），用真的外部 Surfer 重現（architect X1(c)）沒跑過。列進「之後的候選」第一項。
 - **接手點（2026-11-30 第四十二個 session，M32 結案在此停；從這裡接）**：M32 已結案。下一個里程碑還沒選，候選看「之後的候選」第一項（外部 Surfer 路徑的 crash 緩解）。沒有背景任務。
 
+### M33 — 外部 Surfer 路徑的 slang-server crash 緩解（2026-12-01 開工）
+
+- 來源：M32 結案盤點。使用者 2026-12-01 同意照建議做。
+- ✅ 用真的外部 Surfer 重現（surfer 0.7.0、slang-server `~/.local/bin`，腳本 `logs/m33/real-surfer/driver.py`）：
+  - `run1.log`：第 1 次 `openWaveform` 啟動真 surfer → `kill -TERM` surfer（模擬使用者關視窗）→ 第 2 次 `openWaveform` 時 slang-server SIGABRT（exit -6，`libc++abi: terminating`）。
+  - `run2-keep.log`（對照組）：surfer 開著，連送三次 `openWaveform`，server 活著，也沒有再開新的 surfer。
+  - 結論：觸發條件是「viewer 斷線後再送 `openWaveform`」，和 M32 用假 viewer 的結果一致。上游 #622。
+  - 沒測：使用者在 GUI 按關閉視窗（用 SIGTERM 代替）。
+- architect ✅ 交件（唯讀）：外掛端怎麼偵測「外部 viewer 已斷線」並擋住下一次 `openWaveform`。報告存 `logs/m33/architect.md`。
+- 架構決策（原文 `logs/m33/architect.md`）：
+  - 推薦 **stderr 哨兵**：slang 每條會 `stop()` 的路徑前都先印一行 `WCP …`／`Problem …`。外掛讀 slang-server 的 stderr，判斷連線狀態 FRESH／AWAITING／LINKED／DEAD，DEAD 就不送 `openWaveform`。沒有哨兵時的底線是「每個 client 只送一次」。
+  - 否決 `ProcessHandle` 看子程序：實驗 E2 證實被殺掉的 surfer 變 zombie，仍被判成活著。否決 shim 回報結束：漏掉「程序還在、連線已斷」三種形式。不自動重啟 server。
+  - IDE 中繼（5b）實驗可行，延後，看 #622 有沒有出版再決定。
+  - 擋住後：直接開 `surfer <檔>`（或外部 viewer 設定、系統預設）＋通知附 Restart 動作。
+  - #622 出版後用 `serverInfo.version` 放寬（常數 `FIRST_SLANG_VERSION_WITH_622_FIX`，目前 null）。
+  - 切刀：S1 哨兵本體與接線 → S2 Opener 閘門與通知（crash 在這刀止住）→ S3 真 slang 回歸測試。
+- S1 規格 `logs/m33/spec-S1.md`。implementer 已派（背景，不准 `git add`）。/clear 後通知不會到：看 `logs/m33/s1-test-*.log` 的 `rc=`，三次 `rc=0` 就當已交件 → `git add -N` 新檔 → `git diff -- plugin > logs/m33/S1.diff` → 冷讀第 1 輪（代存 `S1-review1.md`、`S1-review1-mutations.md`）。
+  - ✅ S1 交件：三次 `rc=0`（`s1-test-1..3.log`），新測試 17 個（哨兵 14、接線 3），mutation「看不懂的 WCP 行改成忽略」11 條紅、已還原。建哨兵＋掛 listener 抽成 `SlangWcpSentinelWiring.kt` 的 `attachWcpSentinel`。新檔已 `git add -N`，`logs/m33/S1.diff`（407 行，未冷讀）。注意：`Problem launching waveform viewer`（`WcpClient.cpp:63`、`:96`）也判 DEAD，偏安全，交冷讀判斷。
+  - 冷讀第 1 輪已派（背景，唯讀；A1 起、M1 起）。
+- ✅ 冷讀第 1 輪交差，代存 `logs/m33/S1-review1.md`（A1–A9）、`S1-review1-mutations.md`（M1–M22）。分類邏輯對照 slang 原始碼找不到錯，沒有擋 commit 的產品碼 bug。**第 1 批已 `git add plugin`。**
+  - 修（規格 `logs/m33/spec-S1-fix1.md`，**還沒派**）：A1（`stdoutIsNotFed` 是空測試，stdout 被轉碼器 framer 吞掉）、A2（`startServerProcess` 接線沒測試，補在 StdIO 假 server 路徑）、A3（行內片語比對，防 stderr 被別的執行緒插半行而漏判）、A5（加 CAS 的 `tryMarkSent()` 給 S2）、A6（啟動前先清哨兵）、A9 KDoc。
+  - 不修：A4（`Problem launching waveform viewer` 在 POSIX 寫進子程序的檔案，哨兵看不到；判 DEAD 對）、A7、A8、A9 的 `\r` 分支與 `MAX_LINE`（不可觀測）。
+  - **給 S2 規格**（A5）：LINKED 在連線建立就設、早於 greeting 驗證，所以 open 要排成一列並等上一個 request 回應；用 `tryMarkSent()` 而不是 `canSend()`＋`markSent()`；stderr 和 stdout 是兩條 reader，500 ms 預算要實測。
+- ✅ 修復輪 1 交件（新 implementer，17 次呼叫）：A1、A2、A3、A5、A6、A9 都做了。`s1-fix1-test-1..3.log` 三次 `rc=0`，新增 8 條測試。mutation M17、M20、A3 都紅，已還原（`s1-fix1-mut.log`）。新測試檔 `RtlumeStdioWcpSentinelWiringTest.kt` 已 `git add -N`。第 2 批 diff 存 `logs/m33/S1-fix1.diff`（358 行，未冷讀）。
+  - 與規格不同：`nonPrefixLinesIgnored` 原本斷言行首有空白的 `WCP server disconnected` 不改狀態，和 A3 衝突，改成用 `WCP connection established`。`STOP_PHRASES` 多加 `WCP greeting was not`、`WCP greeting did not contain`（`WcpClient.cpp:178/182/193`）。
+  - 沒證明：平台自動重啟會重新呼叫 `startServerProcess`（只測了直接呼叫兩次換新哨兵）。留給 S3。
+  - 冷讀第 2 輪已派（B1 起、M23 起）。
+- ✅ 冷讀第 2 輪交差，代存 `logs/m33/S1-review2.md`（B1–B11）、`S1-review2-mutations.md`（M23–M42）。沒有產品碼 bug；CAS 與七個片語都核對過。問題都在測試鑑別力。**第 2 批已 `git add plugin`。**
+  - 修（規格 `logs/m33/spec-S1-fix2.md`，已派新 implementer）：B1（三條負向測試）、B2（注入 `AtomicReference` 用 barrier 確定性抓非原子版本）、B3（註解錯置）、B4（兩處 `wcpSentinel = null` 合一＋啟動失敗測試）、B6（測試資源）、B7（KDoc）、B11（行首空白 stop 行獨立測試、改名）。
+  - 不修：B5（同一個 descriptor 重啟可能不存在）、B8（使用者路徑含完整片語，極低機率、方向安全）、B9（4 KB 截斷）。
+  - **給 S2 規格**（B5、B7、B10）：讀當前 client 的 descriptor 的 `wcpSentinel`；`tryMarkSent` 對 LINKED 是快照，送出後的 500 ms 等待要接住 DEAD；`wcpSentinel == null`（非 StdIO／啟動中／啟動失敗）要擋下或分開處理；黏行的 ESTABLISHED 會卡在 AWAITING，要有逾時處理。
+- ✅ 修復輪 2 交件：B1、B2、B3、B4、B6、B7、B11 都做了。`s1-fix2-test-1..3.log` 三次 `rc=0`。mutation M26b、M26c、M33（3/3）、M35 都紅，已還原（`s1-fix2-mut.log`）。第 3 批 diff 存 `logs/m33/S1-fix2.diff`（未冷讀）。
+  - 與規格不同：`AtomicReference.get()` 是 final 不能覆寫，B2 改成 internal 建構子參數 `afterRead: () -> Unit`，每次讀狀態後呼叫，測試用它對前兩次讀取放 barrier。
+  - 冷讀第 3 輪已派（C1 起、M43 起）。
+- ✅ 冷讀第 3 輪交差，代存 `logs/m33/S1-review3.md`（C1–C8）、`S1-review3-mutations.md`（M43–M58）。產品行為沒有 bug。**第 3 批已 `git add plugin`。**
+  - C1（中）：B2 的 hook 接縫可被繞過。修復輪 2 跑的 M33 走了 `readState()`，不是 review2 規定的直接 `stateRef.get()` 形狀，所以「3/3 紅」不算數。補「hook 呼叫次數」斷言。
+  - 修（規格 `logs/m33/spec-S1-fix3.md`，已派新 implementer）：C1、C2（CAS 失敗重讀看到 LINKED／DEAD 的測試）、C3（註解）、C4（改用 `setExecutable(false)` 去掉刪檔競態）、C6（KDoc 位置）。
+  - 不修：C5（只影響已失敗路徑的診斷訊息）、C6 的 `@TestOnly`（會讓無參建構子的委派報警）、C7（資訊）、C8（等價變異）。
+- ✅ 修復輪 3 交件：C1（hook 呼叫次數斷言 `== 3`）、C2（兩條 retry 測試）、C3、C4（`setExecutable(false)`）、C6 都做了。`s1-fix3-test-1..3.log` 三次 `rc=0`。M43（照原形狀）、M44、M46、M57 都紅，`cmp` 確認已還原（`s1-fix3-mut.log`）。第 4 批 diff 存 `logs/m33/S1-fix3.diff`（未冷讀）。
+  - 小違規：implementer 讀了 `build/test-results` 的 XML 取測試數（只讀 `tests=`）。
+  - M44 下 `...KillsBetweenReadAndCas` 仍綠，是預期的：DEAD 版不重試也回 false。
+  - 冷讀第 4 輪已派（D1 起、M59 起）。
+- ✅ 冷讀第 4 輪交差，代存 `logs/m33/S1-review4.md`（D1–D4）、`S1-review4-mutations.md`（M59–M66）。實作沒有行為問題。**第 4 批已 `git add plugin`。**
+  - D1：implementer 的 M43 仍有一條分支走 `readState()`（失敗是 barrier 逾時），不算證明。主對話補跑完整繞過的 M59a → `expected:<3> but was:<0>`，紅。
+  - D2：C3 註解第二句錯（每條執行緒讀兩次不會卡住，會讓 `== 3` 紅）。主對話改註解；M60 證實 `expected:<3> but was:<4>`，2 秒內紅。
+  - D3：兩條 retry 測試加 `@Test(timeout = 10_000)`。M62（`readState()` 提到迴圈外）證實兩條都 `TestTimedOutException` 紅，沒有掛住。
+  - D4 不修（`fired` 守衛不可觀測、`== 3` 綁定迴圈形狀，都只記錄）。
+  - 主對話 mutation 腳本與 log：`logs/m33/s1-main-mut/`，trap 還原，`cmp` 確認。
+  - 第 5 批（主對話自己改的 9 行，`logs/m33/S1-fix4.diff`）未冷讀，冷讀第 5 輪已派（E1 起）。
+- ✅ 冷讀第 5 輪交差，代存 `logs/m33/S1-review5.md`（E1–E3，全資訊級，全部 decline）。尾段已無新改動，**冷讀迴圈結束，第 5 批已 `git add plugin`。**
+  - E3 不修：產品迴圈退化時，逾時後自旋執行緒仍會留到 test worker 結束；結果仍是紅燈。
+- ❌ gate 第 1 次（`logs/m33/S1-gate-1.log`）`rc=1`：`verifyPlugin` 的 `DEPRECATED_API_USAGES`，`SlangWcpSentinelWiring.kt` 用了 deprecated 的 `ProcessAdapter`。測試本身沒紅。
+  - 主對話改成 `object : ProcessListener`（同 `RtlumeIverilogProcessHandler.kt:113` 的寫法），第 6 批 `logs/m33/S1-fix5.diff`（6 行，未 stage）。冷讀第 6 輪（F1 起）與 gate 第 2 次（`logs/m33/S1-gate-2.log`）同時在跑。
+- ✅ 冷讀第 6 輪交差（`logs/m33/S1-review6.md`，沒有發現）。gate 第 2 次 `logs/m33/S1-gate-2.log` `rc=0`。S1 commit：`M33 S1: slang WCP sentinel on server stderr`。
+- **接手點（2026-12-01 第四十三個 session，S1 已 commit 並 push）**：先確認 S1 的 CI 綠（`gh run list --limit 3`；失敗訊息在 artifact 的 test-results XML）→ 寫 S2 規格（Opener 閘門與通知；要點見上面三段「給 S2 規格」）。
+
 ### M8 — 淺層 PSI（有證據才做）
 
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
