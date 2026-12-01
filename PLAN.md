@@ -8530,7 +8530,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ❌ gate 第 1 次（`logs/m33/S1-gate-1.log`）`rc=1`：`verifyPlugin` 的 `DEPRECATED_API_USAGES`，`SlangWcpSentinelWiring.kt` 用了 deprecated 的 `ProcessAdapter`。測試本身沒紅。
   - 主對話改成 `object : ProcessListener`（同 `RtlumeIverilogProcessHandler.kt:113` 的寫法），第 6 批 `logs/m33/S1-fix5.diff`（6 行，未 stage）。冷讀第 6 輪（F1 起）與 gate 第 2 次（`logs/m33/S1-gate-2.log`）同時在跑。
 - ✅ 冷讀第 6 輪交差（`logs/m33/S1-review6.md`，沒有發現）。gate 第 2 次 `logs/m33/S1-gate-2.log` `rc=0`。S1 commit：`M33 S1: slang WCP sentinel on server stderr`。
-- **接手點（2026-12-01 第四十三個 session，S1 已 commit 並 push）**：先確認 S1 的 CI 綠（`gh run list --limit 3`；失敗訊息在 artifact 的 test-results XML）→ 寫 S2 規格（Opener 閘門與通知；要點見上面三段「給 S2 規格」）。
+- ✅ S1 CI 綠（run 46656620440，20 分鐘）。
+- **接手點（2026-12-01 第四十三個 session，S1 結案）**：寫 S2 規格（Opener 閘門與通知，crash 在這刀止住；要點見上面三段「給 S2 規格」）→ 開工前可派 surveyor 測繪 Opener 與通知的現況 → 派 implementer。沒有背景任務。
 
 ### M8 — 淺層 PSI（有證據才做）
 
