@@ -14,6 +14,7 @@ import com.intellij.platform.lsp.api.LspServerState
 import dev.rtlume.lsp.RtlumeLspClientDescriptor
 import dev.rtlume.lsp.RtlumeLspIntegrationProvider
 import dev.rtlume.lsp.RtlumeLspNotifications
+import dev.rtlume.lsp.SlangWcpSentinel
 import dev.rtlume.project.RtlumeProjectPaths
 import dev.rtlume.run.waveform.embedded.BridgeState
 import dev.rtlume.run.waveform.embedded.EmbeddedEligibility
@@ -36,6 +37,10 @@ import java.util.concurrent.CancellationException
  * Exception (M32 C2): when this slang-server start went through the embedded viewer (bridge state is not `NONE`)
  * and the embedded verdict is `ELIGIBLE`, the command is sent without consulting `isAvailable`, because the shim
  * or the existing link takes over.
+ *
+ * Sentinel gate (M33 S2a): before every send, the slang-server WCP sentinel ([SlangWcpSentinel]) is asked. Only a
+ * sentinel that can send (or none, for the Socket channel) lets the command through; a dead or not yet connected
+ * WCP link falls back to the external program with a notification instead.
  */
 object RtlumeWaveformOpener {
 
@@ -110,7 +115,23 @@ object RtlumeWaveformOpener {
         val verdict = if (client != null && verdictMatters) embeddedVerdict(client, resolution) else null
         val action = embeddedAction(bridgeState(project), client != null, verdict)
         when (action) {
-            EmbeddedAction.SEND -> sendOpenWaveform(project, checkNotNull(client), path)
+            EmbeddedAction.SEND -> {
+                val sendClient = checkNotNull(client)
+                // Asked once and only after embeddedAction said SEND: tryMarkSent has a side effect.
+                when (wcpGuard(wcpSentinel(sendClient))) {
+                    WcpGuard.SEND -> sendOpenWaveform(project, sendClient, path)
+                    WcpGuard.LINK_LOST -> {
+                        thisLogger().info("slang.openWaveform withheld: sentinel=LINK_LOST")
+                        fallBack(path)
+                        RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(project)
+                    }
+                    WcpGuard.NOT_CONNECTED -> {
+                        thisLogger().info("slang.openWaveform withheld: sentinel=NOT_CONNECTED")
+                        fallBack(path)
+                        RtlumeLspNotifications.notifyWaveformViewerNotConnected(project)
+                    }
+                }
+            }
             EmbeddedAction.NO_CLIENT -> {
                 fallBack(path)
                 RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(project)
@@ -155,15 +176,21 @@ object RtlumeWaveformOpener {
         val available = resolution.unreadableConfigFile == null &&
             RtlumeWaveformViewer.isAvailable(resolution.wcpCommand, projectRootPath(project))
 
-        if (available && client != null) {
-            sendOpenWaveform(project, client, path)
+        // Asked at most once per open: tryMarkSent has a side effect.
+        val guard = if (available && client != null) wcpGuard(wcpSentinel(client)) else null
+
+        if (guard == WcpGuard.SEND) {
+            sendOpenWaveform(project, checkNotNull(client), path)
         } else {
             // Viewer unavailable, or unknown, or no running client to send to -
             // never send slang.openWaveform (spec 3: sending it would hang
             // slang-server).
+            if (guard != null) thisLogger().info("slang.openWaveform withheld: sentinel=$guard")
             fallBack(path)
             when {
                 client == null -> RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(project)
+                guard == WcpGuard.LINK_LOST -> RtlumeLspNotifications.notifyWaveformViewerLinkLost(project)
+                guard == WcpGuard.NOT_CONNECTED -> RtlumeLspNotifications.notifyWaveformViewerNotConnected(project)
                 else -> RtlumeLspNotifications.notifyWaveformViewerUnavailable(project, resolution.unreadableConfigFile)
             }
         }
@@ -209,6 +236,30 @@ object RtlumeWaveformOpener {
     @Volatile
     @TestOnly
     var testBridgeStateSource: ((Project) -> BridgeState)? = null
+
+    /** Outcome of the slang-server WCP sentinel gate (M33 S2a). */
+    internal enum class WcpGuard { SEND, LINK_LOST, NOT_CONNECTED }
+
+    /**
+     * Null sentinel (Socket channel, tests) sends unconditionally. Otherwise [SlangWcpSentinel.tryMarkSent] decides;
+     * it has a side effect (FRESH -> AWAITING), so call this once per open.
+     */
+    internal fun wcpGuard(sentinel: SlangWcpSentinel?): WcpGuard = when {
+        sentinel == null -> WcpGuard.SEND
+        sentinel.tryMarkSent() -> WcpGuard.SEND
+        sentinel.state == SlangWcpSentinel.State.DEAD -> WcpGuard.LINK_LOST
+        else -> WcpGuard.NOT_CONNECTED
+    }
+
+    internal fun wcpSentinel(client: LspClient): SlangWcpSentinel? {
+        testWcpSentinelSource?.let { return it(client) }
+        return (client.descriptor as? RtlumeLspClientDescriptor)?.wcpSentinel
+    }
+
+    /** Test seam: replaces the sentinel lookup, so tests can inject a sentinel into a Socket-channel fake server. */
+    @Volatile
+    @TestOnly
+    var testWcpSentinelSource: ((LspClient) -> SlangWcpSentinel?)? = null
 
     private fun sendOpenWaveform(project: Project, client: LspClient, path: String) {
         val start = System.currentTimeMillis()

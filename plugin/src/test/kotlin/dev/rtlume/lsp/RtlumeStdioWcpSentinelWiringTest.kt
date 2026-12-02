@@ -5,6 +5,7 @@ import com.intellij.execution.process.BaseProcessHandler
 import com.intellij.platform.lsp.api.LspClientManager
 import com.intellij.testFramework.PlatformTestUtil
 import dev.rtlume.lsp.SlangWcpSentinel.State
+import dev.rtlume.run.waveform.RtlumeWaveformOpener
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
@@ -54,6 +55,12 @@ class RtlumeStdioWcpSentinelWiringTest : RtlumeHeavyLspTestCase() {
                 20,
             )
             assertNotNull(descriptor.wcpSentinel)
+            // The production lookup (no test seam) must hand the opener this same sentinel.
+            assertNull(RtlumeWaveformOpener.testWcpSentinelSource)
+            val client = LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java).first()
+            val viaOpener = RtlumeWaveformOpener.wcpSentinel(client)
+            assertNotNull(viaOpener)
+            assertSame(descriptor.wcpSentinel, viaOpener)
         }
     }
 

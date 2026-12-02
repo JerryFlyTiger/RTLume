@@ -8532,6 +8532,46 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ 冷讀第 6 輪交差（`logs/m33/S1-review6.md`，沒有發現）。gate 第 2 次 `logs/m33/S1-gate-2.log` `rc=0`。S1 commit：`M33 S1: slang WCP sentinel on server stderr`。
 - ✅ S1 CI 綠（run 46656620440，20 分鐘）。
 - **接手點（2026-12-01 第四十三個 session，S1 結案）**：寫 S2 規格（Opener 閘門與通知，crash 在這刀止住；要點見上面三段「給 S2 規格」）→ 開工前可派 surveyor 測繪 Opener 與通知的現況 → 派 implementer。沒有背景任務。
+- 2026-12-02 /clear 後接手：S2 surveyor 已派（背景，唯讀），測繪 Opener、descriptor 取得、request 序列化、外部 viewer 設定、通知與 Restart。報告代存 `logs/m33/S2-survey.md`。
+- ✅ surveyor 交件，存 `logs/m33/S2-survey.md`。重點：只有右鍵 Open Waveform 一個進入點；open 完全沒有序列化；fake server 走 Socket，哨兵一律 null。
+- S2 拆兩刀（因 agent 預算常低估一倍）：
+  - S2a：閘門與通知。規格 `logs/m33/spec-S2a.md`，implementer 已派（背景，只准 `git add -N`）。
+  - S2b：同 project 的 open 排成一列、送出後 500 ms 接 DEAD、`sendOpenWaveform` 例外路徑、`fallBack` 加 `surfer <檔>`。S2a 收斂後再寫。
+- S2 決定：
+  - 哨兵為 null 照送，不設「每個 client 只送一次」底線。理由：正式 StdIO client 一定有哨兵；看不到 stderr 時會卡在 AWAITING，等於已經只送一次。保住既有 O11 測試。
+  - 內嵌路徑 DEAD 用既有 `notifyEmbeddedWcpLinkLost`，AWAITING 原用 `notifyEmbeddedViewerNotReady`（**修復輪 1 已改為 `notifyWaveformViewerNotConnected`**，A1）；舊路徑新增 `notifyWaveformViewerLinkLost`、`notifyWaveformViewerNotConnected`。
+  - `FIRST_SLANG_VERSION_WITH_622_FIX` 放寬不在 S2 做（常數目前 null，沒有作用）。
+- /clear 後通知不會到：看 `logs/m33/s2a-test-*.log` 的 `rc=`，三次 `rc=0` 且 `s2a-mut.log` 存在就當已交件 → `git diff -- plugin > logs/m33/S2a.diff` → 冷讀第 1 輪。
+- ✅ S2a 交件（約 22 次呼叫）：`s2a-test-1..3.log` 三次 `rc=0`，新測試 16 條（純函式 6、fake server G1–G8、通知 2）。mutation Ma、Mb、Mc、Md1、Md2、Me 全紅，`cmp OK`（`s2a-mut.log`）。新檔已 `git add -N`。diff 存 `logs/m33/S2a.diff`（512 行，未冷讀）。
+  - 與規格不同：內嵌測試不能帶假 viewer 的 wcpCommand（會讓 verdict 不是 ELIGIBLE），只有舊路徑測試帶。
+  - 待判：內嵌 AWAITING 沿用 `notifyEmbeddedViewerNotReady`，文字是「30 秒內沒載入完」，語意只是接近。交冷讀判斷。
+  - 冷讀第 1 輪已派（背景，唯讀；A1 起、M1 起）。代存 `logs/m33/S2a-review1.md`、`S2a-review1-mutations.md`。
+- ✅ 冷讀第 1 輪交差，代存 `logs/m33/S2a-review1.md`（A1–A16）、`S2a-review1-mutations.md`（M1–M27）。主程式沒有正確性 bug。**第 1 批已 `git add plugin`。**
+  - 修（規格 `logs/m33/spec-S2a-fix1.md`，已派新 implementer）：A1（內嵌 AWAITING 改用 `notifyWaveformViewerNotConnected`）、A2（不送的分支不動哨兵）、A3（在 StdIO 接線測試斷言 `wcpSentinel(client)` 走正式來源）、A4（內嵌 FRESH→AWAITING G9）、A5、M26（擋下分支仍發 JCEF 通知）、A9（擋下寫 log）、A16（通知不宣稱已開啟）、A11。
+  - 不修：A6（push 後看 CI）、A7（DEAD 但沒連上過也說 lost，方向安全）、A8（sticky 通知會疊）、A10（主對話之後跑 M20 確認）、A12。
+  - **給 S2b**：A13（`tryMarkSent` 後送出失敗會卡 AWAITING，要回滾或通知）、A14（**S2a 單獨上線時連點會被誤擋，是已知退步**，S2b 的排隊＋等待要解）、A15（darkfield 是否轉 stderr，S3 確認）、A16（surfer 直接開檔）。
+- ✅ 修復輪 1 交件（約 25 次呼叫）：`s2a-fix1-test-1..3.log` 三次 `rc=0`。新測試 G9–G14。mutation M14、M15、M16、M17、M26、M5（單邊）都紅，`cmp` 還原 OK（`s2a-fix1-mut.log`）。第 2 批 diff 存 `logs/m33/S2a-fix1.diff`（293 行，未冷讀）。
+  - implementer 說 `notifyEmbeddedViewerNotReady` 已無呼叫者，是錯的：`EmbeddedHostAdapter.kt:27` 仍呼叫，保留。
+  - 冷讀第 2 輪已派（B1 起、M28 起），代存 `logs/m33/S2a-review2.md`。
+- ✅ 冷讀第 2 輪交差，代存 `logs/m33/S2a-review2.md`（B1–B9，mutation M28–M46）。沒有正確性 bug，沒有要求改產品碼。**第 2 批已 `git add plugin`。**
+  - 決定修（主對話自己改，只動註解與通知文字）：
+    - B1：`RtlumeLspNotifications.kt` 兩個新函式的 KDoc 仍寫「opened outside WCP」，改成和文字一致。
+    - B2：`notifyEmbeddedWcpLinkLost`、`notifyEmbeddedViewerFailedToStart` 的「so the file was opened outside it」改成「handed to an external program」的說法。先 `rg` 確認沒有測試釘這段句尾（G6、G11 釘的是句首 `lost its connection`）。
+    - B3 註解：G13 的 KDoc「embedded viewer not enabled」改成「no Surfer dist」。
+    - B8：測試類別 KDoc「The viewer is always a fake script」改成符合 G10 與內嵌測試的說法。
+  - 不修：B3 的環境依賴（test task 沒設 `rtlume.surfer.dist`，`build.gradle.kts:187-191`）、B5／M40（舊路徑 AWAITING＋JCEF 沒測，程式碼是單一 else）、B6（log 與措辭不可觀測）、B7、B9。
+  - B4 已在 PLAN 修正。
+- **接手點（2026-12-02，context 過 150K）**：
+  - git 狀態：S2a 第 1、2 批都冷讀過並 staged。unstaged 只有 PLAN.md。沒有背景任務，沒有未冷讀的程式碼。
+  - 1. 主對話改 B1、B2、B3 註解、B8（上面那段），跑 `timeout 1500 ./gradlew :plugin:test --tests 'dev.rtlume.run.waveform.RtlumeWaveformOpener*' --tests 'dev.rtlume.lsp.RtlumeLspNotificationTest' --tests 'dev.rtlume.run.waveform.RtlumeWaveformOpenerEmbedded*' --rerun`，`git diff -- plugin > logs/m33/S2a-tail1.diff`，交冷讀第 3 輪（只審尾段，C1 起）。
+  - 2. 主對話 mutation（review2 建議）：M29、M30、M33、M34、M36、M39；加 review1 的 M20（A10，刪 `isDisposed` 守衛，預期不一定紅）。trap 還原、`cmp`、每條帶 `timeout`，結果寫 `logs/m33/s2a-main-mut/`。
+  - 3. 冷讀收斂後 `./dev/gate.sh`，S2a commit（訊息註明 A14：連點會被誤擋，S2b 解）。push 後看 CI（A6、B3 的環境依賴）。
+  - 4. 寫 S2b 規格（排隊、送出後 500 ms 接 DEAD、例外路徑與 A13 回滾、`fallBack` 加 `surfer <檔>`、A16）。
+- 2026-12-02 /clear 後接手：第 1 步的 B1、B2、B3 註解、B8 已改（主對話，未冷讀），尾段存 `logs/m33/S2a-tail1.diff`。測試背景跑中，log `logs/m33/s2a-tail1-test.log`（看 `rc=`）。
+- ✅ 尾段測試 `rc=0`。冷讀第 3 輪交差，代存 `logs/m33/S2a-review3.md`（C1–C3 都是 nit，不修，本輪即最後一輪）。**尾段已 `git add plugin`，沒有未冷讀的程式碼。**
+- 第 2 步 mutation 背景跑中：`logs/m33/s2a-main-mut/run.sh`，結果 `summary.log`。若 /clear 後看到 `MUTATING` marker 還在，表示中斷，先用同目錄 `.bak` 還原再比對 `git diff`（應為空）。
+- ✅ mutation（`logs/m33/s2a-main-mut/summary.log`）：M29（G7、G9）、M30（G6）、M33（G9、G11、G12、G13）、M34（**只有** G11）、M36（G1、G2、G5）、M39（G14）全照預測紅。M20 存活，符合 A10 預期：`isDisposed` 守衛不可觀測，既有通知函式同病，記錄不修。`cmp OK`。
+- ✅ gate `logs/m33/S2a-gate-1.log` `rc=0`。S2a commit：`M33 S2a: WCP sentinel gate on waveform open`。已 push，CI 待確認。
 
 ### M8 — 淺層 PSI（有證據才做）
 

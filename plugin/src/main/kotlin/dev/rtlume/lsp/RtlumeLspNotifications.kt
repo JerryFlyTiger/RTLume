@@ -340,8 +340,38 @@ object RtlumeLspNotifications {
         if (project.isDisposed) return
         notifyWithRestartAction(
             project,
-            "The embedded waveform viewer lost its connection to slang-server, so the file was opened outside it. " +
+            "The embedded waveform viewer lost its connection to slang-server, so the file was handed to an external " +
+                "program instead. " +
                 "Restart slang-server to use the embedded viewer again.",
+        )
+    }
+
+    /**
+     * M33 S2a: the waveform viewer's WCP link to slang-server is dead, so the file was handed to an external program
+     * instead of WCP.
+     * Not deduplicated, see [notifyEmbeddedWcpLinkLost].
+     */
+    fun notifyWaveformViewerLinkLost(project: Project) {
+        if (project.isDisposed) return
+        notifyWithRestartAction(
+            project,
+            "The waveform viewer lost its WCP connection to slang-server, so the file was handed to an external program instead of WCP. " +
+                "Features such as jumping from the waveform to source are unavailable for now. " +
+                "Restart slang-server to restore them.",
+        )
+    }
+
+    /**
+     * M33 S2a: the waveform viewer has not connected to slang-server yet, so the file was handed to an external
+     * program instead of WCP.
+     * Not deduplicated, see [notifyEmbeddedWcpLinkLost].
+     */
+    fun notifyWaveformViewerNotConnected(project: Project) {
+        if (project.isDisposed) return
+        notifyWithRestartAction(
+            project,
+            "The waveform viewer hasn't connected to slang-server yet (it may still be starting), so the file was " +
+                "handed to an external program instead of WCP. If this keeps happening, restart slang-server.",
         )
     }
 
@@ -350,8 +380,8 @@ object RtlumeLspNotifications {
         if (project.isDisposed) return
         notifyWithRestartAction(
             project,
-            "The embedded waveform viewer couldn't be used with the running slang-server, so the file was opened " +
-                "outside it. Restart slang-server to try again.",
+            "The embedded waveform viewer couldn't be used with the running slang-server, so the file was handed to " +
+                "an external program instead. Restart slang-server to try again.",
         )
     }
 

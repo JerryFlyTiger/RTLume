@@ -252,6 +252,8 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         RtlumeLspNotifications.notifyWaveformViewerUnavailable(disposedProject)
         RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(disposedProject)
         RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(disposedProject)
+        RtlumeLspNotifications.notifyWaveformViewerLinkLost(disposedProject)
+        RtlumeLspNotifications.notifyWaveformViewerNotConnected(disposedProject)
         RtlumeLspNotifications.notifyEmbeddedViewerFailedToStart(disposedProject)
         RtlumeLspNotifications.notifyEmbeddedViewerNotReady(disposedProject)
         RtlumeLspNotifications.notifyEmbeddedViewerUnsupported(disposedProject)
@@ -529,6 +531,38 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         val twice = collectNotifications {
             RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(project)
             RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(project)
+        }
+        assertEquals(2, twice.size)
+    }
+
+    // M33 S2a
+    fun testWaveformViewerLinkLostOffersRestartActionNotDeduplicated() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyWaveformViewerLinkLost(project)
+        }
+        assertEquals(1, notifications.size)
+        assertEquals(NotificationType.WARNING, notifications.single().type)
+        assertTrue(notifications.single().content.contains("lost its WCP connection"))
+        assertTrue(notifications.single().actions.any { it.templateText == "Restart slang-server" })
+        val twice = collectNotifications {
+            RtlumeLspNotifications.notifyWaveformViewerLinkLost(project)
+            RtlumeLspNotifications.notifyWaveformViewerLinkLost(project)
+        }
+        assertEquals(2, twice.size)
+    }
+
+    // M33 S2a
+    fun testWaveformViewerNotConnectedOffersRestartActionNotDeduplicated() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyWaveformViewerNotConnected(project)
+        }
+        assertEquals(1, notifications.size)
+        assertEquals(NotificationType.WARNING, notifications.single().type)
+        assertTrue(notifications.single().content.contains("hasn't connected"))
+        assertTrue(notifications.single().actions.any { it.templateText == "Restart slang-server" })
+        val twice = collectNotifications {
+            RtlumeLspNotifications.notifyWaveformViewerNotConnected(project)
+            RtlumeLspNotifications.notifyWaveformViewerNotConnected(project)
         }
         assertEquals(2, twice.size)
     }
