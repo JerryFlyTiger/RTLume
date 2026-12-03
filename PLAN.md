@@ -8774,3 +8774,5 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 不修：D1（`catch Throwable` 擴寬存活；`Error` 外洩不在規格內）、D2（訊息標籤只是診斷用）、D3（mutation 腳本下次補 `H0==I0` 與 marker 檢查，這次 hash 證明備份乾淨）、D4（純函式單元測試，一次綠足夠；gate 在 commit 前跑）。
 - ✅ A10 煙霧測：`timeout 15 surfer <scratchpad>/t.vcd` → log 有 "VCD file loaded"，rc=124（撐滿 15 秒），沒有殘留 surfer。gate 已派（背景）：`logs/m33/S2b2-gate-1.log`。
 - ✅ gate `logs/m33/S2b2-gate-1.log` rc=0（8m32s）。S2b2 commit：`M33 S2b2: open with surfer directly when WCP is withheld`。push 後看 CI。
+- ✅ S2b2 CI 綠（run 47221078492，約 29 分鐘）。
+- **接手點（2026-12-04 第四十七個 session 結束）**：S2b2 完成。下一刀：外部 viewer／系統預設那層丟例外會吞掉後面的通知（`logs/m33/S2b2-survey.md` 第 6 節，既有問題）。先寫規格 `logs/m33/spec-S2c.md`（必要時派 surveyor 補測繪），mutation 腳本照 S2b2 冷讀 D3：備份前斷言工作樹 hash＝index hash、`MUTATING` 存在就中止、先 `mkdir -p`、sed 沒命中要報錯。之後 S3（真 slang 回歸測試）。
