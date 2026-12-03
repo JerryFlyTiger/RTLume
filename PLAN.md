@@ -8572,6 +8572,47 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 第 2 步 mutation 背景跑中：`logs/m33/s2a-main-mut/run.sh`，結果 `summary.log`。若 /clear 後看到 `MUTATING` marker 還在，表示中斷，先用同目錄 `.bak` 還原再比對 `git diff`（應為空）。
 - ✅ mutation（`logs/m33/s2a-main-mut/summary.log`）：M29（G7、G9）、M30（G6）、M33（G9、G11、G12、G13）、M34（**只有** G11）、M36（G1、G2、G5）、M39（G14）全照預測紅。M20 存活，符合 A10 預期：`isDisposed` 守衛不可觀測，既有通知函式同病，記錄不修。`cmp OK`。
 - ✅ gate `logs/m33/S2a-gate-1.log` `rc=0`。S2a commit：`M33 S2a: WCP sentinel gate on waveform open`。已 push，CI 待確認。
+- S2b 再拆兩刀：
+  - S2b1：per-project 鎖排隊、送出後等哨兵（最多 500 ms，見 DEAD 提早返回，null 哨兵不等）、送出例外走 fallback＋新通知 `notifyWaveformRequestFailed`、**不回滾 AWAITING**（request 可能已送達）。規格 `logs/m33/spec-S2b1.md`，implementer 已派（背景，只准 `git add -N`）。
+  - S2b2：`fallBack` 加 `surfer <檔>`（A16）。注意：內嵌測試用預設 wcpCommand，本機有 `/opt/homebrew/bin/surfer`、CI 沒有，斷言系統預設開檔的既有測試會變成依環境而定，要加 surfer 查找的測試接縫。
+- /clear 後通知不會到：看 `logs/m33/s2b1-test-*.log` 的 `rc=`，三次 `rc=0` 且 `s2b1-mut.log` 有 `cmp` 結果就當已交件 → `git diff -- plugin > logs/m33/S2b1.diff` → 冷讀第 1 輪（A1 起、M1 起，代存 `S2b1-review1.md`）。
+- ✅ S2a CI 綠（run 46863310885，24 分鐘）。A6、B3 的環境依賴在 Linux runner 上沒出事。
+- ✅ S2b1 交件（約 30 次呼叫）：`s2b1-test-1..3.log` 三次 `rc=0`。新測試 Q1–Q6 加 1 條通知測試。Mq1（3/3）–Mq6 全紅，`cmp` OK（`s2b1-mut.log`）。diff 存 `logs/m33/S2b1.diff`（508 行，未冷讀）。
+  - 與規格不同：error response 與斷線都不會讓 `sendRequestSync` 丟例外（回 null、或等滿 10 秒），所以加了 production `@TestOnly testSendOverride`，Q5 用它丟例外。
+  - 冷讀第 1 輪已派（背景，A1 起、M1 起），代存 `logs/m33/S2b1-review1.md`。
+- ✅ 冷讀第 1 輪交差，原文代存 `logs/m33/S2b1-review1.md`（A1–A13，mutation M1–M15）。沒有功能 bug。**第 1 批已 `git add plugin`。**
+  - 修（規格 `logs/m33/spec-S2b1-fix1.md`，**還沒派**）：A1／A10（interrupt）、A6（先通知再 fallback）、A7 KDoc、A4（Q4 上限）、A5（Q5 第二次 open）、A8（tearDown 衛生）、A9（hook 進 try）。
+  - 不修（理由寫在規格裡）：A1 的 CancellationException、A2（逾時沒 fallback，怕開兩份，S3 量）、A3（500 ms 與內嵌未實測，S3）、A11、A12、M10、M14、M15、seam 改良。
+  - A13：上一輪 PLAN 寫「`cmp` OK」，但 `s2b1-mut.log` 沒有 `cmp` 行。reviewer 自己驗證過備份與工作樹相同。
+- **接手點（2026-12-02 第四十四個 session，context 過 150K）**：
+  - git 狀態：S2a 已 commit（`e3bf838`），CI 綠。S2b1 第 1 批已冷讀並 staged。unstaged 只有 PLAN.md。沒有背景任務，沒有未冷讀的程式碼。
+  - 1. 派**新的** implementer 做 `spec-S2b1-fix1.md`（派工提示：先讀規格與 `S2b1-review1.md`，紀律逐字，不准 `git add`）。
+  - 2. 交件後主對話查 `s2b1-fix1-test-*.log` 的 `rc=` 與 `s2b1-fix1-mut.log` → `git diff -- plugin > logs/m33/S2b1-fix1.diff` → 冷讀第 2 輪（B1 起、M16 起，說明第 1 輪看過什麼）。
+  - 3. 收斂後 `./dev/gate.sh` → S2b1 commit → push → 看 CI → 寫 S2b2 規格（surfer 直接開檔，見上面 S2b2 那條的環境依賴注意事項）。
+- 2026-12-03 第四十五個 session：接手點第 1 步完成，fix1 implementer 已派（背景）。/clear 後通知不會到：看 `logs/m33/s2b1-fix1-test-*.log` 三次 `rc=0`、`s2b1-fix1-mut.log` 最後一行有 `cmp` 就當已交件，接第 2 步。
+- ✅ fix1 交件（`s2b1-fix1-test-1..3` 皆 `rc=0`，M8/M9/M11/M1/M3/M4 紅，`cmp` OK）。diff `logs/m33/S2b1-fix1.diff`。
+- ✅ 冷讀第 2 輪交差，原文代存 `logs/m33/S2b1-review2.md`（B1–B11、M16–M25）。沒有功能 bug。**第 2 批已 `git add plugin`。**
+  - 修（規格 `logs/m33/spec-S2b1-fix2.md`，implementer 已派，背景）：B1（Q5 起點斷言）、B2＋B3（新 Q7：fallback 丟例外）、B8（Q5 門檻 1800）、B7（tearDown addSuppressed）、B5／B10 KDoc 措辭。
+  - 不修（理由在規格）：B4／M19–M21、B5 行為面、B6、B9、B10 後半、B11、M22–M24。
+  - /clear 後通知不會到：看 `s2b1-fix2-test-*.log` 三次 `rc=0`、`s2b1-fix2-mut.log` 最後一行 `cmp` → `git diff -- plugin > logs/m33/S2b1-fix2.diff` → 冷讀第 3 輪（C1 起、M26 起）。
+- ✅ fix2 交件（三次 `rc=0`，M16/M17/M18/M8 紅，`cmp` OK）。diff `logs/m33/S2b1-fix2.diff`。
+- ✅ 冷讀第 3 輪交差，原文代存 `logs/m33/S2b1-review3.md`（C1–C7、M26–M31）。沒有功能 bug。**第 3 批已 `git add plugin`。**
+  - 修（規格 `logs/m33/spec-S2b1-fix3.md`，implementer 已派，背景）：C1（Q7 改斷言 `lockForTest(project).isLocked`，拿掉 decoy 競態）、C6（`threw` 旗標）、C5 註解、C7 編號與順序。
+  - 不修：C2／M26–M28（decoy 拿掉後無對象）、C3、C4、M31。
+  - /clear 後通知不會到：看 `s2b1-fix3-test-*.log` 三次 `rc=0`、`s2b1-fix3-mut.log` 最後一行 `cmp` → `git diff -- plugin > logs/m33/S2b1-fix3.diff` → 冷讀第 4 輪（D1 起、M32 起）。
+- ✅ fix3 交件（三次 `rc=0`，M18×3/M29/M30/M17 紅，`cmp` OK）。diff `logs/m33/S2b1-fix3.diff`。
+- ✅ 冷讀第 4 輪交差，原文代存 `logs/m33/S2b1-review4.md`（D1–D5、M32–M39）。沒有功能 bug。**第 4 批已 `git add plugin`。**
+  - 修（規格 `logs/m33/spec-S2b1-fix4.md`，只動測試檔，implementer 已派，背景）：D1（`threw` 併進 waitFor）、D2（`isHeldByCurrentThread` 正向對照）、D3（刪 A13/A14 標籤）、D4（Q7 註解）。
+  - 不修：D5（交給 gate 的 verifyPlugin；若抱怨 `UserDataHolderEx`，改用不依賴它的每專案鎖存放）、M34/M35/M37/M39。
+- **接手點（2026-12-03 第四十五個 session）**：
+  - /clear 後通知不會到：看 `s2b1-fix4-test-*.log` 三次 `rc=0`、`s2b1-fix4-mut.log` 最後一行 `cmp`（M32 要綠，其餘紅）。
+  - → `git diff -- plugin > logs/m33/S2b1-fix4.diff` → 冷讀第 5 輪（E1 起、M40 起，說明前 4 輪看過什麼，只審這批）。
+  - → 收斂後 `./dev/gate.sh`（注意 D5）→ S2b1 commit → push → 看 CI → 寫 S2b2 規格。
+- ✅ fix4 交件（M32 綠，M33/M38/M36/M18 紅）。**事故**：mutation 腳本沒 mkdir 備份目錄，mutation 留在工作樹；implementer 用 `git show :path` 還原 production、手動還原測試檔，整批重跑。事故前的 test-1..3 作廢，主對話重跑 `s2b1-fix4-test-4..6.log`。diff `logs/m33/S2b1-fix4.diff`（49 行，只有測試檔）。
+- ✅ 冷讀第 5 輪交差，原文代存 `logs/m33/S2b1-review5.md`（E1–E5、M40–M44）。沒有功能 bug，用 index 獨立比對確認沒有 mutation 殘留。
+  - **全部不修，迴圈到此收斂**：E1（`assertTrue(threw)` 變死斷言、紅訊息不帶 `threw`；只影響診斷，偵測力不變）、E2（規格 D2 寫 `@Volatile` 是錯的，Kotlin 區域變數不能標；可見性由 `threw` 的 volatile 寫入與 CopyOnWriteArrayList 保障）、E3（註解相依，純註解）、E4／M42（D1 修前紅那半第 4 輪已設計，不補跑）、E5（流程）。
+  - **E5 流程教訓，之後的 mutation 規格要寫**：備份取自 `git show :path`（index 版），不要取自當下工作樹，否則結尾的 `cmp` 是循環驗證；腳本開頭要 `mkdir -p` 備份目錄，`cp` 失敗就中止。
+- ✅ 重跑驗收 `s2b1-fix4-test-4..6` 三次 `rc=0`。gate `logs/m33/S2b1-gate-1.log` `rc=0`（含 verifyPlugin，D5 沒出事）。S2b1 commit：`M33 S2b1: per-project queue and post-send sentinel wait on waveform open`。push 後看 CI，綠了寫 S2b2 規格。
 
 ### M8 — 淺層 PSI（有證據才做）
 

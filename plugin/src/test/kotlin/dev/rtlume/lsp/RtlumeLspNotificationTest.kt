@@ -254,6 +254,7 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(disposedProject)
         RtlumeLspNotifications.notifyWaveformViewerLinkLost(disposedProject)
         RtlumeLspNotifications.notifyWaveformViewerNotConnected(disposedProject)
+        RtlumeLspNotifications.notifyWaveformRequestFailed(disposedProject)
         RtlumeLspNotifications.notifyEmbeddedViewerFailedToStart(disposedProject)
         RtlumeLspNotifications.notifyEmbeddedViewerNotReady(disposedProject)
         RtlumeLspNotifications.notifyEmbeddedViewerUnsupported(disposedProject)
@@ -547,6 +548,22 @@ class RtlumeLspNotificationTest : RtlumePlatformTestCase() {
         val twice = collectNotifications {
             RtlumeLspNotifications.notifyWaveformViewerLinkLost(project)
             RtlumeLspNotifications.notifyWaveformViewerLinkLost(project)
+        }
+        assertEquals(2, twice.size)
+    }
+
+    // M33 S2b1
+    fun testWaveformRequestFailedOffersRestartActionNotDeduplicated() {
+        val notifications = collectNotifications {
+            RtlumeLspNotifications.notifyWaveformRequestFailed(project)
+        }
+        assertEquals(1, notifications.size)
+        assertEquals(NotificationType.WARNING, notifications.single().type)
+        assertTrue(notifications.single().content.contains("Couldn't send the waveform request"))
+        assertTrue(notifications.single().actions.any { it.templateText == "Restart slang-server" })
+        val twice = collectNotifications {
+            RtlumeLspNotifications.notifyWaveformRequestFailed(project)
+            RtlumeLspNotifications.notifyWaveformRequestFailed(project)
         }
         assertEquals(2, twice.size)
     }

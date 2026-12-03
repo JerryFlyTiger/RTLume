@@ -375,6 +375,20 @@ object RtlumeLspNotifications {
         )
     }
 
+    /**
+     * M33 S2b1: sending `slang.openWaveform` to slang-server threw, so the file was handed to an external program.
+     * The request may have reached slang-server, so the sentinel stays AWAITING and later opens are held back.
+     * Not deduplicated, see [notifyEmbeddedWcpLinkLost].
+     */
+    fun notifyWaveformRequestFailed(project: Project) {
+        if (project.isDisposed) return
+        notifyWithRestartAction(
+            project,
+            "Couldn't send the waveform request to slang-server, so the file was handed to an external program " +
+                "instead. If waveform features stay unavailable, restart slang-server.",
+        )
+    }
+
     /** M32 C2: the embedded viewer could not be used with the running slang-server. Not deduplicated, see [notifyEmbeddedWcpLinkLost]. */
     fun notifyEmbeddedViewerFailedToStart(project: Project) {
         if (project.isDisposed) return

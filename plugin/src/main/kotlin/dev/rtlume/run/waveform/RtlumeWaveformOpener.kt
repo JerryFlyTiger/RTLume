@@ -7,6 +7,8 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.Key
+import com.intellij.openapi.util.UserDataHolderEx
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.platform.lsp.api.LspClient
 import com.intellij.platform.lsp.api.LspClientManager
@@ -25,6 +27,8 @@ import org.jetbrains.annotations.TestOnly
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.concurrent.CancellationException
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * "Open Waveform" (PLAN.md §4 M5c spec 3): sends `slang.openWaveform` to a
@@ -41,6 +45,9 @@ import java.util.concurrent.CancellationException
  * Sentinel gate (M33 S2a): before every send, the slang-server WCP sentinel ([SlangWcpSentinel]) is asked. Only a
  * sentinel that can send (or none, for the Socket channel) lets the command through; a dead or not yet connected
  * WCP link falls back to the external program with a notification instead.
+ *
+ * Queue (M33 S2b1): opens of one project run one at a time, and after a send the opener waits briefly for the
+ * sentinel to settle, so the next open sees DEAD (greeting failure) instead of a stale LINKED/AWAITING.
  */
 object RtlumeWaveformOpener {
 
@@ -84,11 +91,48 @@ object RtlumeWaveformOpener {
         // on the EDT that AnAction.actionPerformed runs on by default.
         ApplicationManager.getApplication().executeOnPooledThread {
             try {
-                decideAndOpen(project, path)
+                projectLock(project).withLock { decideAndOpen(project, path) }
             } catch (e: ProcessCanceledException) {
                 throw e
             } catch (e: Exception) {
                 thisLogger().warn("RtlumeWaveformOpener.openWaveform: failed to decide how to open $path", e)
+            }
+        }
+    }
+
+    private val LOCK_KEY = Key.create<ReentrantLock>("dev.rtlume.run.waveform.RtlumeWaveformOpener.lock")
+
+    /** One lock per project, kept in the project's user data so it goes away with the project. */
+    private fun projectLock(project: Project): ReentrantLock =
+        (project as UserDataHolderEx).putUserDataIfAbsent(LOCK_KEY, ReentrantLock())
+
+    /** Test seam: the per-project lock, so a test can assert it is released after an exception left the critical section. */
+    @TestOnly
+    internal fun lockForTest(project: Project): ReentrantLock = projectLock(project)
+
+    /** How long after a send the opener waits for the sentinel to reach DEAD; the next queued open then reads the right state. */
+    @Volatile
+    @TestOnly
+    internal var postSendWaitMillis: Long = DEFAULT_POST_SEND_WAIT_MILLIS
+
+    private const val DEFAULT_POST_SEND_WAIT_MILLIS = 500L
+
+    private const val POLL_MILLIS = 10L
+
+    /**
+     * Returns early on DEAD, else after [postSendWaitMillis]. Bounded by a deadline. On an interrupt it restores the
+     * interrupt flag and returns instead of throwing, so the caller's own work carries on.
+     */
+    private fun awaitSettled(sentinel: SlangWcpSentinel) {
+        val deadline = System.nanoTime() + postSendWaitMillis * 1_000_000L
+        while (sentinel.state != SlangWcpSentinel.State.DEAD) {
+            val remainingMillis = (deadline - System.nanoTime()) / 1_000_000L
+            if (remainingMillis <= 0) return
+            try {
+                Thread.sleep(minOf(POLL_MILLIS, remainingMillis))
+            } catch (e: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
             }
         }
     }
@@ -118,8 +162,9 @@ object RtlumeWaveformOpener {
             EmbeddedAction.SEND -> {
                 val sendClient = checkNotNull(client)
                 // Asked once and only after embeddedAction said SEND: tryMarkSent has a side effect.
-                when (wcpGuard(wcpSentinel(sendClient))) {
-                    WcpGuard.SEND -> sendOpenWaveform(project, sendClient, path)
+                val sentinel = wcpSentinel(sendClient)
+                when (wcpGuard(sentinel)) {
+                    WcpGuard.SEND -> sendOpenWaveform(project, sendClient, path, sentinel)
                     WcpGuard.LINK_LOST -> {
                         thisLogger().info("slang.openWaveform withheld: sentinel=LINK_LOST")
                         fallBack(path)
@@ -177,10 +222,11 @@ object RtlumeWaveformOpener {
             RtlumeWaveformViewer.isAvailable(resolution.wcpCommand, projectRootPath(project))
 
         // Asked at most once per open: tryMarkSent has a side effect.
-        val guard = if (available && client != null) wcpGuard(wcpSentinel(client)) else null
+        val sentinel = if (available && client != null) wcpSentinel(client) else null
+        val guard = if (available && client != null) wcpGuard(sentinel) else null
 
         if (guard == WcpGuard.SEND) {
-            sendOpenWaveform(project, checkNotNull(client), path)
+            sendOpenWaveform(project, checkNotNull(client), path, sentinel)
         } else {
             // Viewer unavailable, or unknown, or no running client to send to -
             // never send slang.openWaveform (spec 3: sending it would hang
@@ -261,16 +307,32 @@ object RtlumeWaveformOpener {
     @TestOnly
     var testWcpSentinelSource: ((LspClient) -> SlangWcpSentinel?)? = null
 
-    private fun sendOpenWaveform(project: Project, client: LspClient, path: String) {
+    /**
+     * On a throw the request may already have reached slang-server, so the sentinel is deliberately not rolled back
+     * from AWAITING (a second send could crash it); the file goes to the external program and the user is told.
+     * The no-rollback only matters when the sentinel was FRESH before the send. If it was LINKED, it is still LINKED
+     * after the throw and the next open is sent as usual, unless the stderr listener has meanwhile set the sentinel to
+     * DEAD, in which case the next open takes LINK_LOST.
+     */
+    private fun sendOpenWaveform(project: Project, client: LspClient, path: String, sentinel: SlangWcpSentinel?) {
         val start = System.currentTimeMillis()
         try {
-            client.sendRequestSync(SEND_TIMEOUT_MILLIS) { languageServer ->
-                languageServer.workspaceService.executeCommand(ExecuteCommandParams("slang.openWaveform", listOf(path)))
+            val override = testSendOverride
+            if (override != null) {
+                override(path)
+            } else {
+                client.sendRequestSync(SEND_TIMEOUT_MILLIS) { languageServer ->
+                    languageServer.workspaceService.executeCommand(ExecuteCommandParams("slang.openWaveform", listOf(path)))
+                }
             }
         } catch (e: ProcessCanceledException) {
             throw e
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             thisLogger().warn("RtlumeWaveformOpener.openWaveform: slang.openWaveform failed", e)
+            RtlumeLspNotifications.notifyWaveformRequestFailed(project)
+            fallBack(path)
             return
         }
         // PLAN.md §4 M5c 第 1 輪冷讀 item 6: sendRequestSync returns `null` on a
@@ -283,7 +345,18 @@ object RtlumeWaveformOpener {
         if (timedOut(System.currentTimeMillis() - start, SEND_TIMEOUT_MILLIS)) {
             RtlumeLspNotifications.notifySlangServerMaybeStuck(project)
         }
+        // Does not change this open's outcome: it only lets the next queued open read a settled sentinel.
+        if (sentinel != null) awaitSettled(sentinel)
     }
+
+    /**
+     * Test seam: replaces the `sendRequestSync` call. An error response only makes the real call return null (it
+     * never throws), and a dropped connection takes the full timeout, so a throwing send cannot be provoked through
+     * the fake server.
+     */
+    @Volatile
+    @TestOnly
+    var testSendOverride: ((String) -> Unit)? = null
 
     /** Split out so it's testable without actually waiting [SEND_TIMEOUT_MILLIS]. */
     internal fun timedOut(elapsedMillis: Long, timeoutMillis: Int): Boolean = elapsedMillis >= timeoutMillis

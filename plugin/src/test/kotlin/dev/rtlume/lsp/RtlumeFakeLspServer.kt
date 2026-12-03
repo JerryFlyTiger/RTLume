@@ -165,6 +165,10 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
     var maxDelayEverMillis: Long = 0L
         private set
 
+    /** Called on the dispatch thread right after a request is recorded, before the delay. Default null; tests clear it in tearDown. */
+    @Volatile
+    var executeCommandHook: ((ExecuteCommandParams) -> Unit)? = null
+
     /** Bumped once each [executeCommand] has finished its (optional) delay: a test waits for it to reach `executeCommandRequests.size` to know no slowed request is still in flight. */
     val executeCommandCompleted = AtomicInteger(0)
 
@@ -302,6 +306,7 @@ class RtlumeFakeLspServer : LanguageServer, TextDocumentService, WorkspaceServic
         executeCommandRequests.add(params)
         eventLog.add("executeCommand:${params.command}")
         try {
+            executeCommandHook?.invoke(params)
             executeCommandDelaysMillis[params.command]?.takeIf { it > 0 }?.let { Thread.sleep(it) }
         } finally {
             executeCommandCompleted.incrementAndGet()
