@@ -8613,6 +8613,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - **全部不修，迴圈到此收斂**：E1（`assertTrue(threw)` 變死斷言、紅訊息不帶 `threw`；只影響診斷，偵測力不變）、E2（規格 D2 寫 `@Volatile` 是錯的，Kotlin 區域變數不能標；可見性由 `threw` 的 volatile 寫入與 CopyOnWriteArrayList 保障）、E3（註解相依，純註解）、E4／M42（D1 修前紅那半第 4 輪已設計，不補跑）、E5（流程）。
   - **E5 流程教訓，之後的 mutation 規格要寫**：備份取自 `git show :path`（index 版），不要取自當下工作樹，否則結尾的 `cmp` 是循環驗證；腳本開頭要 `mkdir -p` 備份目錄，`cp` 失敗就中止。
 - ✅ 重跑驗收 `s2b1-fix4-test-4..6` 三次 `rc=0`。gate `logs/m33/S2b1-gate-1.log` `rc=0`（含 verifyPlugin，D5 沒出事）。S2b1 commit：`M33 S2b1: per-project queue and post-send sentinel wait on waveform open`。push 後看 CI，綠了寫 S2b2 規格。
+- ✅ S2b1 CI 綠（run 47102493186，約 20 分鐘）。
+- **接手點（2026-12-03 第四十五個 session 結束）**：S2b1 完成。下一步寫 S2b2 規格（`logs/m33/spec-S2b2.md`）：`fallBack` 加 `surfer <檔>`（A16）。開工前先派 surveyor 測繪 `fallBack` 與既有斷言系統預設開檔的測試；surfer 查找要有測試接縫，因為本機有 `/opt/homebrew/bin/surfer`、CI 沒有。mutation 規格照 E5 教訓寫（備份取自 index、先 mkdir）。
 
 ### M8 — 淺層 PSI（有證據才做）
 
