@@ -2,6 +2,7 @@ package dev.rtlume.run.waveform
 
 import com.intellij.notification.Notification
 import com.intellij.notification.Notifications
+import com.intellij.openapi.progress.ProcessCanceledException
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.util.Disposer
 import com.intellij.openapi.vfs.VfsUtil
@@ -10,6 +11,7 @@ import com.intellij.testFramework.ExtensionTestUtil
 import com.intellij.testFramework.PlatformTestUtil
 import dev.rtlume.lsp.RtlumeFakeServerLspTestCase
 import dev.rtlume.lsp.SlangWcpSentinel
+import dev.rtlume.project.RtlumeProjectPaths
 import dev.rtlume.run.waveform.embedded.BridgeState
 import dev.rtlume.run.waveform.embedded.EmbeddedTestSupport
 import dev.rtlume.run.waveform.embedded.EmbeddedWaveformHost
@@ -32,7 +34,12 @@ class RtlumeWaveformOpenerWcpGuardFakeServerTest : RtlumeFakeServerLspTestCase()
     private class RecordingFallback : RtlumeWaveformOpener.Fallback {
         val externalViewerCalls = CopyOnWriteArrayList<Pair<String, String>>()
         val systemDefaultCalls = CopyOnWriteArrayList<String>()
-        val total: Int get() = externalViewerCalls.size + systemDefaultCalls.size
+        val surferCalls = CopyOnWriteArrayList<Pair<String, String>>()
+        val total: Int get() = externalViewerCalls.size + systemDefaultCalls.size + surferCalls.size
+
+        /** When set, openWithSurfer records the call and then throws it. */
+        @Volatile
+        var surferFailure: Exception? = null
 
         override fun openWithExternalViewer(path: String, viewerPath: String) {
             externalViewerCalls.add(path to viewerPath)
@@ -40,6 +47,11 @@ class RtlumeWaveformOpenerWcpGuardFakeServerTest : RtlumeFakeServerLspTestCase()
 
         override fun openWithSystemDefault(path: String) {
             systemDefaultCalls.add(path)
+        }
+
+        override fun openWithSurfer(path: String, surferPath: String) {
+            surferCalls.add(path to surferPath)
+            surferFailure?.let { throw it }
         }
     }
 
@@ -58,6 +70,8 @@ class RtlumeWaveformOpenerWcpGuardFakeServerTest : RtlumeFakeServerLspTestCase()
     private var notificationDisposable: com.intellij.openapi.Disposable? = null
     private var distDir: Path? = null
     private var savedMode: RtlumeWaveformViewerMode? = null
+    private var savedExternalPath: String? = null
+    private val fakeViewerDirs = mutableListOf<File>()
     private var savedOverride: Path? = null
     private var savedFallback: RtlumeWaveformOpener.Fallback? = null
     private val fakeViewers = mutableListOf<File>()
@@ -66,9 +80,11 @@ class RtlumeWaveformOpenerWcpGuardFakeServerTest : RtlumeFakeServerLspTestCase()
         super.setUp()
         val settings = RtlumeSettings.getInstance()
         savedMode = settings.waveformViewerMode
+        savedExternalPath = settings.externalWaveformViewerPath
         savedOverride = SurferDistLocator.testOverride
         savedFallback = RtlumeWaveformOpener.fallback
         RtlumeWaveformOpener.fallback = recordingFallback
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> null }
         RtlumeWaveformOpener.homeDir = null
         val disposable = Disposer.newDisposable()
         notificationDisposable = disposable
@@ -85,28 +101,50 @@ class RtlumeWaveformOpenerWcpGuardFakeServerTest : RtlumeFakeServerLspTestCase()
     override fun tearDown() {
         val dist = distDir
         val viewers = fakeViewers.toList()
+        val viewerDirs = fakeViewerDirs.toList()
         val disposable = notificationDisposable
         val mode = savedMode
+        val external = savedExternalPath
         val override = savedOverride
         val originalFallback = savedFallback
+        var firstFailure: Throwable? = null
         try {
-            if (originalFallback != null) RtlumeWaveformOpener.fallback = originalFallback
-            RtlumeWaveformOpener.homeDir = System.getProperty("user.home")
-            RtlumeWaveformOpener.testBridgeStateSource = null
-            RtlumeWaveformOpener.testWcpSentinelSource = null
-            SurferDistLocator.testOverride = override
-            val settings = RtlumeSettings.getInstance()
-            if (mode != null) settings.waveformViewerMode = mode
-            settings.slangServerPath = ""
+            // Each restore is independent: one failing must not skip the others.
+            val restores = listOf<() -> Unit>(
+                { if (originalFallback != null) RtlumeWaveformOpener.fallback = originalFallback },
+                { RtlumeWaveformOpener.testSurferResolver = null },
+                { RtlumeWaveformOpener.homeDir = System.getProperty("user.home") },
+                { RtlumeWaveformOpener.testBridgeStateSource = null },
+                { RtlumeWaveformOpener.testWcpSentinelSource = null },
+                { SurferDistLocator.testOverride = override },
+                { if (mode != null) RtlumeSettings.getInstance().waveformViewerMode = mode },
+                { if (external != null) RtlumeSettings.getInstance().externalWaveformViewerPath = external },
+                { RtlumeSettings.getInstance().slangServerPath = "" },
+            )
+            for (restore in restores) {
+                try {
+                    restore()
+                } catch (t: Throwable) {
+                    if (firstFailure == null) firstFailure = t else firstFailure.addSuppressed(t)
+                }
+            }
+            if (firstFailure != null) throw firstFailure
         } finally {
             try {
                 if (disposable != null) Disposer.dispose(disposable)
                 viewers.forEach { it.delete() }
+                viewerDirs.forEach { it.delete() }
             } finally {
                 try {
                     if (dist != null) EmbeddedTestSupport.deleteAndAssertGone(dist)
                 } finally {
-                    super.tearDown()
+                    try {
+                        super.tearDown()
+                    } catch (t: Throwable) {
+                        val first = firstFailure
+                        if (first == null) throw t
+                        first.addSuppressed(t)
+                    }
                 }
             }
         }
@@ -123,12 +161,29 @@ class RtlumeWaveformOpenerWcpGuardFakeServerTest : RtlumeFakeServerLspTestCase()
         return script
     }
 
+    /** A script called `surfer` in its own temp dir, so the surfer fallback layer applies (legacy path, absolute path). */
+    private fun createFakeSurferScript(): File {
+        val dir = Files.createTempDirectory("rtlume-fake-surfer").toFile()
+        dir.deleteOnExit()
+        fakeViewerDirs.add(dir)
+        val script = File(dir, "surfer")
+        script.writeText("#!/bin/sh\nexit 0\n")
+        script.setExecutable(true)
+        script.deleteOnExit()
+        fakeViewers.add(script)
+        return script
+    }
+
     /** [withFakeViewer]: the local layer names a fake script (legacy path); the embedded verdict needs the default command. */
-    private fun startClient(withFakeViewer: Boolean = false, missingViewer: Boolean = false): VirtualFile {
+    private fun startClient(withFakeViewer: Boolean = false, missingViewer: Boolean = false, viewerNamedSurfer: Boolean = false): VirtualFile {
         val psiFile = myFixture.addFileToProject("top.sv", "module top; endmodule\n")
         val root = psiFile.virtualFile.parent
-        if (withFakeViewer || missingViewer) {
-            val viewer = if (missingViewer) File.createTempFile("rtlume-missing-viewer", "").also { it.delete() } else createFakeViewerScript()
+        if (withFakeViewer || missingViewer || viewerNamedSurfer) {
+            val viewer = when {
+                missingViewer -> File.createTempFile("rtlume-missing-viewer", "").also { it.delete() }
+                viewerNamedSurfer -> createFakeSurferScript()
+                else -> createFakeViewerScript()
+            }
             WriteAction.runAndWait<RuntimeException> {
                 val dir = VfsUtil.createDirectoryIfMissing(root, ".slang/local")
                 val file = dir.findChild("server.json") ?: dir.createChildData(this, "server.json")
@@ -196,6 +251,8 @@ class RtlumeWaveformOpenerWcpGuardFakeServerTest : RtlumeFakeServerLspTestCase()
         settle()
         assertEquals("slang.openWaveform must not be sent again", alreadySent, sentOpenWaveform().size)
         assertEquals(listOf(path), recordingFallback.systemDefaultCalls)
+        assertTrue(recordingFallback.surferCalls.isEmpty())
+        assertTrue(recordingFallback.externalViewerCalls.isEmpty())
         val matching = notifications.filter { it.content.contains(expected) }
         assertEquals("notifications=${contents()}", 1, matching.size)
         assertTrue(matching.single().actions.any { it.templateText == "Restart slang-server" })
@@ -236,6 +293,131 @@ class RtlumeWaveformOpenerWcpGuardFakeServerTest : RtlumeFakeServerLspTestCase()
         val path = vcdPathIn(root)
         assertSends(path, 1)
         assertSends(path, 2)
+    }
+
+    // ---- surfer fallback layer (S2b2) ----
+
+    /** Blocked open (G6 setup) with the surfer resolver returning a fake path; waits for the fallback and the link-lost notification. */
+    private fun openBlockedG6(): String {
+        val root = startClient()
+        enableEmbedded()
+        RtlumeWaveformOpener.testBridgeStateSource = { BridgeState.ELIGIBLE }
+        inject(dead())
+        val path = vcdPathIn(root)
+        RtlumeWaveformOpener.openWaveform(project, path)
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "expected fallback and notification; fallback=${recordingFallback.total}, notifications=${contents()}" },
+            { recordingFallback.systemDefaultCalls.size + recordingFallback.surferCalls.size + recordingFallback.externalViewerCalls.size > 0 && contents().any { it.contains("lost its connection") } },
+            15,
+        )
+        settle()
+        return path
+    }
+
+    /** S1 goes through the embedded `WcpGuard.LINK_LOST` branch. */
+    fun testS1BlockedOpenGoesToSurferWhenResolverFindsIt() {
+        val resolverCalls = CopyOnWriteArrayList<Pair<String, Path?>>()
+        RtlumeWaveformOpener.testSurferResolver = { cmd, root ->
+            resolverCalls.add(cmd to root)
+            "/fake/surfer"
+        }
+        val path = openBlockedG6()
+        assertEquals(listOf(path to "/fake/surfer"), recordingFallback.surferCalls)
+        // Same derivation as RtlumeWaveformOpener.projectRootPath; non-null guards against a vacuous comparison.
+        val expectedRoot = RtlumeProjectPaths.projectRoot(project)?.toNioPath()
+        assertNotNull(expectedRoot)
+        assertEquals(listOf(expectedRoot), resolverCalls.map { it.second })
+        assertTrue(recordingFallback.systemDefaultCalls.isEmpty())
+        assertTrue(recordingFallback.externalViewerCalls.isEmpty())
+        assertEquals("notifications=${contents()}", 1, notifications.filter { it.content.contains("lost its connection") }.size)
+    }
+
+    fun testS2SurferFailureFallsBackToSystemDefaultAndStillNotifies() {
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> "/fake/surfer" }
+        recordingFallback.surferFailure = com.intellij.execution.ExecutionException("surfer failed to start (test)")
+        val path = openBlockedG6()
+        assertEquals(listOf(path to "/fake/surfer"), recordingFallback.surferCalls)
+        assertEquals(listOf(path), recordingFallback.systemDefaultCalls)
+        assertEquals("notifications=${contents()}", 1, notifications.filter { it.content.contains("lost its connection") }.size)
+    }
+
+    fun testS3ExternalViewerBeatsSurfer() {
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> "/fake/surfer" }
+        RtlumeSettings.getInstance().externalWaveformViewerPath = "/opt/some-viewer"
+        val path = openBlockedG6()
+        assertEquals(listOf(path to "/opt/some-viewer"), recordingFallback.externalViewerCalls)
+        assertTrue(recordingFallback.surferCalls.isEmpty())
+        assertTrue(recordingFallback.systemDefaultCalls.isEmpty())
+    }
+
+    /** S7: the legacy path (`decideLegacy`) with a viewer that starts but a dead link; the surfer layer applies there too. */
+    fun testS7LegacyBlockedOpenGoesToSurfer() {
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> "/fake/surfer" }
+        val root = startClient(viewerNamedSurfer = true)
+        inject(dead())
+        val path = vcdPathIn(root)
+        RtlumeWaveformOpener.openWaveform(project, path)
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "expected surfer fallback and link-lost notification; fallback=${recordingFallback.total}, notifications=${contents()}" },
+            { recordingFallback.surferCalls.isNotEmpty() && contents().any { it.contains("lost its WCP connection") } },
+            15,
+        )
+        settle()
+        assertEquals(listOf(path to "/fake/surfer"), recordingFallback.surferCalls)
+        assertTrue(recordingFallback.systemDefaultCalls.isEmpty())
+        assertTrue(sentOpenWaveform().isEmpty())
+    }
+
+    /** S8 (embedded `WcpGuard.NOT_CONNECTED`): the G7 setup. */
+    fun testS8EmbeddedNotConnectedGoesToSurfer() {
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> "/fake/surfer" }
+        val root = startClient()
+        enableEmbedded()
+        RtlumeWaveformOpener.testBridgeStateSource = { BridgeState.ELIGIBLE }
+        inject(awaiting())
+        val path = vcdPathIn(root)
+        RtlumeWaveformOpener.openWaveform(project, path)
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "expected surfer fallback and not-connected notification; fallback=${recordingFallback.total}, notifications=${contents()}" },
+            { recordingFallback.surferCalls.isNotEmpty() && contents().any { it.contains("hasn't connected") } },
+            15,
+        )
+        settle()
+        assertEquals(listOf(path to "/fake/surfer"), recordingFallback.surferCalls)
+        assertTrue(recordingFallback.systemDefaultCalls.isEmpty())
+        assertTrue(sentOpenWaveform().isEmpty())
+    }
+
+    /**
+     * S12: a ProcessCanceledException from the surfer start makes `fallBack` abort: no system-default retry, no notification.
+     * Only that is locked; the exception type that leaves `fallBack` is not observable from here.
+     */
+    fun testS12SurferPceAbortsWithoutSystemDefaultOrNotification() {
+        assertSurferStartFailureAborts(ProcessCanceledException())
+    }
+
+    /** S12b: same as S12 with a plain [java.util.concurrent.CancellationException] (not a PCE). Same black-box limit. */
+    fun testS12bSurferCancellationAbortsWithoutSystemDefaultOrNotification() {
+        assertSurferStartFailureAborts(java.util.concurrent.CancellationException("x"))
+    }
+
+    private fun assertSurferStartFailureAborts(failure: Exception) {
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> "/fake/surfer" }
+        recordingFallback.surferFailure = failure
+        val root = startClient()
+        enableEmbedded()
+        RtlumeWaveformOpener.testBridgeStateSource = { BridgeState.ELIGIBLE }
+        inject(dead())
+        RtlumeWaveformOpener.openWaveform(project, vcdPathIn(root))
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "expected the surfer call; surferCalls=${recordingFallback.surferCalls}" },
+            { recordingFallback.surferCalls.isNotEmpty() },
+            15,
+        )
+        settle()
+        assertEquals(1, recordingFallback.surferCalls.size)
+        assertTrue("systemDefault=${recordingFallback.systemDefaultCalls}", recordingFallback.systemDefaultCalls.isEmpty())
+        assertTrue("notifications=${contents()}", notifications.isEmpty())
     }
 
     // ---- embedded path ----

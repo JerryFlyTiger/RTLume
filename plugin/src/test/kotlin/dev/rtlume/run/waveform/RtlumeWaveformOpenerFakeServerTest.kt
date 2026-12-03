@@ -30,6 +30,7 @@ class RtlumeWaveformOpenerFakeServerTest : RtlumeFakeServerLspTestCase() {
         // Written on the opener's pooled thread, read on the EDT (M26 problem A).
         val externalViewerCalls = CopyOnWriteArrayList<Pair<String, String>>()
         val systemDefaultCalls = CopyOnWriteArrayList<String>()
+        val surferCalls = CopyOnWriteArrayList<Pair<String, String>>()
 
         override fun openWithExternalViewer(path: String, viewerPath: String) {
             externalViewerCalls.add(path to viewerPath)
@@ -38,6 +39,10 @@ class RtlumeWaveformOpenerFakeServerTest : RtlumeFakeServerLspTestCase() {
         override fun openWithSystemDefault(path: String) {
             systemDefaultCalls.add(path)
         }
+
+        override fun openWithSurfer(path: String, surferPath: String) {
+            surferCalls.add(path to surferPath)
+        }
     }
 
     private val recordingFallback = RecordingFallback()
@@ -45,15 +50,18 @@ class RtlumeWaveformOpenerFakeServerTest : RtlumeFakeServerLspTestCase() {
     override fun setUp() {
         super.setUp()
         RtlumeWaveformOpener.fallback = recordingFallback
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> null }
         // Never let this machine's real ~/.slang/server.json leak into a test.
         RtlumeWaveformOpener.homeDir = null
     }
 
     override fun tearDown() {
         try {
+            RtlumeWaveformOpener.testSurferResolver = null
             RtlumeWaveformOpener.fallback = object : RtlumeWaveformOpener.Fallback {
                 override fun openWithExternalViewer(path: String, viewerPath: String) {}
                 override fun openWithSystemDefault(path: String) {}
+                override fun openWithSurfer(path: String, surferPath: String) {}
             }
             RtlumeWaveformOpener.homeDir = System.getProperty("user.home")
             RtlumeSettings.getInstance().slangServerPath = ""

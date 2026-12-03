@@ -63,8 +63,8 @@ class RtlumeSettings : PersistentStateComponent<RtlumeSettings.State> {
 
         /**
          * Empty means "no external waveform viewer configured" (PLAN.md §4
-         * M5c spec 3): the fallback path opens the waveform file with the
-         * system's default program instead. Unlike the other paths above,
+         * M5c spec 3): the fallback path opens the waveform file with Surfer
+         * (when the WCP command runs `surfer` and it can be found) or else the system's default program instead. Unlike the other paths above,
          * this one is never resolved from PATH - it's the fallback used
          * precisely when a viewer can't be found any other way (see
          * [dev.rtlume.run.waveform.RtlumeWaveformOpener]).

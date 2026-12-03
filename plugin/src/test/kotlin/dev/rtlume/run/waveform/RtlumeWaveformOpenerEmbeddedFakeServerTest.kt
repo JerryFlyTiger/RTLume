@@ -43,7 +43,8 @@ class RtlumeWaveformOpenerEmbeddedFakeServerTest : RtlumeFakeServerLspTestCase()
     private class RecordingFallback : RtlumeWaveformOpener.Fallback {
         val externalViewerCalls = CopyOnWriteArrayList<Pair<String, String>>()
         val systemDefaultCalls = CopyOnWriteArrayList<String>()
-        val total: Int get() = externalViewerCalls.size + systemDefaultCalls.size
+        val surferCalls = CopyOnWriteArrayList<Pair<String, String>>()
+        val total: Int get() = externalViewerCalls.size + systemDefaultCalls.size + surferCalls.size
 
         override fun openWithExternalViewer(path: String, viewerPath: String) {
             externalViewerCalls.add(path to viewerPath)
@@ -51,6 +52,10 @@ class RtlumeWaveformOpenerEmbeddedFakeServerTest : RtlumeFakeServerLspTestCase()
 
         override fun openWithSystemDefault(path: String) {
             systemDefaultCalls.add(path)
+        }
+
+        override fun openWithSurfer(path: String, surferPath: String) {
+            surferCalls.add(path to surferPath)
         }
     }
 
@@ -85,6 +90,7 @@ class RtlumeWaveformOpenerEmbeddedFakeServerTest : RtlumeFakeServerLspTestCase()
         savedOverride = SurferDistLocator.testOverride
         savedFallback = RtlumeWaveformOpener.fallback
         RtlumeWaveformOpener.fallback = recordingFallback
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> null }
         RtlumeWaveformOpener.homeDir = null
         val disposable = Disposer.newDisposable()
         notificationDisposable = disposable
@@ -109,8 +115,10 @@ class RtlumeWaveformOpenerEmbeddedFakeServerTest : RtlumeFakeServerLspTestCase()
         val originalFallback = savedFallback
         try {
             if (originalFallback != null) RtlumeWaveformOpener.fallback = originalFallback
+            RtlumeWaveformOpener.testSurferResolver = null
             RtlumeWaveformOpener.homeDir = System.getProperty("user.home")
             RtlumeWaveformOpener.testBridgeStateSource = null
+            RtlumeWaveformOpener.testSendOverride = null
             SurferDistLocator.testOverride = override
             val settings = RtlumeSettings.getInstance()
             if (mode != null) settings.waveformViewerMode = mode
@@ -220,6 +228,7 @@ class RtlumeWaveformOpenerEmbeddedFakeServerTest : RtlumeFakeServerLspTestCase()
         settle()
         assertTrue("slang.openWaveform must not be sent", sentOpenWaveform().isEmpty())
         assertEquals(listOf(vcdPath), recordingFallback.systemDefaultCalls)
+        assertTrue(recordingFallback.surferCalls.isEmpty())
         assertEquals("notifications=${contents()}", 1, notifications.size)
     }
 
@@ -292,6 +301,25 @@ class RtlumeWaveformOpenerEmbeddedFakeServerTest : RtlumeFakeServerLspTestCase()
         assertRestartAction("lost its connection")
         // G2: BROKEN never looks at the verdict, so the host is not probed.
         assertEquals("host probed", 0, host.calls.get())
+    }
+
+    /** S5: an embedded fallback (O5 setup) reaches the surfer layer when the resolver finds surfer. */
+    fun testS5EmbeddedFallbackGoesToSurfer() {
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> "/fake/surfer" }
+        val root = startClient()
+        enableEmbedded(FakeHost())
+        RtlumeWaveformOpener.testBridgeStateSource = { BridgeState.BROKEN }
+        val path = vcdPathIn(root)
+        RtlumeWaveformOpener.openWaveform(project, path)
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "expected surfer fallback and notification; fallback=${recordingFallback.total}, notifications=${contents()}" },
+            { recordingFallback.total > 0 && contents().any { it.contains("lost its connection") } },
+            15,
+        )
+        settle()
+        assertEquals(listOf(path to "/fake/surfer"), recordingFallback.surferCalls)
+        assertTrue(recordingFallback.systemDefaultCalls.isEmpty())
+        assertTrue(recordingFallback.externalViewerCalls.isEmpty())
     }
 
     fun testO6StuckWithViewerAvailableFallsBackWithCouldntBeUsed() {
@@ -440,5 +468,50 @@ class RtlumeWaveformOpenerEmbeddedFakeServerTest : RtlumeFakeServerLspTestCase()
         assertTrue(sentOpenWaveform().isEmpty())
         assertEquals(listOf(vcdPath to "/opt/some-viewer"), recordingFallback.externalViewerCalls)
         assertTrue(recordingFallback.systemDefaultCalls.isEmpty())
+    }
+
+    // ---- S9-S11: every call site of the fallback hands the resolution down, so the surfer layer applies ----
+
+    /** Opens [vcdPath] and expects exactly one `surfer` fallback plus a notification containing [expected]. */
+    private fun assertSurferFallback(vcdPath: String, expected: String) {
+        RtlumeWaveformOpener.openWaveform(project, vcdPath)
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "expected surfer fallback and a '$expected' notification; fallback=${recordingFallback.total}, notifications=${contents()}" },
+            { recordingFallback.total > 0 && contents().any { it.contains(expected) } },
+            15,
+        )
+        settle()
+        assertEquals(listOf(vcdPath to "/fake/surfer"), recordingFallback.surferCalls)
+        assertTrue(recordingFallback.systemDefaultCalls.isEmpty())
+        assertTrue(recordingFallback.externalViewerCalls.isEmpty())
+    }
+
+    /** S9 (embedded `NO_CLIENT` branch): the O10 setup. */
+    fun testS9NoClientFallbackGoesToSurfer() {
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> "/fake/surfer" }
+        RtlumeSettings.getInstance().slangServerPath = File(myFixture.tempDirFixture.tempDirPath, "does-not-exist").absolutePath
+        val psiFile = myFixture.addFileToProject("top.sv", "module top; endmodule\n")
+        myFixture.configureFromExistingVirtualFile(psiFile.virtualFile)
+        RtlumeWaveformOpener.testBridgeStateSource = { BridgeState.BROKEN }
+        assertSurferFallback(vcdPathIn(psiFile.virtualFile.parent), "no running slang-server connection")
+    }
+
+    /** S10 (embedded `FAILED` branch): the O16 setup. */
+    fun testS10FailedFallbackGoesToSurfer() {
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> "/fake/surfer" }
+        val root = startClient()
+        enableEmbedded(FakeHost())
+        RtlumeWaveformOpener.testBridgeStateSource = { BridgeState.STUCK }
+        assertSurferFallback(vcdPathIn(root), "couldn't be used")
+    }
+
+    /** S11 (embedded `WcpGuard.SEND` -> `sendOpenWaveform`): the O1 setup, with a send that throws. */
+    fun testS11EmbeddedSendFailureGoesToSurfer() {
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> "/fake/surfer" }
+        RtlumeWaveformOpener.testSendOverride = { throw IllegalStateException("send failed (test)") }
+        val root = startClient()
+        enableEmbedded(FakeHost())
+        RtlumeWaveformOpener.testBridgeStateSource = { BridgeState.ELIGIBLE }
+        assertSurferFallback(vcdPathIn(root), "Couldn't send the waveform request")
     }
 }

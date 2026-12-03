@@ -27,7 +27,8 @@ class RtlumeWaveformOpenerQueueFakeServerTest : RtlumeFakeServerLspTestCase() {
 
     private class TimedFallback : RtlumeWaveformOpener.Fallback {
         val calls = CopyOnWriteArrayList<Pair<String, Long>>()
-        val total: Int get() = calls.size
+        val surferCalls = CopyOnWriteArrayList<Pair<String, String>>()
+        val total: Int get() = calls.size + surferCalls.size
 
         /** When set, the first call is recorded and then throws; later calls just record. */
         @Volatile
@@ -48,6 +49,10 @@ class RtlumeWaveformOpenerQueueFakeServerTest : RtlumeFakeServerLspTestCase() {
         override fun openWithExternalViewer(path: String, viewerPath: String) = record(path)
 
         override fun openWithSystemDefault(path: String) = record(path)
+
+        override fun openWithSurfer(path: String, surferPath: String) {
+            surferCalls.add(path to surferPath)
+        }
     }
 
     private val fallbackRecorder = TimedFallback()
@@ -56,6 +61,8 @@ class RtlumeWaveformOpenerQueueFakeServerTest : RtlumeFakeServerLspTestCase() {
     private var savedFallback: RtlumeWaveformOpener.Fallback? = null
     private var savedPostSendWait: Long? = null
     private val fakeViewers = mutableListOf<File>()
+    private val fakeViewerDirs = mutableListOf<File>()
+    private var lastViewer: File? = null
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "rtlume-queue-test-scheduler").apply { isDaemon = true }
     }
@@ -65,6 +72,7 @@ class RtlumeWaveformOpenerQueueFakeServerTest : RtlumeFakeServerLspTestCase() {
         savedFallback = RtlumeWaveformOpener.fallback
         savedPostSendWait = RtlumeWaveformOpener.postSendWaitMillis
         RtlumeWaveformOpener.fallback = fallbackRecorder
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> null }
         RtlumeWaveformOpener.homeDir = null
         val disposable = Disposer.newDisposable()
         notificationDisposable = disposable
@@ -80,6 +88,7 @@ class RtlumeWaveformOpenerQueueFakeServerTest : RtlumeFakeServerLspTestCase() {
 
     override fun tearDown() {
         val viewers = fakeViewers.toList()
+        val viewerDirs = fakeViewerDirs.toList()
         val disposable = notificationDisposable
         val originalFallback = savedFallback
         val originalPostSendWait = savedPostSendWait
@@ -98,6 +107,7 @@ class RtlumeWaveformOpenerQueueFakeServerTest : RtlumeFakeServerLspTestCase() {
                 },
                 { if (originalFallback != null) RtlumeWaveformOpener.fallback = originalFallback },
                 { if (originalPostSendWait != null) RtlumeWaveformOpener.postSendWaitMillis = originalPostSendWait },
+                { RtlumeWaveformOpener.testSurferResolver = null },
                 { RtlumeWaveformOpener.homeDir = System.getProperty("user.home") },
                 { RtlumeWaveformOpener.testWcpSentinelSource = null },
                 { RtlumeWaveformOpener.testSendOverride = null },
@@ -115,6 +125,7 @@ class RtlumeWaveformOpenerQueueFakeServerTest : RtlumeFakeServerLspTestCase() {
             try {
                 if (disposable != null) Disposer.dispose(disposable)
                 viewers.forEach { it.delete() }
+                viewerDirs.forEach { it.delete() }
             } finally {
                 try {
                     super.tearDown()
@@ -130,8 +141,16 @@ class RtlumeWaveformOpenerQueueFakeServerTest : RtlumeFakeServerLspTestCase() {
 
     // ---- helpers ----
 
-    private fun startClient(): VirtualFile {
-        val viewer = File.createTempFile("rtlume-fake-viewer", ".sh")
+    /** [viewerNamedSurfer]: the fake viewer script is a file called `surfer` (its own temp dir), so the surfer fallback layer applies. */
+    private fun startClient(viewerNamedSurfer: Boolean = false): VirtualFile {
+        val viewer = if (viewerNamedSurfer) {
+            val dir = java.nio.file.Files.createTempDirectory("rtlume-fake-surfer").toFile()
+            dir.deleteOnExit()
+            fakeViewerDirs.add(dir)
+            File(dir, "surfer")
+        } else {
+            File.createTempFile("rtlume-fake-viewer", ".sh")
+        }
         viewer.writeText("#!/bin/sh\nexit 0\n")
         viewer.setExecutable(true)
         viewer.deleteOnExit()
@@ -146,6 +165,7 @@ class RtlumeWaveformOpenerQueueFakeServerTest : RtlumeFakeServerLspTestCase() {
         installFakeServer()
         myFixture.configureFromExistingVirtualFile(psiFile.virtualFile)
         openFileAndWaitForLspClient(psiFile.virtualFile)
+        lastViewer = viewer
         return root
     }
 
@@ -324,6 +344,39 @@ class RtlumeWaveformOpenerQueueFakeServerTest : RtlumeFakeServerLspTestCase() {
         assertEquals(2, sentOpenWaveform().size)
         assertEquals(0, fallbackRecorder.total)
         assertTrue("two opens took $elapsed ms; a null sentinel must not wait", elapsed < 1500)
+    }
+
+    /** S4: the send-throws path hands resolution down, so the surfer layer applies there too. */
+    fun testS4ThrowingSendFallsBackToSurfer() {
+        val root = startClient(viewerNamedSurfer = true)
+        inject(SlangWcpSentinel())
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> "/fake/surfer" }
+        RtlumeWaveformOpener.testSendOverride = { throw IllegalStateException("send failed (test)") }
+        val path = vcdPathIn(root)
+        RtlumeWaveformOpener.openWaveform(project, path)
+        waitFor("surfer fallback and request-failed notification") {
+            fallbackRecorder.total > 0 && contents().any { it.contains("Couldn't send the waveform request") }
+        }
+        settle()
+        assertEquals(listOf(path to "/fake/surfer"), fallbackRecorder.surferCalls)
+        assertTrue(fallbackRecorder.calls.isEmpty())
+    }
+
+    /** S6: as S4 but with the real resolver (no seam): the surfer script is found by its absolute path, independent of PATH. */
+    fun testS6ThrowingSendUsesRealResolver() {
+        val root = startClient(viewerNamedSurfer = true)
+        val script = checkNotNull(lastViewer)
+        inject(SlangWcpSentinel())
+        RtlumeWaveformOpener.testSurferResolver = null
+        RtlumeWaveformOpener.testSendOverride = { throw IllegalStateException("send failed (test)") }
+        val path = vcdPathIn(root)
+        RtlumeWaveformOpener.openWaveform(project, path)
+        waitFor("surfer fallback and request-failed notification") {
+            fallbackRecorder.total > 0 && contents().any { it.contains("Couldn't send the waveform request") }
+        }
+        settle()
+        assertEquals(listOf(path to script.absolutePath), fallbackRecorder.surferCalls)
+        assertTrue(fallbackRecorder.calls.isEmpty())
     }
 
     /**

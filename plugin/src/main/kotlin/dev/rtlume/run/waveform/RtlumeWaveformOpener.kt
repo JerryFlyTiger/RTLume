@@ -24,6 +24,7 @@ import dev.rtlume.run.waveform.embedded.RtlumeWcpBridgeService
 import dev.rtlume.settings.RtlumeSettings
 import org.eclipse.lsp4j.ExecuteCommandParams
 import org.jetbrains.annotations.TestOnly
+import java.io.File
 import java.nio.file.Path
 import java.nio.file.Paths
 import java.util.concurrent.CancellationException
@@ -46,6 +47,9 @@ import kotlin.concurrent.withLock
  * sentinel that can send (or none, for the Socket channel) lets the command through; a dead or not yet connected
  * WCP link falls back to the external program with a notification instead.
  *
+ * Fallback order (M33 S2b2): the configured external viewer, then `surfer <file>` when the effective wcpCommand's
+ * first token names `surfer` and it can be found, then the system default program ([chooseFallback]).
+ *
  * Queue (M33 S2b1): opens of one project run one at a time, and after a send the opener waits briefly for the
  * sentinel to settle, so the next open sees DEAD (greeting failure) instead of a stale LINKED/AWAITING.
  */
@@ -58,6 +62,7 @@ object RtlumeWaveformOpener {
     interface Fallback {
         fun openWithExternalViewer(path: String, viewerPath: String)
         fun openWithSystemDefault(path: String)
+        fun openWithSurfer(path: String, surferPath: String)
     }
 
     private object DefaultFallback : Fallback {
@@ -66,6 +71,11 @@ object RtlumeWaveformOpener {
             // wait for the process, matching how GTKWave is opened for run
             // configurations (PLAN.md §4 M5 開工前偵察).
             OSProcessHandler(GeneralCommandLine(viewerPath, path)).startNotify()
+        }
+
+        override fun openWithSurfer(path: String, surferPath: String) {
+            // Same fire-and-forget spawn as the external viewer: `surfer <file>`.
+            OSProcessHandler(GeneralCommandLine(surferPath, path)).startNotify()
         }
 
         override fun openWithSystemDefault(path: String) {
@@ -164,29 +174,29 @@ object RtlumeWaveformOpener {
                 // Asked once and only after embeddedAction said SEND: tryMarkSent has a side effect.
                 val sentinel = wcpSentinel(sendClient)
                 when (wcpGuard(sentinel)) {
-                    WcpGuard.SEND -> sendOpenWaveform(project, sendClient, path, sentinel)
+                    WcpGuard.SEND -> sendOpenWaveform(project, sendClient, path, sentinel, resolution)
                     WcpGuard.LINK_LOST -> {
                         thisLogger().info("slang.openWaveform withheld: sentinel=LINK_LOST")
-                        fallBack(path)
+                        fallBack(project, path, resolution)
                         RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(project)
                     }
                     WcpGuard.NOT_CONNECTED -> {
                         thisLogger().info("slang.openWaveform withheld: sentinel=NOT_CONNECTED")
-                        fallBack(path)
+                        fallBack(project, path, resolution)
                         RtlumeLspNotifications.notifyWaveformViewerNotConnected(project)
                     }
                 }
             }
             EmbeddedAction.NO_CLIENT -> {
-                fallBack(path)
+                fallBack(project, path, resolution)
                 RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(project)
             }
             EmbeddedAction.LINK_LOST -> {
-                fallBack(path)
+                fallBack(project, path, resolution)
                 RtlumeLspNotifications.notifyEmbeddedWcpLinkLost(project)
             }
             EmbeddedAction.FAILED -> {
-                fallBack(path)
+                fallBack(project, path, resolution)
                 RtlumeLspNotifications.notifyEmbeddedViewerFailedToStart(project)
             }
         }
@@ -226,13 +236,13 @@ object RtlumeWaveformOpener {
         val guard = if (available && client != null) wcpGuard(sentinel) else null
 
         if (guard == WcpGuard.SEND) {
-            sendOpenWaveform(project, checkNotNull(client), path, sentinel)
+            sendOpenWaveform(project, checkNotNull(client), path, sentinel, resolution)
         } else {
             // Viewer unavailable, or unknown, or no running client to send to -
             // never send slang.openWaveform (spec 3: sending it would hang
             // slang-server).
             if (guard != null) thisLogger().info("slang.openWaveform withheld: sentinel=$guard")
-            fallBack(path)
+            fallBack(project, path, resolution)
             when {
                 client == null -> RtlumeLspNotifications.notifyNoRunningLspClientForWaveform(project)
                 guard == WcpGuard.LINK_LOST -> RtlumeLspNotifications.notifyWaveformViewerLinkLost(project)
@@ -247,12 +257,66 @@ object RtlumeWaveformOpener {
         }
     }
 
-    private fun fallBack(path: String) {
-        val externalViewerPath = RtlumeSettings.getInstance().externalWaveformViewerPath
-        if (externalViewerPath.isNotBlank()) {
-            fallback.openWithExternalViewer(path, externalViewerPath)
-        } else {
-            fallback.openWithSystemDefault(path)
+    internal sealed interface FallbackChoice {
+        data class External(val viewerPath: String) : FallbackChoice
+        data class Surfer(val surferPath: String) : FallbackChoice
+        data object SystemDefault : FallbackChoice
+    }
+
+    /**
+     * Order: configured external viewer, then `surfer <file>` when the effective wcpCommand's first token names
+     * `surfer` and it resolves to an executable, then the system default. An unreadable config layer or a missing
+     * resolution makes wcpCommand untrustworthy, so the surfer layer is skipped (same fail-safe as [decideLegacy]).
+     * Braces in wcpCommand are not checked: the file is opened directly, no `{}` is involved.
+     */
+    internal fun chooseFallback(
+        externalViewerPath: String,
+        resolution: RtlumeWcpCommandResolver.Resolution?,
+        projectRoot: Path?,
+        resolveExecutable: (wcpCommand: String, projectRoot: Path?) -> String?,
+    ): FallbackChoice {
+        if (externalViewerPath.isNotBlank()) return FallbackChoice.External(externalViewerPath)
+        if (resolution == null || resolution.unreadableConfigFile != null) return FallbackChoice.SystemDefault
+        val token = RtlumeWaveformViewer.firstToken(resolution.wcpCommand) ?: return FallbackChoice.SystemDefault
+        if (File(token).name != "surfer") return FallbackChoice.SystemDefault
+        val surferPath = try {
+            resolveExecutable(resolution.wcpCommand, projectRoot)
+        } catch (e: ProcessCanceledException) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            thisLogger().warn("RtlumeWaveformOpener.chooseFallback: surfer lookup failed, treating surfer as not found", e)
+            null
+        } ?: return FallbackChoice.SystemDefault
+        return FallbackChoice.Surfer(surferPath)
+    }
+
+    /** Seam: replaces the PATH lookup of the surfer layer so tests don't depend on the machine's PATH. */
+    @TestOnly
+    @Volatile
+    internal var testSurferResolver: ((String, Path?) -> String?)? = null
+
+    private fun fallBack(project: Project, path: String, resolution: RtlumeWcpCommandResolver.Resolution) {
+        val choice = chooseFallback(
+            RtlumeSettings.getInstance().externalWaveformViewerPath,
+            resolution,
+            projectRootPath(project),
+            testSurferResolver ?: RtlumeWaveformViewer::resolve,
+        )
+        when (choice) {
+            is FallbackChoice.External -> fallback.openWithExternalViewer(path, choice.viewerPath)
+            is FallbackChoice.Surfer -> try {
+                fallback.openWithSurfer(path, choice.surferPath)
+            } catch (e: ProcessCanceledException) {
+                throw e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                thisLogger().warn("RtlumeWaveformOpener.fallBack: surfer failed to start, using the system default", e)
+                fallback.openWithSystemDefault(path)
+            }
+            FallbackChoice.SystemDefault -> fallback.openWithSystemDefault(path)
         }
     }
 
@@ -314,7 +378,13 @@ object RtlumeWaveformOpener {
      * after the throw and the next open is sent as usual, unless the stderr listener has meanwhile set the sentinel to
      * DEAD, in which case the next open takes LINK_LOST.
      */
-    private fun sendOpenWaveform(project: Project, client: LspClient, path: String, sentinel: SlangWcpSentinel?) {
+    private fun sendOpenWaveform(
+        project: Project,
+        client: LspClient,
+        path: String,
+        sentinel: SlangWcpSentinel?,
+        resolution: RtlumeWcpCommandResolver.Resolution,
+    ) {
         val start = System.currentTimeMillis()
         try {
             val override = testSendOverride
@@ -332,7 +402,7 @@ object RtlumeWaveformOpener {
         } catch (e: Exception) {
             thisLogger().warn("RtlumeWaveformOpener.openWaveform: slang.openWaveform failed", e)
             RtlumeLspNotifications.notifyWaveformRequestFailed(project)
-            fallBack(path)
+            fallBack(project, path, resolution)
             return
         }
         // PLAN.md §4 M5c 第 1 輪冷讀 item 6: sendRequestSync returns `null` on a

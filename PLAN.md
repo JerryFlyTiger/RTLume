@@ -8615,6 +8615,34 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ 重跑驗收 `s2b1-fix4-test-4..6` 三次 `rc=0`。gate `logs/m33/S2b1-gate-1.log` `rc=0`（含 verifyPlugin，D5 沒出事）。S2b1 commit：`M33 S2b1: per-project queue and post-send sentinel wait on waveform open`。push 後看 CI，綠了寫 S2b2 規格。
 - ✅ S2b1 CI 綠（run 47102493186，約 20 分鐘）。
 - **接手點（2026-12-03 第四十五個 session 結束）**：S2b1 完成。下一步寫 S2b2 規格（`logs/m33/spec-S2b2.md`）：`fallBack` 加 `surfer <檔>`（A16）。開工前先派 surveyor 測繪 `fallBack` 與既有斷言系統預設開檔的測試；surfer 查找要有測試接縫，因為本機有 `/opt/homebrew/bin/surfer`、CI 沒有。mutation 規格照 E5 教訓寫（備份取自 index、先 mkdir）。
+- 2026-12-03 第四十六個 session（/clear 後「請繼續」）：S2b2 surveyor 已派（背景，唯讀），測繪 `fallBack`（`RtlumeWaveformOpener.kt:250`）、外部 viewer 設定、surfer 查找與既有斷言系統預設開檔的測試。報告代存 `logs/m33/S2b2-survey.md`。
+- ✅ surveyor 交件，原文存 `logs/m33/S2b2-survey.md`。順序以 architect 為準：外部 viewer 設定 → surfer → 系統預設。
+- S2b2 規格 `logs/m33/spec-S2b2.md`，implementer 已派（背景，只准 `git add -N` 新檔）。決定：
+  - 純函式 `chooseFallback`＋`@TestOnly testSurferResolver` 接縫；`Fallback` 加 `openWithSurfer`；`RtlumeWaveformViewer.resolve` 改 internal 重用。
+  - unreadable config 跳過 surfer 層；不檢查 braces；第一個 token 檔名要完全等於 `surfer`。
+  - surfer 啟動失敗退到系統預設；四個 FakeServer 測試類別在 setUp 把接縫設成找不到 surfer，消掉本機／CI 差異。
+  - 改兩則通知與設定頁說明，補上 Surfer。
+  - 不在範圍：外部 viewer／系統預設那層丟例外會吞掉後面的通知（偵察第 6 節，既有問題，S2b2 之後再排）。
+- /clear 後通知不會到：看 `logs/m33/s2b2-test-*.log` 三次 `rc=0`、`s2b2-mut.log` 結尾有 `cmp` 與 hash 比對 → `git diff -- plugin > logs/m33/S2b2.diff`（新檔已 `-N`）→ 冷讀第 1 輪（A1 起、M1 起，代存 `S2b2-review1.md`）。
+- ✅ S2b2 交件（24 次呼叫）：`s2b2-test-1..3` 三次 `rc=0`，新測試 17 條（F1–F12、S1–S5）。mutation Ma–Mf 全紅，`cmp`／hash MATCH（`s2b2-mut.log`）。diff `logs/m33/S2b2.diff`（632 行，未冷讀）。
+  - 與規格不同：S4 在 Queue 加 `viewerNamedSurfer` 參數，建暫存目錄放叫 `surfer` 的假腳本（`deleteOnExit`，非空目錄刪不掉，交冷讀看）；WcpGuard tearDown 補還原 `externalWaveformViewerPath`。
+  - 冷讀第 1 輪已派（背景，A1 起、M1 起），代存 `logs/m33/S2b2-review1.md`。
+- ✅ 冷讀第 1 輪交差，原文代存 `logs/m33/S2b2-review1.md`（A1–A14、M1–M28）。production 沒有功能 bug，問題在測試鑑別力。**第 1 批已 `git add plugin`。**
+  - 修（規格 `logs/m33/spec-S2b2-fix1.md`，新 implementer 已派，背景，不准 `git add`）：A1（5 個呼叫點正向測試 S7–S11）、A2（projectRoot 實參）、A3（S6 走真 resolver）、A4（S2 丟 ExecutionException）、A5（CancellationException rethrow＋S12）、A6（resolver 例外→SystemDefault，F13/F14）、A7（`notifyWaveformViewerUnavailable` 改回原句）、A8（KDoc 與設定頁）、A11（暫存目錄、tearDown 還原）。
+  - 不修：A9（可能多開 Surfer，architect 決策副作用）、A10（主對話之後手動煙霧測 `surfer <檔>`）、`projectRootPath` 吞 PCE（既有）、M7 過度規範、A12–A14。
+  - /clear 後通知不會到：看 `s2b2-fix1-test-*.log` 三次 `rc=0`、`s2b2-fix1-mut.log` 結尾有 cmp／hash → `git diff -- plugin > logs/m33/S2b2-fix1.diff` → 冷讀第 2 輪（B1 起、M29 起）。
+- ✅ fix1 交件（39 次呼叫）：`s2b2-fix1-test-1..3` 三次 `rc=0`。新測試 F13–F15、S6–S12。mutation 12/13 紅；M16a（只拿掉 PCE rethrow）存活，因為 PCE 是 `CancellationException` 子類，後面的 catch 照樣 rethrow，等價變異；M16b 紅。cmp／hash OK。diff `logs/m33/S2b2-fix1.diff`（562 行，未冷讀）。
+  - 與規格不同：S8 放 WcpGuard（只有它能注入哨兵）；多加 F15。
+  - 冷讀第 2 輪已派（背景，B1 起、M29 起），代存 `logs/m33/S2b2-review2.md`。
+- ✅ 冷讀第 2 輪交差，原文代存 `logs/m33/S2b2-review2.md`（B1–B9、M29–M45）。沒有產品碼 bug。M16a 等價已查證（`javap`：PCE extends `CancellationException`）。**第 2 批已 `git add plugin`。**
+  - 修（規格 `logs/m33/spec-S2b2-fix2.md`，**還沒派**）：B1（S12b 丟一般 CE）、B2（F13 丟 IOException）、B3（S12 改名）、B4（測試註解行號改分支名）、B7（`fallBack`／`sendOpenWaveform` 的 resolution 改非 null）。
+  - 不修：B5、B6（文字沒測試鎖，記錄）、B8、B9、M30（等價）。
+- **接手點（2026-12-03 第四十六個 session，context 過 150K）**：
+  - git 狀態：S2b2 第 1、2 批都冷讀過並 staged。unstaged 只有 PLAN.md。沒有背景任務，沒有未冷讀的程式碼。
+  - 1. 派**新的** implementer 做 `spec-S2b2-fix2.md`（派工提示：先讀規格與 `S2b2-review2.md`，紀律逐字，不准 `git add`）。
+  - 2. 交件後查 `s2b2-fix2-test-1..3.log` 三次 `rc=0`、`s2b2-fix2-mut.log` 結尾 cmp／hash → `git diff -- plugin > logs/m33/S2b2-fix2.diff` → 冷讀第 3 輪（只審這批，C1 起、M46 起；說明前兩輪看過什麼）。
+  - 3. 收斂後：主對話手動煙霧測 A10（`timeout 15 surfer <repo 內某個 .vcd>`，確認視窗出現、不立刻退出，結束後確認沒殘留 surfer 程序）→ `timeout 1800 ./dev/gate.sh > logs/m33/S2b2-gate-1.log 2>&1; echo "rc=$?" >> …` → commit（`M33 S2b2: open with surfer directly when WCP is withheld`，PLAN.md 一起）→ push → 看 CI。
+  - 之後：外部 viewer／系統預設層丟例外會吞掉後面的通知（S2b2 偵察第 6 節），排一刀；然後 S3（真 slang 回歸測試）。
 
 ### M8 — 淺層 PSI（有證據才做）
 
@@ -8736,3 +8764,13 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 2. runIde 補看「還沒看」那幾項（含 F7 修完後 zero 的根節點文字）。
   - 3. `./dev/gate.sh`（全套＋verifyPlugin 兩平台），M22 A＋B commit，推上去看 CI。
   - 4. C 刀規格還沒寫（真 cocotb 測試、gate／CI 裝 cocotb、README、單條重跑＋F11 重跑路徑重驗 filter、R6、R4 備註）。
+- 2026-12-04 第四十七個 session（/clear 後「請繼續」）：fix2 implementer 已派（背景，不准 `git add`）。/clear 後通知不會到：照上面接手點第 2 步查 log。
+- ✅ fix2 交件（18 次呼叫）：`s2b2-fix2-test-1..3` 三次 `rc=0`。M29、M33、M34 全紅，cmp／hash OK。diff `logs/m33/S2b2-fix2.diff`（132 行，未冷讀）。
+  - 冷讀第 3 輪已派（背景，C1 起、M46 起），代存 `logs/m33/S2b2-review3.md`。/clear 後通知不會到：重派同範圍的冷讀。
+- ✅ 冷讀第 3 輪交差，原文代存 `logs/m33/S2b2-review3.md`（C1–C3、M46–M54）。沒有產品碼 bug。**第 3 批已 `git add plugin`。**
+  - 修 C1（主對話自己改）：F13 同時丟 `IOException` 與 `IllegalStateException`。mutation `logs/m33/s2b2-fix3-mut.sh`：基線綠，M33、M46 都紅，cmp／hash OK。diff `logs/m33/S2b2-fix3.diff`（未冷讀）→ 冷讀第 4 輪已派（D1 起、M55 起），代存 `S2b2-review4.md`。
+  - 不修：C2（規格明定保留 null 分支）、C3（等價，KDoc 沒越界）、M50（S2 只丟 `ExecutionException`；`GeneralCommandLine` 啟動失敗實際就是這型，這批之外）、M51–M54（型別層或文字，黑箱不可觀測）。
+- ✅ 冷讀第 4 輪交差，原文代存 `logs/m33/S2b2-review4.md`（D1–D4、M55–M63）。C1 修對，mutation 證據成立。**第 4 批已 `git add plugin`。冷讀迴圈收斂（這輪全部不修）。**
+  - 不修：D1（`catch Throwable` 擴寬存活；`Error` 外洩不在規格內）、D2（訊息標籤只是診斷用）、D3（mutation 腳本下次補 `H0==I0` 與 marker 檢查，這次 hash 證明備份乾淨）、D4（純函式單元測試，一次綠足夠；gate 在 commit 前跑）。
+- ✅ A10 煙霧測：`timeout 15 surfer <scratchpad>/t.vcd` → log 有 "VCD file loaded"，rc=124（撐滿 15 秒），沒有殘留 surfer。gate 已派（背景）：`logs/m33/S2b2-gate-1.log`。
+- ✅ gate `logs/m33/S2b2-gate-1.log` rc=0（8m32s）。S2b2 commit：`M33 S2b2: open with surfer directly when WCP is withheld`。push 後看 CI。

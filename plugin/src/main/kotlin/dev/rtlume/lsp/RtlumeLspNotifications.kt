@@ -297,7 +297,7 @@ object RtlumeLspNotifications {
             notify(
                 project,
                 "RTLume has no running slang-server connection for this project, so it can't ask it to open the " +
-                    "waveform viewer. Opening the waveform file with an external viewer or the system default program " +
+                    "waveform viewer. Opening the waveform file with the configured external viewer, Surfer, or the system default program " +
                     "instead.",
             )
         }

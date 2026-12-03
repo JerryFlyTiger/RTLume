@@ -23,7 +23,8 @@ import org.jetbrains.annotations.TestOnly
 private const val WAVEFORM_VIEWER_COMMENT =
     "Used to open <code>.vcd</code>/<code>.fst</code> files when slang-server's " +
         "waveform viewer (Surfer, via WCP) isn't available. Leave empty to open with " +
-        "the system's default program instead."
+        "Surfer when the WCP command runs <code>surfer</code> and it can be found, otherwise the " +
+        "system's default program."
 
 private const val DARKFIELD_LSP_COMMENT =
     "Leave empty to not use Darkfield (it is never looked up on PATH). When set, the " +
@@ -56,7 +57,8 @@ private fun plainAccessibleText(htmlComment: String): String = StringUtil.remove
  * D10; see [dev.rtlume.lsp.RtlumeServerPathResolver]). iverilog/vvp/verilator/
  * yosys/dot (Graphviz)/bender/fusesoc/make/cocotb-config are never bundled, so empty means "resolve from PATH" for
  * those. The external waveform viewer field is different again: empty means
- * "open with the system's default program" (see its own comment below). The
+ * "open with Surfer when the WCP command runs `surfer` and it can be found, otherwise with the system's default
+ * program" (see its own comment below). The
  * two Darkfield fields (PLAN.md M12) are opt-in: empty means "don't use
  * Darkfield" - they are never resolved from PATH and never bundled; the UVM
  * source directory is only passed to darkfield-lsp when set.

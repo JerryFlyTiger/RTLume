@@ -92,7 +92,7 @@ object RtlumeWaveformViewer {
      *    same as `iverilog`/`vvp`/`slang-server` (login-shell PATH on macOS,
      *    `PathEnvironmentVariableUtil.findExecutableInPathOnAnyOS`).
      */
-    private fun resolve(wcpCommand: String, projectRoot: Path?): String? {
+    internal fun resolve(wcpCommand: String, projectRoot: Path?): String? {
         val token = firstToken(wcpCommand) ?: return null
         val configuredPath = when {
             File(token).isAbsolute -> token
