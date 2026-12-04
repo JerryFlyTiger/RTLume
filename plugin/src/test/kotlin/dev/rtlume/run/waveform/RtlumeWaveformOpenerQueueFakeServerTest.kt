@@ -381,7 +381,7 @@ class RtlumeWaveformOpenerQueueFakeServerTest : RtlumeFakeServerLspTestCase() {
 
     /**
      * The fallback itself throws after the failed send. The "Couldn't send" notification is still posted (it comes
-     * before the fallback), and the exception leaving decideAndOpen releases the per-project lock.
+     * before the fallback), and fallBack swallows the exception (logged, not rethrown), so the lock is released and the next open still works.
      */
     fun testQ7ThrowingFallbackStillNotifiesAndReleasesLock() {
         val root = startClient()
@@ -401,10 +401,11 @@ class RtlumeWaveformOpenerQueueFakeServerTest : RtlumeFakeServerLspTestCase() {
         }
         assertTrue("the first fallback call did not throw; the test does not exercise the exception path", fallbackRecorder.threw)
         assertTrue("lockForTest did not return the lock decideAndOpen holds", sendHeldSeamLock)
-        // The exception left decideAndOpen through withLock; the lock must be free again. isLocked, not holdCount: the latter only counts the current thread.
-        // The lock is reentrant: if the second open reuses the same pooled thread it passes even when the lock leaked, so the second open alone
-        // does not prove the release. This isLocked wait is what guards a leaked lock. The second open guards something else: after the
-        // exception the state is not polluted, it still takes NOT_CONNECTED and adds exactly one more fallback.
+        // fallBack swallowed the exception, so decideAndOpen returned normally; the lock must be free again. isLocked, not holdCount: the latter only counts the current thread.
+        // This test only guards "after fallBack swallowed an exception inside, the lock is free and the second open runs as usual". The lock is
+        // reentrant, so the second open alone would not prove the release; the isLocked wait does. An exception that leaves withLock
+        // (cancellation) is guarded by the cancellation tests in the WcpGuard test. The second open also checks the state is not polluted: it still takes
+        // NOT_CONNECTED and adds exactly one more fallback.
         waitFor("project lock released") { !RtlumeWaveformOpener.lockForTest(project).isLocked }
         // A second open still runs to the end (NOT_CONNECTED -> fallback).
         RtlumeWaveformOpener.openWaveform(project, path)

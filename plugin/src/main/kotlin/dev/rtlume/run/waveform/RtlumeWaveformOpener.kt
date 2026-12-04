@@ -116,7 +116,7 @@ object RtlumeWaveformOpener {
     private fun projectLock(project: Project): ReentrantLock =
         (project as UserDataHolderEx).putUserDataIfAbsent(LOCK_KEY, ReentrantLock())
 
-    /** Test seam: the per-project lock, so a test can assert it is released after an exception left the critical section. */
+    /** Test seam: the per-project lock, so a test can assert it is released. */
     @TestOnly
     internal fun lockForTest(project: Project): ReentrantLock = projectLock(project)
 
@@ -268,6 +268,10 @@ object RtlumeWaveformOpener {
      * `surfer` and it resolves to an executable, then the system default. An unreadable config layer or a missing
      * resolution makes wcpCommand untrustworthy, so the surfer layer is skipped (same fail-safe as [decideLegacy]).
      * Braces in wcpCommand are not checked: the file is opened directly, no `{}` is involved.
+     *
+     * [fallBack] never lets an ordinary exception out of any layer: an external viewer or surfer failure falls back to
+     * the system default, a system default failure is only logged, so the notification sent after it is not skipped.
+     * Cancellation exceptions still propagate.
      */
     internal fun chooseFallback(
         externalViewerPath: String,
@@ -305,7 +309,16 @@ object RtlumeWaveformOpener {
             testSurferResolver ?: RtlumeWaveformViewer::resolve,
         )
         when (choice) {
-            is FallbackChoice.External -> fallback.openWithExternalViewer(path, choice.viewerPath)
+            is FallbackChoice.External -> try {
+                fallback.openWithExternalViewer(path, choice.viewerPath)
+            } catch (e: ProcessCanceledException) {
+                throw e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                thisLogger().warn("RtlumeWaveformOpener.fallBack: external viewer failed to start, using the system default", e)
+                openSystemDefaultLogged(path)
+            }
             is FallbackChoice.Surfer -> try {
                 fallback.openWithSurfer(path, choice.surferPath)
             } catch (e: ProcessCanceledException) {
@@ -314,9 +327,22 @@ object RtlumeWaveformOpener {
                 throw e
             } catch (e: Exception) {
                 thisLogger().warn("RtlumeWaveformOpener.fallBack: surfer failed to start, using the system default", e)
-                fallback.openWithSystemDefault(path)
+                openSystemDefaultLogged(path)
             }
-            FallbackChoice.SystemDefault -> fallback.openWithSystemDefault(path)
+            FallbackChoice.SystemDefault -> openSystemDefaultLogged(path)
+        }
+    }
+
+    /** Last layer: a failure is only logged, so the notification the caller sends after [fallBack] is never skipped. */
+    private fun openSystemDefaultLogged(path: String) {
+        try {
+            fallback.openWithSystemDefault(path)
+        } catch (e: ProcessCanceledException) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            thisLogger().warn("RtlumeWaveformOpener.fallBack: system default failed to open the file", e)
         }
     }
 

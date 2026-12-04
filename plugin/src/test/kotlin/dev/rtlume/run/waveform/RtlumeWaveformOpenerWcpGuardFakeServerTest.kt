@@ -41,12 +41,22 @@ class RtlumeWaveformOpenerWcpGuardFakeServerTest : RtlumeFakeServerLspTestCase()
         @Volatile
         var surferFailure: Exception? = null
 
+        /** When set, openWithExternalViewer records the call and then throws it. */
+        @Volatile
+        var externalFailure: Exception? = null
+
+        /** When set, openWithSystemDefault records the call and then throws it. */
+        @Volatile
+        var systemDefaultFailure: Exception? = null
+
         override fun openWithExternalViewer(path: String, viewerPath: String) {
             externalViewerCalls.add(path to viewerPath)
+            externalFailure?.let { throw it }
         }
 
         override fun openWithSystemDefault(path: String) {
             systemDefaultCalls.add(path)
+            systemDefaultFailure?.let { throw it }
         }
 
         override fun openWithSurfer(path: String, surferPath: String) {
@@ -418,6 +428,168 @@ class RtlumeWaveformOpenerWcpGuardFakeServerTest : RtlumeFakeServerLspTestCase()
         assertEquals(1, recordingFallback.surferCalls.size)
         assertTrue("systemDefault=${recordingFallback.systemDefaultCalls}", recordingFallback.systemDefaultCalls.isEmpty())
         assertTrue("notifications=${contents()}", notifications.isEmpty())
+    }
+
+    // ---- a throwing fallback layer must not swallow the notification (S2c) ----
+
+    private fun waitForCallsAndNotification(expected: String, calls: () -> Boolean) {
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "expected fallback and '$expected'; fallback=${recordingFallback.total}, notifications=${contents()}" },
+            { calls() && contents().any { it.contains(expected) } },
+            15,
+        )
+        settle()
+    }
+
+    /** T1: the external viewer fails to start (invalid path): fall back to the system default, notification still sent. */
+    fun testT1ExternalViewerFailureFallsBackToSystemDefaultAndNotifies() {
+        val root = startClient(withFakeViewer = true)
+        RtlumeSettings.getInstance().externalWaveformViewerPath = "/opt/some-viewer"
+        recordingFallback.externalFailure = com.intellij.execution.ExecutionException("viewer failed to start (test)")
+        inject(dead())
+        val path = vcdPathIn(root)
+        RtlumeWaveformOpener.openWaveform(project, path)
+        waitForCallsAndNotification("lost its WCP connection") { recordingFallback.systemDefaultCalls.isNotEmpty() }
+        assertEquals(listOf(path to "/opt/some-viewer"), recordingFallback.externalViewerCalls)
+        assertEquals(listOf(path), recordingFallback.systemDefaultCalls)
+        assertEquals("notifications=${contents()}", 1, notifications.filter { it.content.contains("lost its WCP connection") }.size)
+    }
+
+    /** T2: the system default fails too: only logged, notification sent, the queue lock is released. */
+    fun testT2SystemDefaultFailureStillNotifiesAndReleasesLock() {
+        val root = startClient(withFakeViewer = true)
+        recordingFallback.systemDefaultFailure = IllegalStateException("system default failed (test)")
+        inject(dead())
+        val path = vcdPathIn(root)
+        RtlumeWaveformOpener.openWaveform(project, path)
+        waitForCallsAndNotification("lost its WCP connection") { recordingFallback.systemDefaultCalls.isNotEmpty() }
+        assertEquals(listOf(path), recordingFallback.systemDefaultCalls)
+        assertEquals("notifications=${contents()}", 1, notifications.filter { it.content.contains("lost its WCP connection") }.size)
+        waitForLockReleased()
+        assertFalse(RtlumeWaveformOpener.lockForTest(project).isLocked)
+    }
+
+    /** T3: embedded path (G6 setup), system default fails: the link-lost notification is still sent once. */
+    fun testT3EmbeddedSystemDefaultFailureStillNotifies() {
+        recordingFallback.systemDefaultFailure = IllegalStateException("system default failed (test)")
+        val root = startClient()
+        enableEmbedded()
+        RtlumeWaveformOpener.testBridgeStateSource = { BridgeState.ELIGIBLE }
+        inject(dead())
+        RtlumeWaveformOpener.openWaveform(project, vcdPathIn(root))
+        waitForCallsAndNotification("lost its connection") { recordingFallback.systemDefaultCalls.isNotEmpty() }
+        assertEquals(1, recordingFallback.systemDefaultCalls.size)
+        assertEquals("notifications=${contents()}", 1, notifications.filter { it.content.contains("lost its connection") }.size)
+    }
+
+    /** T4: G14 setup (unsupported host), system default fails: link-lost and JCEF notifications both appear. */
+    fun testT4UnsupportedHostSystemDefaultFailureStillNotifiesBoth() {
+        recordingFallback.systemDefaultFailure = IllegalStateException("system default failed (test)")
+        val root = startClient(withFakeViewer = true)
+        enableEmbedded(host = UnsupportedHost)
+        inject(dead())
+        RtlumeWaveformOpener.openWaveform(project, vcdPathIn(root))
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "expected link-lost and JCEF notifications; fallback=${recordingFallback.total}, notifications=${contents()}" },
+            { recordingFallback.total > 0 && contents().any { it.contains("lost its WCP connection") } && contents().any { it.contains("JCEF") } },
+            15,
+        )
+        settle()
+        assertEquals(1, recordingFallback.systemDefaultCalls.size)
+        assertEquals("notifications=${contents()}", 1, notifications.filter { it.content.contains("lost its WCP connection") }.size)
+        assertTrue("notifications=${contents()}", contents().any { it.contains("JCEF") })
+    }
+
+    /** T5: surfer fails, then the system default fails: nothing leaves fallBack, the notification is sent once. */
+    fun testT5SurferThenSystemDefaultFailureStillNotifies() {
+        RtlumeWaveformOpener.testSurferResolver = { _, _ -> "/fake/surfer" }
+        recordingFallback.surferFailure = com.intellij.execution.ExecutionException("surfer failed to start (test)")
+        recordingFallback.systemDefaultFailure = IllegalStateException("system default failed (test)")
+        val path = openBlockedG6()
+        assertEquals(listOf(path to "/fake/surfer"), recordingFallback.surferCalls)
+        assertEquals(listOf(path), recordingFallback.systemDefaultCalls)
+        assertEquals("notifications=${contents()}", 1, notifications.filter { it.content.contains("lost its connection") }.size)
+    }
+
+    /** T6: a ProcessCanceledException from the external viewer layer aborts: no system default, no notification. */
+    fun testT6ExternalViewerPceAbortsWithoutSystemDefaultOrNotification() {
+        assertExternalViewerFailureAborts(ProcessCanceledException())
+    }
+
+    /** T6b: same as T6 with a plain [java.util.concurrent.CancellationException]. */
+    fun testT6bExternalViewerCancellationAbortsWithoutSystemDefaultOrNotification() {
+        assertExternalViewerFailureAborts(java.util.concurrent.CancellationException("x"))
+    }
+
+    private fun assertExternalViewerFailureAborts(failure: Exception) {
+        RtlumeSettings.getInstance().externalWaveformViewerPath = "/opt/some-viewer"
+        recordingFallback.externalFailure = failure
+        val root = startClient()
+        enableEmbedded()
+        RtlumeWaveformOpener.testBridgeStateSource = { BridgeState.ELIGIBLE }
+        inject(dead())
+        RtlumeWaveformOpener.openWaveform(project, vcdPathIn(root))
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "expected the external viewer call; externalViewerCalls=${recordingFallback.externalViewerCalls}" },
+            { recordingFallback.externalViewerCalls.isNotEmpty() },
+            15,
+        )
+        settle()
+        assertEquals(1, recordingFallback.externalViewerCalls.size)
+        assertTrue("systemDefault=${recordingFallback.systemDefaultCalls}", recordingFallback.systemDefaultCalls.isEmpty())
+        assertTrue("notifications=${contents()}", notifications.isEmpty())
+        // The cancellation still leaves withLock. This wait, and the same one in the system-default cancellation tests, guard
+        // "the lock is released when an exception leaves the critical section".
+        waitForLockReleased()
+    }
+
+    private fun waitForLockReleased() {
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "lock still held" },
+            { !RtlumeWaveformOpener.lockForTest(project).isLocked },
+            15,
+        )
+    }
+
+    /** T7: legacy blocked, external viewer path set; the external viewer fails and the system default fails too: one call each, one link-lost notification. */
+    fun testT7ExternalViewerThenSystemDefaultFailureStillNotifiesOnce() {
+        val root = startClient(withFakeViewer = true)
+        RtlumeSettings.getInstance().externalWaveformViewerPath = "/opt/some-viewer"
+        recordingFallback.externalFailure = com.intellij.execution.ExecutionException("viewer failed to start (test)")
+        recordingFallback.systemDefaultFailure = IllegalStateException("system default failed (test)")
+        inject(dead())
+        val path = vcdPathIn(root)
+        RtlumeWaveformOpener.openWaveform(project, path)
+        waitForCallsAndNotification("lost its WCP connection") { recordingFallback.systemDefaultCalls.isNotEmpty() }
+        assertEquals(listOf(path to "/opt/some-viewer"), recordingFallback.externalViewerCalls)
+        assertEquals(listOf(path), recordingFallback.systemDefaultCalls)
+        assertEquals("notifications=${contents()}", 1, notifications.filter { it.content.contains("lost its WCP connection") }.size)
+    }
+
+    /** T8: no external viewer, no surfer; a ProcessCanceledException from the system default layer aborts: one call, no notification, lock released. */
+    fun testT8SystemDefaultPceAbortsWithoutNotification() {
+        assertSystemDefaultFailureAborts(ProcessCanceledException())
+    }
+
+    /** T8b: same as T8 with a plain [java.util.concurrent.CancellationException]. */
+    fun testT8bSystemDefaultCancellationAbortsWithoutNotification() {
+        assertSystemDefaultFailureAborts(java.util.concurrent.CancellationException("x"))
+    }
+
+    private fun assertSystemDefaultFailureAborts(failure: Exception) {
+        val root = startClient(withFakeViewer = true)
+        recordingFallback.systemDefaultFailure = failure
+        inject(dead())
+        RtlumeWaveformOpener.openWaveform(project, vcdPathIn(root))
+        PlatformTestUtil.waitWithEventsDispatching(
+            { "expected the system default call; systemDefaultCalls=${recordingFallback.systemDefaultCalls}" },
+            { recordingFallback.systemDefaultCalls.isNotEmpty() },
+            15,
+        )
+        settle()
+        assertEquals(1, recordingFallback.systemDefaultCalls.size)
+        assertTrue("notifications=${contents()}", notifications.isEmpty())
+        waitForLockReleased()
     }
 
     // ---- embedded path ----

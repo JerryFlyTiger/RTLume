@@ -8776,3 +8776,19 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ gate `logs/m33/S2b2-gate-1.log` rc=0（8m32s）。S2b2 commit：`M33 S2b2: open with surfer directly when WCP is withheld`。push 後看 CI。
 - ✅ S2b2 CI 綠（run 47221078492，約 29 分鐘）。
 - **接手點（2026-12-04 第四十七個 session 結束）**：S2b2 完成。下一刀：外部 viewer／系統預設那層丟例外會吞掉後面的通知（`logs/m33/S2b2-survey.md` 第 6 節，既有問題）。先寫規格 `logs/m33/spec-S2c.md`（必要時派 surveyor 補測繪），mutation 腳本照 S2b2 冷讀 D3：備份前斷言工作樹 hash＝index hash、`MUTATING` 存在就中止、先 `mkdir -p`、sed 沒命中要報錯。之後 S3（真 slang 回歸測試）。
+- 2026-12-04 第四十八個 session（/clear 後「請繼續」）：S2c 規格 `logs/m33/spec-S2c.md`（外部 viewer 層失敗→log＋退系統預設；系統預設失敗→只 log；取消例外照舊外丟；測試 T1–T6b 在 WG；mutation Ma–Md）。implementer 已派（背景，不准 `git add`）。/clear 後通知不會到：看 `s2c-test-1..3.log` 三次 `rc=0`、`s2c-mut.log` 結尾 cmp／hash → `git diff -- plugin > logs/m33/S2c.diff` → 冷讀第 1 輪（A1 起、M1 起），代存 `S2c-review1.md`。
+- ✅ S2c 交件（22 次呼叫）：`s2c-test-1..3` 三次 `rc=0`。mutation Ma／Mb 紅 T1、Mc 紅 T2–T5、Md 紅 T6／T6b，cmp／hash OK。T3 斷言改 "lost its connection"（內嵌通知的實際文字，待冷讀查證）。diff `logs/m33/S2c.diff`（228 行，未冷讀）。
+  - 冷讀第 1 輪已派（背景，A1 起、M1 起），代存 `logs/m33/S2c-review1.md`。/clear 後通知不會到：重派同範圍的冷讀。
+- ✅ 冷讀第 1 輪交差，原文代存 `logs/m33/S2c-review1.md`（A1–A8、M1–M10）。沒有產品碼 bug；T3 偏離查證正確。**第 1 批已 `git add plugin`。**
+  - 修（規格 `logs/m33/spec-S2c-fix1.md`，新 implementer 已派，背景，不准 `git add`）：A1（T6／T6b 補鎖釋放等待、KDoc／Q7 註解）、A2（T7 外部＋系統預設都失敗）、A3（T8／T8b 系統預設丟取消例外）。mutation M1、M4、M5。
+  - 不修：A4（規格明定不改通知；全部層都失敗時通知說「交給外部程式」但實際沒開，記為已知限制）、A5（構造上成立）、A6、A7（既有／極低）、A8（這輪腳本補上 BASE 中止與 index 斷言）、M7／M8（黑箱不可觀測）。
+  - /clear 後通知不會到：看 `s2c-fix1-test-1..3.log` 三次 `rc=0`、`s2c-fix1-mut.log` → `git diff -- plugin > logs/m33/S2c-fix1.diff` → 冷讀第 2 輪（B1 起、M11 起），代存 `S2c-review2.md`。
+- ✅ fix1 交件（16 次呼叫）：`s2c-fix1-test-1..3` 三次 `rc=0`。M1 紅 T7、M4 紅 T8／T8b、M5 紅 T6／T6b／T8／T8b，cmp 與 index 斷言 OK。diff `logs/m33/S2c-fix1.diff`（106 行，未冷讀）。
+  - 冷讀第 2 輪已派（背景，B1 起、M11 起），代存 `logs/m33/S2c-review2.md`。/clear 後通知不會到：重派同範圍的冷讀。
+- ✅ 冷讀第 2 輪交差，原文代存 `logs/m33/S2c-review2.md`（B1–B9、M11–M21）。沒有假綠、沒有產品碼問題。**第 2 批已 `git add plugin`。**
+  - 修（主對話自己改，只動註解）：B1（`lockForTest` KDoc 拿掉測試代號）、B2（WG T6 helper 與 Q7 的註解改成「取消測試們」）。diff `logs/m33/S2c-fix2.diff`（未冷讀）→ 冷讀第 3 輪已派（C1 起），代存 `S2c-review3.md`。
+  - 不修：B3（回歸守衛，符合預期）、B4（Q7 只殺得掉完全不 unlock，新註解已誠實寫明）、B5／B6（腳本外觀與只走成功路徑）、B7、B8（構造上成立）、B9／M18（讀 test-results XML 被 `build/` deny 擋下；mutation .out 已證明 T7／T8／T8b 有執行；gate 再跑全套）、M11–M21（設計良好但這批不再加 mutation；M11b 黑箱不可觀測）。
+- ✅ 冷讀第 3 輪交差，原文代存 `logs/m33/S2c-review3.md`（C1–C2）。B1、B2 處理正確，沒動到程式碼。**第 3 批已 `git add plugin`。冷讀迴圈收斂（這輪全部不修）。**
+  - 不修：C1（Q7 註解「the cancellation tests」也涵蓋沒有鎖等待的 S12／S12b，略寬，純註解）、C2（KDoc 精簡說法，不是錯）。
+  - ✅ gate `logs/m33/S2c-gate-1.log` rc=0（8m27s）。S2c commit 後 push 看 CI。
+- **接手點（2026-12-04 第四十八個 session）**：S2c 已 commit（看 CI 結果）。下一刀 S3：真 slang-server 回歸測試（外部 surfer 斷線後再開波形不再 SIGABRT）。先寫規格 `logs/m33/spec-S3.md`，必要時派 surveyor 測繪 `logs/m33/real-surfer/driver.py` 與 CI 有無 slang-server。
