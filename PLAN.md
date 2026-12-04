@@ -8793,3 +8793,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - ✅ gate `logs/m33/S2c-gate-1.log` rc=0（8m27s）。S2c commit 後 push 看 CI。
 - **接手點（2026-12-04 第四十八個 session）**：S2c 已 commit（看 CI 結果）。下一刀 S3：真 slang-server 回歸測試（外部 surfer 斷線後再開波形不再 SIGABRT）。先寫規格 `logs/m33/spec-S3.md`，必要時派 surveyor 測繪 `logs/m33/real-surfer/driver.py` 與 CI 有無 slang-server。
 - S2c push（`7f3d8f5`）後 10 分鐘沒有自動觸發 CI run（workflow 啟用、無 paths 過濾，原因不明）。已手動 `gh workflow run gate.yml --ref main`：run 47241352740。/clear 後用 `gh run view 47241352740` 看結果，綠就 S2c 結案，紅就讀 artifact 的 test-results XML。
+- 手動 run 47241352740 被延遲出現的 push run 47241489757（同 concurrency 群組）取消；改看 47241489757。
+- 47241489757 又被 `5b7e2a0`（PLAN-only，程式碼同 S2c）的 push run 47242411444 取消；以 47242411444 為準。
+- ✅ S2c CI 綠（run 47242411444，`5b7e2a0`，約 23 分鐘）。**S2c 結案。**
+  - 教訓：commit 後只 push 一次再等 CI；連 push 兩次會因 `cancel-in-progress` 取消前一個 run。GitHub 這次 push run 延遲約 14 分鐘才出現，`gh run watch` 遇 502 會提早退出，改用 `timeout` 包住的 `gh run view --json status` 輪詢。
+- **接手點（2026-12-04 第四十八個 session 結束）**：S2c 完成。下一刀 S3：真 slang-server 回歸測試（外部 surfer 斷線後再開波形不再 SIGABRT）。先寫規格 `logs/m33/spec-S3.md`，必要時派 surveyor 測繪 `logs/m33/real-surfer/driver.py` 與 CI 的 slang-server 安裝方式。
