@@ -8850,3 +8850,32 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ CI run 47805997935 綠（`1b68268`）。**M33 S4 完成。**
   - 教訓：`gh run list --commit` 要完整 SHA；給短 SHA 永遠撈不到，輪詢跑滿 50 分鐘上限才停。改用 `git rev-parse HEAD`。
 - **接手點（2026-12-07 第五十一個 session 結束）**：S4 完成。下一刀候選：(a) darkfield 自己重啟 slang 子程序後哨兵停在 DEAD（讀碼推論，偏安全，見 `logs/m33/S3-survey.md` ⚠4）；(c) greeting 窗口內關 viewer 時 slang 空轉約 2 秒、全速往 stderr 印 `WCP select() failure`，哨兵 `feed()` 逐字元 `@Synchronized` 要吃得下（`logs/m33/S4-review2.md` B3，讀碼推論，沒實測）。也可考慮 M33 結案。沒有背景任務、沒有殘留程序。
+- 2026-12-07 第五十二個 session（/clear 後「請繼續」）：選候選 (a) 當 S5（darkfield 重啟 slang 子程序後哨兵停在 DEAD）。理由：功能退化（darkfield 底下之後永遠只能 fallback，只能手動 Restart）；(c) 是效能疑慮，stderr 在讀取執行緒、不在 EDT。S5 surveyor 已派（背景，唯讀），報告代存 `logs/m33/S5-survey.md`。/clear 後通知不會到：重派同範圍 surveyor。
+- ✅ S5 surveyor 交件，原文代存 `logs/m33/S5-survey.md`。疑慮成立：哨兵沒有出口，DEAD／AWAITING／LINKED 殘留都會錯（LINKED 殘留不 crash）。slang 的 stderr 直接繼承 darkfield 的 fd 2，沒有前綴。darkfield 模式本來就停用內嵌 viewer，只影響外部 `wcpCommand` 路徑。
+  - 決定修法 A：用 slang 自己的 `INFO: Server started with pid:`（`src/SlangServer.cpp:97`，單次 fwrite）重置成 FRESH，只用 `startsWith`。每個哨兵的第 1 行不改狀態，因為 stderr／stdout 兩條 pipe，第 1 行可能晚於第一次 open 才到，會把 AWAITING 洗掉。不用 darkfield 的中文 log 字串（沒有測試釘住）。
+  - 切刀：S5a 哨兵重置＋單元與 StdIO 接線測試（規格 `logs/m33/spec-S5a.md`）。S5b 真 darkfield 回歸（殺 slang 子程序 → 哨兵 FRESH → 再開不 crash），optional、CI skip，S5a 結案後再寫。
+  - S5a implementer 已派（背景，不准 `git add`）。/clear 後通知不會到：看 `logs/m33/s5a-test-*.log` 三次 `rc=0`、`s5a-mut.log` 結尾有 `cmp` 就當已交件 → `git diff -- plugin > logs/m33/S5a.diff` → 冷讀第 1 輪。
+- ✅ S5a 交件（18 次呼叫）：`s5a-test-1..3` 三次 `rc=0`。mutation Ma–Md 都紅；Me（STARTED 行也查 STOP_PHRASES）綠，真 slang 不會印這種行，不補。cmp OK、index 未動。diff `logs/m33/S5a.diff`（259 行，未冷讀）。冷讀第 1 輪已派（A1 起、M1 起），代存 `S5a-review1.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ S5a 冷讀第 1 輪交差，原文代存 `logs/m33/S5a-review1.md`（A1–A7、M1–M20）。**第 1 批已 `git add plugin`。**
+  - A1（中，危險方向）：darkfield 把退避期間的 open 排隊、送給新 slang，第 2 行 STARTED 把那次的 AWAITING 洗成 FRESH，第二次 open 可能在 greeting 期間送出。修：重置時保留 AWAITING，只重置 DEAD／LINKED。殘留 AWAITING（open 卡在舊 slang）＝多擋，與改動前相同，寫進 KDoc。
+  - 也修：A2（STARTED 是處理 `initialize` 時印的，不是建構時；survey／規格裡「建構式內」的說法同樣錯）、A3（R9：其他 INFO 行不得重置）、A4（W1 抓區域變數＋assertSame）、A6（R10 鎖住半行黏住時的過度擋）。
+  - 不修：A5（重置沒 log；類別是純邏輯）、A7（等價變異）。
+  - 修復輪 1 已派新 implementer（規格 `logs/m33/spec-S5a-fix1.md`）。/clear 後通知不會到：看 `s5a-fix1-test-*.log` 三次 `rc=0`、`s5a-fix1-mut.log` 結尾有 cmp → `git diff -- plugin > logs/m33/S5a-fix1.diff` → 冷讀第 2 輪（B1 起，只給這批）。
+- ✅ S5a 修復輪 1 交件（20 次呼叫）：A1、A2、A3（R9）、A4、A6（R10）都做了。`s5a-fix1-test-1..3` 三次 `rc=0`。mutation Mf 紅 R3、Mg 紅 R4、Mh／Mi 紅 R9、Mj 全中（`s5a-fix1-mut-run1.log`、`-Mf-rerun.log`），cmp OK、index 未動。
+  - Mf 下 R3b 沒紅：是我規格預期錯（洗成 FRESH 後 ESTABLISHED 一樣推到 LINKED）。R3b 是功能測試，守衛是 R3，不改。
+  - 第 2 批 diff `logs/m33/S5a-fix1.diff`（128 行，未冷讀）。冷讀第 2 輪已派（B1 起、M21 起），代存 `S5a-review2.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ S5a 冷讀第 2 輪交差，原文代存 `logs/m33/S5a-review2.md`（B1–B8、M21–M33）。A1 修法方向確認正確，沒有新的危險方向。**第 2 批已 `git add plugin`。**
+  - B1：有了 AWAITING 豁免，「第 1 行不重置」規則已無作用（同一個 slang 的 STARTED 一定早於它的 WCP 行，抵達時只會是 FRESH／AWAITING），反而讓「第 1 行被黏行吃掉」多擋一次。選 (a) 刪掉計數器；上面「每個哨兵的第 1 行不改狀態」的敘述作廢。
+  - 也修：B2（KDoc 已知限制分成多擋／少擋兩類）、B3（AWAITING 殘留還有 darkfield `slangDown` 清佇列的入口；外掛當成送出成功、那次沒 fallback 沒通知）、B4（darkfield 函式歸屬）、B5（W1 一開始就抓哨兵）、B7（R9 workspace 行補冒號）。新增 R11 鎖住 B1。
+  - 不修：B6（R3b 與 R5 重疊，功能測試）、B8（重置的原子性黑箱驗不了，不為它加接縫）。
+  - 修復輪 2 已派新 implementer（規格 `logs/m33/spec-S5a-fix2.md`）。/clear 後通知不會到：看 `s5a-fix2-test-*.log` 三次 `rc=0`、`s5a-fix2-mut.log` 結尾有 cmp → `git diff -- plugin > logs/m33/S5a-fix2.diff` → 冷讀第 3 輪（C1 起，只給這批）。
+- ✅ S5a 修復輪 2 交件（16 次呼叫）：B1（刪計數器）、B2／B3／B4 KDoc、B5、B7、R11 都做了。`s5a-fix2-test-1..3` 三次 `rc=0`。mutation Mk–Mo 實際紅與預期完全一致（`s5a-fix2-mut.log`），cmp OK、index 未動。
+  - 第 3 批 diff `logs/m33/S5a-fix2.diff`（145 行，未冷讀）。冷讀第 3 輪已派（C1 起、M34 起），代存 `S5a-review3.md`。/clear 後通知不會到：重派同範圍冷讀。
+  - 冷讀迴圈收斂後：gate → check-real → commit（`M33 S5a: reset WCP sentinel when darkfield restarts slang`）→ 只 push 一次 → 看 CI（`gh run list --commit $(git rev-parse HEAD)`）。之後 S5b（真 darkfield 回歸，optional）。
+- ✅ S5a 冷讀第 3 輪交差，原文代存 `logs/m33/S5a-review3.md`（C1–C5、M34–M44）。刪計數器的前提（STARTED 早於同 slang 的 WCP 行）找不到反例，沒有程式碼 bug。**第 3 批已 `git add plugin`。**
+  - 修（主對話，KDoc 兩句，第 4 批 `logs/m33/S5a-fix3.diff`，未冷讀）：C1（改措辭失效時：DEAD 殘留多擋、LINKED 殘留少擋）、C2（不變式改成「第 1 行只會遇到 FRESH／AWAITING」）。
+  - 不修：C3（R1 有 R3 殺不掉的變異 M35，但要加回計數器才寫得出來，不跑）、C4（B5／B7 不可觀測，資訊）、C5（PLAN 舊句已標作廢）。
+  - 冷讀第 4 輪已派（只給 `S5a-fix3.diff`，D1 起），代存 `S5a-review4.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ S5a 冷讀第 4 輪交差，原文代存 `logs/m33/S5a-review4.md`（D1–D3，全資訊級，全部 decline：措辭精確度，行為與註解方向都對）。尾段已無新改動，**冷讀迴圈收斂，第 4 批已 `git add plugin`。**
+  - gate＋check-real 背景跑中：`logs/m33/S5a-gate-1.log`、`S5a-check-real.log`（各看結尾 `rc=`）。/clear 後通知不會到：看這兩個 log；都 `rc=0` → commit → 只 push 一次 → 看 CI。
+- ✅ gate `logs/m33/S5a-gate-1.log` rc=0（7m38s）；check-real rc=0，`RtlumeRealSlangWcpSentinelTest` ran 4 of 4。commit、只 push 一次，看 CI。

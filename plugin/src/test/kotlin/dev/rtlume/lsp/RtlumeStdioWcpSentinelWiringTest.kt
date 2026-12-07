@@ -18,11 +18,11 @@ import java.util.concurrent.TimeUnit
  */
 class RtlumeStdioWcpSentinelWiringTest : RtlumeHeavyLspTestCase() {
 
-    private fun <T> withScript(body: (Path) -> T): T {
+    private fun <T> withScript(content: String = SCRIPT, body: (Path) -> T): T {
         val dir = Files.createTempDirectory("rtlume-wcp-stdio").toFile().canonicalFile.toPath()
         try {
             val script = dir.resolve("stdio_fake_server.py")
-            Files.writeString(script, SCRIPT)
+            Files.writeString(script, content)
             check(script.toFile().setExecutable(true)) { "could not make the fake server executable" }
             // First exec of a fresh script can stall on macOS; warm up with a bounded run (exits on stdin EOF).
             val p = ProcessBuilder(script.toString())
@@ -61,6 +61,39 @@ class RtlumeStdioWcpSentinelWiringTest : RtlumeHeavyLspTestCase() {
             val viaOpener = RtlumeWaveformOpener.wcpSentinel(client)
             assertNotNull(viaOpener)
             assertSame(descriptor.wcpSentinel, viaOpener)
+        }
+    }
+
+    /** W1: darkfield restarts slang under one stderr; the second `Server started` line must take DEAD back to FRESH. */
+    fun testSecondStartedLineResetsSentinelToFresh() {
+        val markerDir = Files.createTempDirectory("rtlume-wcp-marker").toFile().canonicalFile.toPath()
+        try {
+            val marker = markerDir.resolve("go")
+            withScript(RESTART_SCRIPT.replace("@MARKER@", marker.toString())) { script ->
+                RtlumeLspIntegrationProvider.testDescriptorFactory = { project -> RtlumeLspClientDescriptor(project, script.toString()) }
+                val psi = myFixture.addFileToProject("wcp_sentinel_restart.sv", "wire a;\n")
+                myFixture.configureFromExistingVirtualFile(psi.virtualFile)
+                openFileAndWaitForLspClient(psi.virtualFile)
+                val descriptor = LspClientManager.getInstance(project).getClients(RtlumeLspIntegrationProvider::class.java)
+                    .first().descriptor as RtlumeLspClientDescriptor
+                // Pin the instance before the first wait: both waits and the reset must see this sentinel, not a replacement.
+                val sentinel = descriptor.wcpSentinel!!
+                PlatformTestUtil.waitWithEventsDispatching(
+                    "sentinel never became DEAD; sentinel=${sentinel.state}",
+                    { sentinel.state == State.DEAD },
+                    20,
+                )
+                // The restart lines are already written; only now let the second STARTED line out.
+                Files.writeString(marker, "go")
+                PlatformTestUtil.waitWithEventsDispatching(
+                    "sentinel never went back to FRESH; sentinel=${sentinel.state}",
+                    { sentinel.state == State.FRESH },
+                    20,
+                )
+                assertSame(sentinel, descriptor.wcpSentinel)
+            }
+        } finally {
+            check(markerDir.toFile().deleteRecursively()) { "could not delete $markerDir" }
         }
     }
 
@@ -116,6 +149,40 @@ class RtlumeStdioWcpSentinelWiringTest : RtlumeHeavyLspTestCase() {
     }
 
     private companion object {
+        /** Same server as [SCRIPT], but writes a restart sequence and releases the second STARTED line only when `@MARKER@` exists (bounded wait). */
+        val RESTART_SCRIPT: String get() = run {
+            val lines = SCRIPT.lines().toMutableList()
+            val start = lines.indexOfFirst { it.startsWith("sys.stderr.write(\"WCP connection established") }
+            val end = lines.indexOfFirst { it.startsWith("stdin = sys.stdin.buffer") }
+            val prologue = """import os
+import threading
+import time
+
+for text in (
+    "INFO: Server started with pid: 1",
+    "WCP connection established",
+    "WCP server disconnected",
+    "darkfield-lsp: slang-server 結束了（stdout 關閉，exit status 9）",
+    "darkfield-lsp: slang-server 重新啟動了",
+):
+    sys.stderr.write(text + "\n")
+    sys.stderr.flush()
+
+
+def release_second_start():
+    deadline = time.time() + 120
+    while time.time() < deadline:
+        if os.path.exists("@MARKER@"):
+            sys.stderr.write("INFO: Server started with pid: 2\n")
+            sys.stderr.flush()
+            return
+        time.sleep(0.05)
+
+
+threading.Thread(target=release_second_start, daemon=True).start()"""
+            (lines.subList(0, start) + prologue.lines() + lines.subList(end, lines.size)).joinToString("\n")
+        }
+
         val SCRIPT = """#!/usr/bin/env python3
 import json
 import sys

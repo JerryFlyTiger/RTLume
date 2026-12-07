@@ -320,4 +320,154 @@ class SlangWcpSentinelTest {
         assertFalse(s.tryMarkSent())
         assertEquals(State.DEAD, s.state)
     }
+
+    private val started1 = "INFO: Server started with pid: 1\n"
+    private val started2 = "INFO: Server started with pid: 2\n"
+
+    @Test
+    fun r1StartedLineDoesNotTouchAwaitingFirstLineArrivingLate() {
+        val s = SlangWcpSentinel()
+        // The first STARTED line can reach the plugin after the first open (stdout/stderr are separate pipes).
+        assertTrue(s.tryMarkSent())
+        s.feed(started1)
+        assertEquals(State.AWAITING, s.state)
+    }
+
+    /** R11: a first STARTED line eaten by a glued half line must not make the next slang's line count as "first". */
+    @Test
+    fun r11GluedFirstStartedLineStillLetsNextStartedReset() {
+        val s = SlangWcpSentinel()
+        s.feed("xx INFO: Server started with pid: 1\n")
+        s.feed("WCP connection established\n")
+        s.feed("WCP server disconnected\n")
+        assertEquals(State.DEAD, s.state)
+        s.feed(started2)
+        assertEquals(State.FRESH, s.state)
+    }
+
+    @Test
+    fun r2SecondStartedLineResetsDead() {
+        val s = SlangWcpSentinel()
+        s.feed(started1)
+        s.feed("WCP connection established\n")
+        s.feed("WCP server disconnected\n")
+        assertEquals(State.DEAD, s.state)
+        s.feed(started2)
+        assertEquals(State.FRESH, s.state)
+        assertTrue(s.canSend())
+    }
+
+    @Test
+    fun r3SecondStartedLineKeepsAwaiting() {
+        val s = SlangWcpSentinel()
+        s.feed(started1)
+        assertTrue(s.tryMarkSent())
+        assertEquals(State.AWAITING, s.state)
+        s.feed(started2)
+        assertEquals(State.AWAITING, s.state)
+        assertFalse(s.canSend())
+    }
+
+    @Test
+    fun r3bAwaitingThenSecondStartedThenEstablishedIsLinked() {
+        val s = SlangWcpSentinel()
+        s.feed(started1)
+        assertTrue(s.tryMarkSent())
+        s.feed(started2)
+        s.feed("WCP connection established\n")
+        assertEquals(State.LINKED, s.state)
+    }
+
+    @Test
+    fun r4SecondStartedLineResetsLinked() {
+        val s = SlangWcpSentinel()
+        s.feed(started1)
+        s.feed("WCP connection established\n")
+        assertEquals(State.LINKED, s.state)
+        s.feed(started2)
+        assertEquals(State.FRESH, s.state)
+    }
+
+    @Test
+    fun r5NewSlangWorksNormallyAfterReset() {
+        val s = SlangWcpSentinel()
+        s.feed(started1)
+        s.feed("WCP connection established\n")
+        s.feed("WCP server disconnected\n")
+        s.feed(started2)
+        assertTrue(s.tryMarkSent())
+        assertEquals(State.AWAITING, s.state)
+        s.feed("WCP connection established\n")
+        assertEquals(State.LINKED, s.state)
+        s.feed("WCP server disconnected\n")
+        assertEquals(State.DEAD, s.state)
+        s.feed("INFO: Server started with pid: 3\n")
+        assertEquals(State.FRESH, s.state)
+    }
+
+    @Test
+    fun r6StartedNotAtLineStartIsIgnored() {
+        val s = SlangWcpSentinel()
+        s.feed(started1)
+        s.feed("WCP server disconnected\n")
+        assertEquals(State.DEAD, s.state)
+        s.feed(" INFO: Server started with pid: 2\n")
+        assertEquals(State.DEAD, s.state)
+        s.feed("xx INFO: Server started with pid: 2\n")
+        assertEquals(State.DEAD, s.state)
+    }
+
+    @Test
+    fun r7StartedLineSplitAcrossChunks() {
+        val s = SlangWcpSentinel()
+        s.feed(started1)
+        s.feed("WCP server disconnected\n")
+        assertEquals(State.DEAD, s.state)
+        s.feed("INFO: Server sta")
+        assertEquals(State.DEAD, s.state)
+        s.feed("rted with pid: 2\n")
+        assertEquals(State.FRESH, s.state)
+    }
+
+    @Test
+    fun r8SingleStartedLineDoesNotDisableTheSentinel() {
+        val s = SlangWcpSentinel()
+        s.feed(started1)
+        s.feed("WCP connection established\n")
+        assertEquals(State.LINKED, s.state)
+        s.feed("WCP server disconnected\n")
+        assertEquals(State.DEAD, s.state)
+    }
+
+    @Test
+    fun r9OtherInfoLinesDoNotResetDeadOrLinked() {
+        val others = listOf(
+            "INFO: Server initialized at /tmp/ws\n",
+            "INFO: Using workspace folder: /tmp/ws\n",
+            "INFO: Server shutting down\n",
+        )
+        for (start in listOf(State.DEAD, State.LINKED)) {
+            val s = SlangWcpSentinel()
+            s.feed(started1)
+            s.feed("WCP connection established\n")
+            if (start == State.DEAD) s.feed("WCP server disconnected\n")
+            assertEquals(start, s.state)
+            for (l in others) {
+                s.feed(l)
+                assertEquals("after $l", start, s.state)
+            }
+        }
+    }
+
+    /** R10: a half stop line glued in front of the STARTED line makes it a stop line; over-blocking is the accepted safe direction. */
+    @Test
+    fun r10GluedStartedBehindHalfStopLineStaysDeadAcceptedSafeDirection() {
+        val s = SlangWcpSentinel()
+        s.feed(started1)
+        s.feed("WCP connection established\n")
+        assertEquals(State.LINKED, s.state)
+        s.feed("WCP server disc")
+        s.feed(started2)
+        assertEquals(State.DEAD, s.state)
+    }
 }
