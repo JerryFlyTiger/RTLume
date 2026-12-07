@@ -8879,3 +8879,5 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ S5a 冷讀第 4 輪交差，原文代存 `logs/m33/S5a-review4.md`（D1–D3，全資訊級，全部 decline：措辭精確度，行為與註解方向都對）。尾段已無新改動，**冷讀迴圈收斂，第 4 批已 `git add plugin`。**
   - gate＋check-real 背景跑中：`logs/m33/S5a-gate-1.log`、`S5a-check-real.log`（各看結尾 `rc=`）。/clear 後通知不會到：看這兩個 log；都 `rc=0` → commit → 只 push 一次 → 看 CI。
 - ✅ gate `logs/m33/S5a-gate-1.log` rc=0（7m38s）；check-real rc=0，`RtlumeRealSlangWcpSentinelTest` ran 4 of 4。commit、只 push 一次，看 CI。
+- ✅ CI run 47830910046 綠（`de7f913`）。**M33 S5a 完成。**
+- **接手點（2026-12-07 第五十二個 session 結束）**：S5a 完成。下一刀 S5b：真 darkfield 回歸（optional，CI skip），骨架 `RtlumeRealDarkfieldTest`（`lspChildProcesses()` 找 slang 子程序、SIGKILL 引發重啟，darkfield 有 `--slang-backoff-ms` 可縮短等待），驗證 STARTED 真的經 darkfield stderr 到外掛、哨兵回 FRESH、再開不 crash。注意 `build/src/darkfield-lsp` 是 2025-11-23 的建置，可能與原始碼有落差（`logs/m33/S5-survey.md`）。另一候選 (c)（greeting 窗口內關 viewer 時 stderr 狂印）仍在。也可考慮 M33 結案。沒有背景任務、沒有殘留程序。
