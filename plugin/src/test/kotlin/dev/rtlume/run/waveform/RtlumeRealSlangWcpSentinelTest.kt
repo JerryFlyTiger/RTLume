@@ -38,6 +38,8 @@ import java.util.concurrent.TimeUnit
  * [dev.rtlume.run.waveform.embedded.RtlumeRealSlangWcpBridgeTest]; upstream `WcpClient` never joins its thread).
  * So: the client is still Running, no "stopped unexpectedly" notification, and documentSymbol still answers.
  *
+ * T4 covers a viewer that connects but never answers slang's greeting (`no-greeting`).
+ *
  * Fails (does not skip) when slang-server is missing, like the other real-server tests.
  */
 class RtlumeRealSlangWcpSentinelTest : RtlumeHeavyLspTestCase() {
@@ -458,6 +460,88 @@ class RtlumeRealSlangWcpSentinelTest : RtlumeHeavyLspTestCase() {
         assertEquals("no fallback after the restart; ${diag()}", 0, recordingFallback.total)
     }
 
+    /**
+     * M33 S4: the viewer connects but never answers slang's greeting (`no-greeting`).
+     *
+     * - Upstream `include/ast/WcpClient.h:151-156`: the constructor runs `initClient(); runViewer(); greet();` synchronously,
+     *   and `src/ast/WcpClient.cpp:131-203` `greet()` waits 2.0 s for the viewer's greeting, then prints `WCP timed out waiting
+     *   for server greeting` and `stop()`s. So the `(creating WCP)` `executeCommand` returns only after that timeout.
+     * - `SlangServer.cpp:626` still calls `loadWaveform` on the stopped client; `sendBuffer` (`WcpClient.h:83-95`) prints
+     *   `WCP send failed: ...`. Either line turns the sentinel DEAD, so this test does not pin the classification of the
+     *   timeout line alone; `SlangWcpSentinelTest` does.
+     * - The opener's send limit (`SEND_TIMEOUT_MILLIS` = 10 s) is longer than 2 s, so when the first open returns the sentinel is
+     *   already DEAD. A "second open inside the 2 s window" cannot happen through the opener.
+     *
+     * This guards both: the send limit plus the post-send wait (500 ms) stays above slang's greeting timeout (otherwise the
+     * sentinel is still LINKED when the lock is released and the next open would reach slang's `(creating WCP)` over a stopped
+     * client: SIGABRT), and the next open is blocked. The send itself must not time out either (no "may be stuck" warning).
+     */
+    fun testViewerWithoutGreetingIsDeadWhenOpenReturnsThenFallsBackWithoutCrash() {
+        setMode("no-greeting")
+        val file = startClientWithFakeSurfer()
+        val sentinel = sentinelOf(client())!!
+        val t0 = System.nanoTime()
+        var linkedMs = -1L
+        var deadMs = -1L
+        fun sample() {
+            val ms = (System.nanoTime() - t0) / 1_000_000
+            when (sentinel.state) {
+                SlangWcpSentinel.State.LINKED -> if (linkedMs < 0) linkedMs = ms
+                SlangWcpSentinel.State.DEAD -> {
+                    if (linkedMs < 0) linkedMs = -2L
+                    if (deadMs < 0) deadMs = ms
+                }
+                else -> {}
+            }
+        }
+
+        RtlumeWaveformOpener.openWaveform(project, vcdPath())
+        waitFor("one CONNECT from the fake viewer") {
+            sample()
+            count("CONNECT") >= 1
+        }
+        waitFor("the first open to finish") {
+            sample()
+            !RtlumeWaveformOpener.lockForTest(project).isLocked
+        }
+        sample()
+        val stateAtOpenerDone = sentinel.state
+        val msAtOpenerDone = (System.nanoTime() - t0) / 1_000_000
+        // Before the assertions, so the numbers survive a failed premise.
+        measure(
+            "S4-MEASURE ${getName()}: msToLINKED=$linkedMs, msToDEAD=$deadMs, firstOpenDoneAt=${msAtOpenerDone}ms, " +
+                "stateAtOpenerDone=$stateAtOpenerDone, gotGreeting=${count("GOT_GREETING")}, load=${count("LOAD")}",
+        )
+        assertEquals(
+            "the sentinel must be DEAD when the first open returns (at ${msAtOpenerDone}ms, msToLINKED=$linkedMs, " +
+                "msToDEAD=$deadMs); ${diag()}",
+            SlangWcpSentinel.State.DEAD,
+            stateAtOpenerDone,
+        )
+        // Pins the no-greeting path: in close-after-load the fake never writes GOT_GREETING and slang turns DEAD within
+        // ~70 ms, which would satisfy the premise above just as well.
+        assertEquals("the fake viewer must have taken the no-greeting path; ${diag()}", 1, count("GOT_GREETING"))
+        assertEquals("slang's load goes to a closed fd, the viewer never sees it; ${diag()}", 0, count("LOAD"))
+        assertTrue("the first open must wait out slang's 2 s greeting timeout (${msAtOpenerDone}ms)", msAtOpenerDone >= 2_000)
+        assertTrue("no 'may be stuck' warning; ${diag()}", notifications.none { it.content.contains("may be stuck") })
+        assertEquals("no fallback for the first open; ${diag()}", 0, recordingFallback.total)
+
+        RtlumeWaveformOpener.openWaveform(project, vcdPath())
+        waitFor("a fallback call for the second open") { recordingFallback.total >= 1 }
+        waitForOpenerDone()
+
+        assertEquals("exactly one fallback call; ${diag()}", 1, recordingFallback.total)
+        assertEquals("surfer layer expected; ${diag()}", 1, recordingFallback.surferCalls.size)
+        val (path, surfer) = recordingFallback.surferCalls.single()
+        assertEquals(vcdPath(), path)
+        assertEquals(File(surferPath()).canonicalPath, File(surfer).canonicalPath)
+        assertEquals("link-lost notification; ${diag()}", 1, linkLostNotifications().size)
+        val opening = awaitOpeningNotifications(1)
+        assertTrue("first open is the creating one: ${opening.map { it.content }}", opening[0].content.contains("(creating WCP)"))
+        assertEquals("one CONNECT after the second open; ${diag()}", 1, count("CONNECT"))
+        assertNoCrash(file, "after the second open")
+    }
+
     private companion object {
         val FAKE_SURFER = """
             #!/usr/bin/env python3
@@ -507,6 +591,20 @@ class RtlumeRealSlangWcpSentinelTest : RtlumeHeavyLspTestCase() {
                     return json.loads(m).get("command") == "load"
                 except Exception:
                     return False
+
+            if mode == "no-greeting":
+                first = True
+                while True:
+                    m = recv_msg()
+                    if m is None:
+                        break
+                    if first:
+                        first = False
+                        ev("GOT_GREETING")
+                    elif is_load(m):
+                        ev("LOAD")
+                s.close()
+                sys.exit(0)
 
             recv_msg()
             s.sendall(json.dumps({"type": "greeting", "version": "0", "commands": ["add_items", "get_item_list", "get_item_info", "focus_item", "load", "add_variables"]}).encode() + b"\0")

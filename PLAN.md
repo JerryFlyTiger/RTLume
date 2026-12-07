@@ -8832,3 +8832,18 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ gate `rc=0`（`S3-gate-1.log`）；check-real `rc=0`，`RtlumeRealSlangWcpSentinelTest` ran 3 of 3。commit、push，看 CI（第一筆 Linux 資料）。
 - ✅ CI run 47723218625 綠（`f863930`）。第一筆 Linux 資料：`RtlumeRealSlangWcpSentinelTest` 3 of 3、0 skipped，共 3.4 秒。**M33 S3 完成。**
 - **接手點（2026-12-07 第五十個 session 結束）**：S3 完成。下一刀從 S3 偵察留下的候選挑：(a) darkfield 自己重啟 slang 子程序後哨兵停在 DEAD（讀碼推論，偏安全）；(b)「viewer 不回 greeting」變體（500 ms 對 slang 2 秒 greeting 逾時）。細節見 `logs/m33/S3-survey.md`。沒有背景任務、沒有殘留程序。
+- 2026-12-07 第五十一個 session（/clear 後「請繼續」）：選候選 (b) 當 S4（理由：直接落在 crash 路徑、CI 可跑；(a) 偏安全且有 Restart 可解）。上游已讀：greeting 逾時 2.0 秒印 `WCP timed out waiting for server greeting` 後 `stop()`。規格 `logs/m33/spec-S4.md`（假 surfer 加 `no-greeting` 模式、T4、mutation Me–Mg）。implementer 已派（背景，不准 `git add`）。/clear 後通知不會到：看 `logs/m33/s4-test-1..3.log` 三次 `rc=0`、`s4-mut.log` 結尾 cmp／hash → `git diff -- plugin > logs/m33/S4.diff` → 冷讀第 1 輪（A1 起、M1 起），代存 `S4-review1.md`。
+  - implementer 第一輪停在前提：第 1 次 open 約 2.1 s 才回、回來已 DEAD。查證：slang `WcpClient` 建構子同步 `greet()`，Opener send 上限 10 s，所以「2 秒窗口」經 Opener 不存在，候選 (b) 的擔心不成立。T4 縮成回歸守衛（規格修訂 1，mutation Me–Mg），SendMessage 接續同一個 implementer。
+- ✅ S4 修訂 1 交件：`s4-test-1..3` 三次 `rc=0`（各 4 行 `S3-DONE`）。`S4-MEASURE`：msToLINKED 46–48 ms、msToDEAD 2106–2138 ms、第 1 次 open 2106–2144 ms 回來、回來時 DEAD。偏離：多一條「第 1 次 open 不得 fallback」。
+  - mutation（`s4-mut.log`）：Me 紅（client `ShutdownUnexpectedly`，真 crash）、Mg 紅（1 s 逾時後仍 LINKED）。Mf 沒紅：查上游 `WcpClient.h:83-95`，逾時後 `openWaveform` 仍呼叫 `loadWaveform`，對已關 fd 送出印 `WCP send failed:` → 也是 DEAD，兩條路徑冗餘。主對話補 Mf2（兩行都加進 HARMLESS，`s4-mut2.sh`／`s4-mut2.log`）：紅在前提斷言（LINKED），還原 cmp OK。
+  - diff `logs/m33/S4.diff`（未冷讀）。冷讀第 1 輪已派（A1 起、M1 起），代存 `S4-review1.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ 冷讀第 1 輪交差，原文代存 `logs/m33/S4-review1.md`（A1–A6、M1–M11）。沒有高嚴重度。**第 1 批已 `git add plugin`。**
+  - 修（主對話，第 2 批 `logs/m33/S4-fix1.diff`，未冷讀）：A1（斷言 `GOT_GREETING`=1、`LOAD`=0、第 1 次 open ≥ 2000 ms，釘住 no-greeting 路徑）、A2（無「may be stuck」通知）、A3／A4／A6（KDoc：`WCP send failed` 冗餘路徑、limit＋500 ms settle、上游路徑與 :203）。
+  - 不修：A5（時序依賴可能性很低，失敗訊息已附毫秒）、A6 其餘（重構候選、S3 字樣照慣例）。M10 不跑（CPU 空轉）；M11 T4 不可觀測，由 QueueFakeServerTest 覆蓋；M2／M4／M6 已跑；M8／M9 與 T1 重疊。
+  - 背景跑 `logs/m33/s4-fix1.sh`（單類別 3 次＋M1／M3／M4c／M7／M5），log `s4-fix1.log`，結尾 `script rc=`。/clear 後通知不會到：看該 log。跑完 → 冷讀第 2 輪只給 `S4-fix1.diff`（B1 起、M12 起）。
+- ✅ `s4-fix1.log`：單類別 3 次 `rc=0`（各 4 行 `S3-DONE`，firstOpenDoneAt 2061–2072 ms）。mutation 全紅且還原 cmp OK：M1 紅在 GOT_GREETING 斷言、M3 紅（client ShutdownUnexpectedly）、M4c 紅在「may be stuck」、M7 紅在「no fallback for the first open」、M5 紅在 `SlangWcpSentinelTest.everyStopLineIsDead`。冷讀第 2 輪已派（只給 `S4-fix1.diff`，B1 起、M12 起），代存 `S4-review2.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ 冷讀第 2 輪交差，原文代存 `logs/m33/S4-review2.md`（B1–B7、M12–M16）。沒有要改的東西，**尾段為空，冷讀迴圈收斂**。第 2 批已 `git add plugin`。
+  - 不修：B1（`>= 2_000` 綁上游 v0.3.0 常數，只在有意升版時才會誤紅）、B2（早關連線騙得過下限，已用 M12 證明鑑別力）、B3（greeting 窗口內關 viewer 時 slang 空轉 2 秒狂印 `WCP select() failure`，產品面、非本批，記為之後候選）、B4（訊息少 diag、KDoc 少 `src/`，瑣事）、B5（M4b 作廢，由 M15 取代）、B6／B7（資訊）。
+  - 主對話補跑（`logs/m33/s4-fix2.log`）：M12（fake 回缺指令的 greeting）只紅在 `>= 2_000`（63 ms）；M15（SEND_TIMEOUT 1_700）紅在 may-be-stuck。還原 cmp OK。M13／M14／M16 不跑（只驗接線或已被涵蓋）。
+  - 接著：gate → check-real → commit（`M33 S4: no-greeting viewer regression test`）→ 只 push 一次 → 看 CI。
+- ✅ gate `logs/m33/S4-gate-1.log` rc=0（6m22s）；check-real rc=0，`RtlumeRealSlangWcpSentinelTest` ran 4 of 4。commit、只 push 一次，看 CI。
