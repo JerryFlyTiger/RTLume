@@ -39,6 +39,7 @@ CLASSES=(
     dev.rtlume.project.generator.RtlumeRealBenderGenerateTest
     dev.rtlume.project.generator.RtlumeRealFusesocGenerateTest
     dev.rtlume.run.waveform.embedded.RtlumeRealSlangWcpBridgeTest
+    dev.rtlume.run.waveform.RtlumeRealSlangWcpSentinelTest
 )
 
 # Optional classes: Darkfield is a private repo, so CI cannot get darkfield-lsp

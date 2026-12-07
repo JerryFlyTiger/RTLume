@@ -8798,3 +8798,35 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ S2c CI 綠（run 47242411444，`5b7e2a0`，約 23 分鐘）。**S2c 結案。**
   - 教訓：commit 後只 push 一次再等 CI；連 push 兩次會因 `cancel-in-progress` 取消前一個 run。GitHub 這次 push run 延遲約 14 分鐘才出現，`gh run watch` 遇 502 會提早退出，改用 `timeout` 包住的 `gh run view --json status` 輪詢。
 - **接手點（2026-12-04 第四十八個 session 結束）**：S2c 完成。下一刀 S3：真 slang-server 回歸測試（外部 surfer 斷線後再開波形不再 SIGABRT）。先寫規格 `logs/m33/spec-S3.md`，必要時派 surveyor 測繪 `logs/m33/real-surfer/driver.py` 與 CI 的 slang-server 安裝方式。
+- 2026-12-04 第四十九個 session（/clear 後「請繼續」）：S3 surveyor 已派（背景，唯讀），測繪 driver.py、既有真 server 測試慣例、CI 有無 slang-server／surfer、Opener 接線、平台重啟、darkfield。報告代存 `logs/m33/S3-survey.md`。/clear 後通知不會到：重派同範圍的 surveyor。
+- ✅ S3 偵察交件，原文代存 `logs/m33/S3-survey.md`。重點：CI 可用假 WCP viewer（`logs/m32/crash/viewer.py`）取代真 surfer；真 slang 連過 WCP 後結束一定 abort，不能用 exit code 判 crash；darkfield 不吃 stderr（A15 結案：哨兵看得到 slang 的 WCP 行）；平台不自動重啟崩潰的 client，重啟走 `stopAndRestartClientsIfNeeded` 並建新 descriptor。
+  - 已知、不在 S3 範圍（讀碼推論，沒實測）：darkfield 自己重啟 slang 子程序後，哨兵會一直停在 DEAD（偏安全，只會多擋）。之後的候選。
+  - 不在 S3：「viewer 不回 greeting」變體（量 500 ms 對 slang 2 秒 greeting 逾時），之後的候選。
+- S3 規格 `logs/m33/spec-S3.md`（新類別 `RtlumeRealSlangWcpSentinelTest`：T1 斷線後 fallback 不 crash、T2 對照組、T3 重啟換新哨兵；mutation Ma–Md，Ma 一律 SEND 必須紅）。implementer 已派（背景，不准 `git add`）。/clear 後通知不會到：看 `logs/m33/s3-test-1..3.log` 三次 `rc=0`、`s3-mut.log` 結尾 cmp／hash → `git add -N` 新檔 → `git diff -- plugin dev > logs/m33/S3.diff` → 冷讀第 1 輪（A1 起、M1 起），代存 `S3-review1.md`。
+- ✅ S3 交件（23 次呼叫）：`s3-test-1..3` 三次 `rc=0`（`s3-measure-N.txt` 各有 T1／T2／T3 的 `S3-DONE`）；check-real 自測 `rc=0`。量測：第 1 次 open 到 DEAD 33–67 ms，`awaitSettled` 結束時都已 DEAD（A3：500 ms 夠用，對「load 後斷線」這種形狀）。
+  - mutation：Ma（`wcpGuard` 一律 SEND）紅，失敗訊息是真 crash（`ShutdownUnexpectedly`＋stopped unexpectedly 通知）；Mc、Md 紅；**Mb 沒紅是規格設計錯**：整行 `WCP server disconnected` 走 `classify` 的「WCP 開頭非 HARMLESS → DEAD」，不靠 STOP_PHRASES（那只管黏行，已由 `SlangWcpSentinelTest` 覆蓋）。不補。cmp／hash OK。
+  - 與規格不同：量測另寫 `RTLUME_S3_MEASURE_FILE`（gradle log 不收 println）；LOAD 只記 `command=="load"`；`assertNoFakeSurferLeft` 在 `super.tearDown()` 之後。
+  - diff `logs/m33/S3.diff`（495 行，未冷讀）。冷讀第 1 輪已派（背景，A1 起、M1 起），代存 `S3-review1.md`。/clear 後通知不會到：重派同範圍的冷讀。
+- ✅ 冷讀第 1 輪交差，原文代存 `logs/m33/S3-review1.md`（A1–A9、M1–M13）。沒有假綠、沒有高嚴重度。**第 1 批已 stage。**
+  - 修（規格 `logs/m33/spec-S3-fix1.md`，新 implementer 已派，背景，不准 `git add`）：A1（改數 slang 的 `Opening waveform from` 通知）、A3／A4（量測寫檔包 try、移進 tearDown 的 try）、A5（tearDown 先等 opener 鎖）、A6（移除 `assertNoUserWcpCommand`）、A7（diag 加 wcp stderr 尾段）、A9（KDoc）。驗收 5 次 `rc=0`；mutation M10（測試端直接送第二次 open，證明 `assertNoCrash`）、M3、M6、M7、M11。
+  - 不修：A2（由 M10 證明）、A8（資訊，看 CI）。黑箱不可觀測：`awaitSettled` 呼叫、STOP_PHRASES 備援、`wcpSentinel = null`、CLASSES 那一行。
+  - /clear 後通知不會到：看 `s3-fix1-test-1..5.log` 五次 `rc=0`、`s3-fix1-mut.log` → `git diff -- plugin > logs/m33/S3-fix1.diff` → 冷讀第 2 輪（B1 起、M14 起），代存 `S3-review2.md`。
+- ✅ fix1 交件（15 次呼叫）：`s3-fix1-test-1..5` 五次 `rc=0`（每次三行 `S3-DONE`）。M3、M6、M7、M11 照預期紅；M10 紅在新的 `Opening waveform from` 筆數斷言（A1 補的洞），沒走到 `assertNoCrash`。cmp／hash OK。偏離：A7 取 `takeLast(2048)`。
+  - 主對話補 M10b（M10＋拿掉筆數斷言，只剩 `assertNoCrash`），腳本 `logs/m33/s3-main-mut/m10b.sh`，log `m10b.log`，trap 還原測試檔。跑完 → `git diff -- plugin > logs/m33/S3-fix1.diff` → 冷讀第 2 輪（B1 起、M14 起）。
+- ✅ M10b 紅在 `assertNoCrash`（`:289`，client `ShutdownUnexpectedly`＋stopped unexpectedly 通知），A2 證實。還原 cmp OK。附帶觀察：斷線後直接送第二次 open，slang 印 `(creating WCP)` 後 abort，和上游 `emplace` 解構舊 `WcpClient` 的推論一致。
+  - `logs/m33/S3-fix1.diff` 已存，冷讀第 2 輪已派（背景，B1 起、M14 起），代存 `S3-review2.md`。/clear 後通知不會到：重派同範圍的冷讀。
+- ✅ 冷讀第 2 輪交差，原文代存 `logs/m33/S3-review2.md`（B1–B9、M14–M20）。沒有高嚴重度。**第 2 批（fix1）已 `git add plugin`。**
+  - 修（主對話自己改，第 3 批，`logs/m33/S3-fix2.diff` 59 行，**未冷讀、未跑測試**）：B1（`startMillis` 改成 setUp 第一行賦值；JUnit3 先建好所有實例）、B2（tearDown 的等鎖＋measure 包內層 try，還原放 finally）、B6（T3 空等待註解改成「保護 `client()` 不拿到舊 client；重啟路徑是否同步移除未驗證」）。
+  - 不修：B3（部分保護，實務窗口不存在）、B4（上游每次 `"w"` 截斷）、B5（只影響診斷；只設 TMP/TEMP 的環境不涵蓋）、B7、B8（第一筆 Linux 資料看 CI）、B9（不存在性斷言的固有限制）。M14–M20 不跑：M15／M16 只是加強筆數斷言 `==` 的證明，M17–M20 只能讀訊息或需專造情境。
+- **接手點（2026-12-04 第四十九個 session，context 過 150K）**：
+  1. 第 3 批（未 stage 的 `git diff -- plugin`）跑單類別 3 次：`RTLUME_S3_MEASURE_FILE=$PWD/logs/m33/s3-fix2-measure-N.txt timeout 900 ./gradlew -p plugin test --tests 'dev.rtlume.run.waveform.RtlumeRealSlangWcpSentinelTest' --rerun > logs/m33/s3-fix2-test-N.log 2>&1; echo "rc=$?" >> …`，三次 `rc=0`、每份 measure 三行 `S3-DONE`。
+  2. 冷讀第 3 輪只給 `S3-fix2.diff`（C1 起，說明前兩輪看過什麼；沒東西改就直說）。
+  3. 尾段為空 → `git add plugin` → `timeout 1800 ./dev/gate.sh > logs/m33/S3-gate-1.log 2>&1; echo "rc=$?" >> …` → 之後跑 `dev/check-real-server-tests.sh` 確認新類別有跑 → commit（`M33 S3: real slang-server regression test for the WCP sentinel`，PLAN.md 一起）→ **只 push 一次** → 看 CI（第一筆 Linux 資料）。
+  沒有背景任務、沒有殘留程序。
+- 2026-12-07 第五十個 session（/clear 後「請繼續」）：第 3 批 unstaged 與 `S3-fix2.diff` 比對相同。單類別 3 次已在背景跑（`s3-fix2-test-1..3.log`）。冷讀第 3 輪已派（背景，C1 起、M21 起，不跑 gradle），代存 `S3-review3.md`。/clear 後通知不會到：看 log 的 `rc=`，冷讀重派同範圍。
+- ✅ 第 3 批單類別 3 次 `rc=0`，每份 measure 三行 `S3-DONE`。等冷讀第 3 輪。
+- ✅ 冷讀第 3 輪交差，原文代存 `logs/m33/S3-review3.md`（C1–C4、M21–M24）。三處修法都沒被推翻，沒有要改的地方，**尾段為空**。第 3 批已 `git add plugin`。
+  - 不修：C1（finally 內 setter 丟例外會蓋掉原例外，與檔內和 Bridge 測試同一模式，setter 實務上不丟）、C2（等待被中斷時立刻還原真 fallback，與 B3 同類已接受）、C3（setUp 失敗也印 `S3-DONE`，既有行為，判讀一律併看 `rc=0`）、C4（註解保守寫「未驗證」是誠實的）。
+  - M21–M24 不跑：M21、M24 是讀訊息／量測不是紅綠；M22 需要在副本加探針重構，B2 的修法和 review2 的 M18 同樣記為「現有套件無法證明」；M23 只示範 C1。
+  - 接著：gate → check-real → commit → push → CI。
+- ✅ gate `rc=0`（`S3-gate-1.log`）；check-real `rc=0`，`RtlumeRealSlangWcpSentinelTest` ran 3 of 3。commit、push，看 CI（第一筆 Linux 資料）。
