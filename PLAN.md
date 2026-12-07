@@ -8847,3 +8847,6 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 主對話補跑（`logs/m33/s4-fix2.log`）：M12（fake 回缺指令的 greeting）只紅在 `>= 2_000`（63 ms）；M15（SEND_TIMEOUT 1_700）紅在 may-be-stuck。還原 cmp OK。M13／M14／M16 不跑（只驗接線或已被涵蓋）。
   - 接著：gate → check-real → commit（`M33 S4: no-greeting viewer regression test`）→ 只 push 一次 → 看 CI。
 - ✅ gate `logs/m33/S4-gate-1.log` rc=0（6m22s）；check-real rc=0，`RtlumeRealSlangWcpSentinelTest` ran 4 of 4。commit、只 push 一次，看 CI。
+- ✅ CI run 47805997935 綠（`1b68268`）。**M33 S4 完成。**
+  - 教訓：`gh run list --commit` 要完整 SHA；給短 SHA 永遠撈不到，輪詢跑滿 50 分鐘上限才停。改用 `git rev-parse HEAD`。
+- **接手點（2026-12-07 第五十一個 session 結束）**：S4 完成。下一刀候選：(a) darkfield 自己重啟 slang 子程序後哨兵停在 DEAD（讀碼推論，偏安全，見 `logs/m33/S3-survey.md` ⚠4）；(c) greeting 窗口內關 viewer 時 slang 空轉約 2 秒、全速往 stderr 印 `WCP select() failure`，哨兵 `feed()` 逐字元 `@Synchronized` 要吃得下（`logs/m33/S4-review2.md` B3，讀碼推論，沒實測）。也可考慮 M33 結案。沒有背景任務、沒有殘留程序。
