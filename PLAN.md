@@ -8830,3 +8830,5 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - M21–M24 不跑：M21、M24 是讀訊息／量測不是紅綠；M22 需要在副本加探針重構，B2 的修法和 review2 的 M18 同樣記為「現有套件無法證明」；M23 只示範 C1。
   - 接著：gate → check-real → commit → push → CI。
 - ✅ gate `rc=0`（`S3-gate-1.log`）；check-real `rc=0`，`RtlumeRealSlangWcpSentinelTest` ran 3 of 3。commit、push，看 CI（第一筆 Linux 資料）。
+- ✅ CI run 47723218625 綠（`f863930`）。第一筆 Linux 資料：`RtlumeRealSlangWcpSentinelTest` 3 of 3、0 skipped，共 3.4 秒。**M33 S3 完成。**
+- **接手點（2026-12-07 第五十個 session 結束）**：S3 完成。下一刀從 S3 偵察留下的候選挑：(a) darkfield 自己重啟 slang 子程序後哨兵停在 DEAD（讀碼推論，偏安全）；(b)「viewer 不回 greeting」變體（500 ms 對 slang 2 秒 greeting 逾時）。細節見 `logs/m33/S3-survey.md`。沒有背景任務、沒有殘留程序。
