@@ -8934,3 +8934,5 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 不修：C3（逾時訊息語氣、EOF 時 NPE 是舊行為）、C4／C5（K23 第一組對 M27 是裝飾性，上界只靠 `(5,0)` 一案，資訊）、C6（同執行緒檢查的固有限制）、C7（其他阻塞點是舊問題）、C8（低信心）、C9（風格）。M37／M39 不跑（是已知會 HUNG 的反證）；M41–M43 不跑（M26、M27、M28 已覆蓋同類）。
   - gate＋check-real 背景跑中：`logs/m33/S6-gate-1.log`、`S6-check-real.log`（各看結尾 `rc=`）。/clear 後通知不會到：看這兩個 log；都 `rc=0` → commit（`M33 S6: collapse repeated slang stderr lines`）→ 只 push 一次 → 看 CI。
 - ✅ S6 閘門 `logs/m33/S6-gate-1.log` rc=0；check-real `logs/m33/S6-check-real.log` rc=0（含 darkfield 兩類別真跑）。commit、只 push 一次，看 CI。
+- ✅ S6 CI 綠（run 48084187317，commit `a6777e9`）。**M33 S6 完成。候選 (a)–(c) 都已處理，M33 結案。**
+- **接手點（2026-12-08 第五十五個 session 結束）**：M33 結案。下一個里程碑尚未選定（看 PLAN.md 前段的路線圖）。沒有背景任務、沒有殘留程序。
