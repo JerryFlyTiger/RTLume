@@ -8906,3 +8906,31 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ S5b 閘門 `logs/m33/S5b-gate-1.log` rc=0；check-real `logs/m33/S5b-check-real.log` rc=0（`RtlumeRealDarkfieldWcpSentinelTest` 本機 2/2 有跑）。commit 後 push 一次、看 CI（darkfield 類別在 CI 應全 skip）。
 - ✅ S5b CI 綠（run 48050758858，commit `1c275db`）。
 - **接手點（2026-12-08 第五十四個 session 結束）**：S5b 完成。剩下的候選只有 (c)：greeting 窗口內關 viewer 時 slang 空轉約 2 秒、全速往 stderr 印 `WCP select() failure`，哨兵 `feed()` 逐字元 `@Synchronized` 要吃得下（`logs/m33/S4-review2.md` B3，讀碼推論，沒實測）。下一步：先實測 (c) 是否真的有問題；沒問題就 M33 結案。沒有背景任務、沒有殘留程序。
+- 2026-12-08 第五十五個 session（/clear 後「請繼續」）：實測候選 (c)，**疑慮成立**，M33 不結案，開 S6。
+  - 量測腳本 `logs/m33/c-measure/`（`drive.py`＋`fake.py`：真 slang、假 viewer 收 greeting 後 0.2 秒關閉）。結果 `run1.log`、`run2.log`：1.8 秒內 stderr 20–34 MB、48–81 萬行，全部是**連續相同**的 `WCP select() failure: Bad file descriptor`。slang 沒 crash，open 2.05 秒後回應。
+  - 平台 `LspServerProcessListener.onTextAvailable`（idea-2026.2.3 `intellij.platform.lsp.impl.jar`，javap）對每段 stderr 呼叫 `LspClientImpl.logInfo` → `Logger.info`，沒有上限；`errorOutputBuffer` 有 1 MB 上限。所以每次約 34 MB 進 idea.log。哨兵 `feed()` 本身不是問題。
+  - 修法：`LspTranscodingProcess.getErrorStream()` 包 `StderrRepeatCollapser`（byte 層級摺疊連續相同行、第一次照送、每 100 萬行補計數）。規格 `logs/m33/spec-S6.md`。
+  - S6 implementer 已派（背景，不准 `git add`）。/clear 後通知不會到：看 `logs/m33/s6-test-*.log` 三次 `rc=0`、`s6-mut.log` 結尾有 cmp 就當已交件 → `git add -N` 新檔 → `git diff -- plugin > logs/m33/S6.diff` → 冷讀第 1 輪（A1 起、M1 起），代存 `S6-review1.md`。
+- ✅ S6 交件（約 20 次呼叫）：`s6-test-1..3` 三次 `rc=0`。mutation Ka–Kf 全照預期紅；Kg（標記行改 `WCP ` 開頭）K11 沒紅，因為 DEAD 組本來就 DEAD、FRESH 組被 STARTED 重置，標記行不命中哨兵只靠測試寫死字串守住。cmp OK。另改了 `testDelegation` 的 `assertSame(real.errorStream, …)`（包裝後必然失敗），交冷讀判斷。
+  - 新檔已 `git add -N`，diff `logs/m33/S6.diff`（321 行，未冷讀）。冷讀第 1 輪已派（A1 起、M1 起），代存 `S6-review1.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ S6 冷讀第 1 輪交差，原文代存 `logs/m33/S6-review1.md`（A1–A12、M1–M24）。阻塞語意、哨兵等價性都追過，沒有正常路徑的 bug。**第 1 批已 `git add plugin`。**
+  - 修（規格 `logs/m33/spec-S6-fix1.md`）：A1（overlong 行尾段被拿去比重複，可能吞掉下一行；加旗標）、A12（`read` 範圍檢查、`Scripted` KDoc）、A9（`testDelegation` 改 `assertNotSame`）。補測試 K12–K20：A2 的 overlong 三處、A10 的小緩衝／單 byte `read`／`close`、A3 標記行對哨兵惰性、A4 K11 改成 DEAD 只可能來自第一份、A11 80 萬行產生器量測。
+  - 不修：A5（NON_BLOCKING 不是預設路徑，`forMostlySilentProcess` 預設 BLOCKING）、A6（重複 1 次時標記比原文大，規格取捨）、A7（洪水後安靜時計數延後出現，哨兵不受影響）、A8（只摺連續相同 byte，設計邊界）、M22（替身做不出來）、M14／M15（常數值、併發不可觀測）。
+  - 修復輪 1 已派新 implementer。/clear 後通知不會到：看 `s6-fix1-test-*.log` 三次 `rc=0`、`s6-fix1-mut.log` 結尾有 cmp → `git diff -- plugin > logs/m33/S6-fix1.diff` → 冷讀第 2 輪（B1 起、M25 起，只給這批）。
+- ✅ S6 修復輪 1 交件（約 26 次呼叫）：A1（`inOverlong` 旗標）、A9、A12、K12–K20 都做了。`s6-fix1-test-1..3` 三次 `rc=0`。mutation M16–M21、M23、M24、Mx 全照預期紅，cmp OK、index hash 不變。
+  - Mx 的 gradle 跑到一半卡住，implementer 手動砍掉（rc=143），原因沒查，交冷讀判斷。K20 實測毫秒沒拿到（在 `build/` 的 XML，被 deny），單次 `encoding.*` 約 4–5 秒。
+  - 第 2 批 diff `logs/m33/S6-fix1.diff`（206 行，未冷讀）。冷讀第 2 輪已派（B1 起、M25 起），代存 `S6-review2.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ S6 冷讀第 2 輪交差，原文代存 `logs/m33/S6-review2.md`（B1–B10、M25–M35）。產品碼沒 bug，A1 旗標逐路徑追過是對的。**第 2 批已 `git add plugin`。**
+  - Mx 卡住的原因：`LspTranscodingProcessTest.kt:108` 的 `readLine()` 沒上限；Mx 吞掉唯一那行 pid，collapser 阻塞在 `source.read`，sh 停在 `read x`，互等。產品碼沒有 hang 路徑。Mx 判決作廢。
+  - 修（只改測試，規格 `logs/m33/spec-S6-fix2.md`）：B1（`readLine` 加 10 秒上限）、B7（K20 時間檢查移進迴圈）、B2（K21）、B3（K22 `step = 1`）、B4（K23／K24）。mutation M25–M36，B5 用 M32、B6 用 M31、B8 用 M30 證明；B10 單條 `timeout 300`、HUNG 另標。
+  - 不修：B9（下層 `read` 回 0 違反契約，資訊）。
+  - 修復輪 2 已派新 implementer。/clear 後通知不會到：看 `s6-fix2-test-*.log` 三次 `rc=0`、`s6-fix2-mut.log` 結尾有 cmp → `git diff -- plugin > logs/m33/S6-fix2.diff` → 冷讀第 3 輪（C1 起、M37 起，只給這批）。
+- **接手點（2026-12-08 第五十五個 session，context 過 150K）**：S6 第 1、2 批已在 index、已冷讀。修復輪 2 implementer 在背景跑（只改測試）。下一步：等 `logs/m33/s6-fix2-test-1..3.log` 三次 `rc=0`、`s6-fix2-mut.log` 結尾有 `cmp` → 看 mutation 表（M31 的 K19、M32 的 K18 是否紅在哨兵斷言、M35／M36 不得 HUNG）→ `git diff -- plugin > logs/m33/S6-fix2.diff` → 冷讀第 3 輪（C1 起、M37 起，只給這批，前情給 `S6-review1.md`、`S6-review2.md`）→ 收斂後 `git add plugin` → gate → check-real → commit（`M33 S6: collapse repeated slang stderr lines`，PLAN.md 一起）→ 只 push 一次 → 看 CI。之後 M33 結案。
+- ✅ S6 修復輪 2 交件（15 次呼叫，只改測試）：B1、B7、K21–K24 都做了。`s6-fix2-test-1..3` 三次 `rc=0`。mutation M25–M36 全紅、沒有 HUNG：M35 在 13 秒內紅（含 `:108` 的 10 秒上限訊息），M36 在 39 秒紅，M32 紅在 K18 的哨兵 FRESH 斷言（`:196`），M31 K19 紅、K11 綠。cmp OK、index hash 不變。
+  - 偏離：B7 的時間檢查也放進產生器 `read`；K23 多兩個空來源案例（`arraycopy` 自己會拋 IOOBE，原三案擋不住 M27）；B1 finally 加 `descendants().destroyForcibly`。
+  - 第 3 批 diff `logs/m33/S6-fix2.diff`（137 行，未冷讀）。冷讀第 3 輪已派（C1 起、M37 起），代存 `S6-review3.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ S6 冷讀第 3 輪交差，原文代存 `logs/m33/S6-review3.md`（C1–C9、M37–M43）。沒有擋 commit 的發現。**第 3 批已 `git add plugin`，這輪不改程式碼，冷讀迴圈收斂。**
+  - 主對話補跑（`logs/m33/s6-main-mut.sh`／`.log`，從 index 還原、cmp OK）：M40（`finish()` 慢 31 秒）K20 紅在 `:255` 的迴圈內檢查（C2 證明）；M38（M35 變異＋刪 `descendants` 那行）留下 `ppid=1` 的 `sleep 60` 孤兒，證明那行有效（C1）。孤兒已收掉。
+  - 不修：C3（逾時訊息語氣、EOF 時 NPE 是舊行為）、C4／C5（K23 第一組對 M27 是裝飾性，上界只靠 `(5,0)` 一案，資訊）、C6（同執行緒檢查的固有限制）、C7（其他阻塞點是舊問題）、C8（低信心）、C9（風格）。M37／M39 不跑（是已知會 HUNG 的反證）；M41–M43 不跑（M26、M27、M28 已覆蓋同類）。
+  - gate＋check-real 背景跑中：`logs/m33/S6-gate-1.log`、`S6-check-real.log`（各看結尾 `rc=`）。/clear 後通知不會到：看這兩個 log；都 `rc=0` → commit（`M33 S6: collapse repeated slang stderr lines`）→ 只 push 一次 → 看 CI。
+- ✅ S6 閘門 `logs/m33/S6-gate-1.log` rc=0；check-real `logs/m33/S6-check-real.log` rc=0（含 darkfield 兩類別真跑）。commit、只 push 一次，看 CI。

@@ -22,6 +22,8 @@ import java.util.stream.Stream
  * - Everything else (`pid`, `toHandle`, `descendants`, `destroy*`, `waitFor`, ...) is delegated, so the
  *   platform's process-tree kill (`OSProcessUtil.killProcessTree`, which goes through `process.pid()`
  *   and `ProcessHandle`) still reaches the real server.
+ * - [getErrorStream]: the real stderr wrapped once in [StderrRepeatCollapser], which folds runs of identical
+ *   lines (slang spins on `WCP select() failure` for tens of MB when the viewer closes early).
  * - Any framing error or unexpected exception in either direction: log, `destroyForcibly()` the real
  *   process and end the returned stream, so the platform sees an ordinary server exit.
  */
@@ -106,6 +108,9 @@ class LspTranscodingProcess(
         }
     }
 
+    // Built once: the platform polls stderr through this object; a fresh wrapper per call would lose line state.
+    private val errStream: InputStream = StderrRepeatCollapser(delegate.errorStream)
+
     init {
         val pump = Thread({ pumpStdout() }, "RTLume slang-server stdout transcoder")
         pump.isDaemon = true
@@ -152,7 +157,7 @@ class LspTranscodingProcess(
 
     override fun getInputStream(): InputStream = inStream
 
-    override fun getErrorStream(): InputStream = delegate.errorStream
+    override fun getErrorStream(): InputStream = errStream
 
     override fun waitFor(): Int = delegate.waitFor()
 

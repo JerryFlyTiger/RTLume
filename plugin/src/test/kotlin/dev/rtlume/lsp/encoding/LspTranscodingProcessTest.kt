@@ -4,6 +4,8 @@ import java.io.BufferedReader
 import java.io.IOException
 import java.io.InputStream
 import java.io.InputStreamReader
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.TimeUnit
 import junit.framework.TestCase
 
@@ -105,7 +107,20 @@ class LspTranscodingProcessTest : TestCase() {
         val p = wrap(real)
         var grandchild: Long = -1
         try {
-            grandchild = BufferedReader(InputStreamReader(p.errorStream)).readLine().trim().toLong()
+            // bounded read: a collapser that holds the first stderr line back must fail the test, not hang it
+            val pidLine = CompletableFuture<String?>()
+            Thread {
+                try {
+                    pidLine.complete(BufferedReader(InputStreamReader(p.errorStream)).readLine())
+                } catch (e: Throwable) {
+                    pidLine.completeExceptionally(e)
+                }
+            }.also { it.isDaemon = true }.start()
+            try {
+                grandchild = pidLine.get(10, TimeUnit.SECONDS)!!.trim().toLong()
+            } catch (_: TimeoutException) {
+                fail("no grandchild pid on stderr within 10 s: the collapser held the first line back")
+            }
             assertTrue("grandchild should be alive before the failure", ProcessHandle.of(grandchild).map { it.isAlive }.orElse(false))
             p.outputStream.write(framed("{}"))
             p.outputStream.flush()
@@ -118,6 +133,7 @@ class LspTranscodingProcessTest : TestCase() {
             assertFalse("grandchild $grandchild should have been killed", ProcessHandle.of(grandchild).map { it.isAlive }.orElse(false))
         } finally {
             if (grandchild > 0) ProcessHandle.of(grandchild).ifPresent { it.destroyForcibly() }
+            real.toHandle().descendants().forEach { it.destroyForcibly() }
         }
     }
 
@@ -171,13 +187,34 @@ class LspTranscodingProcessTest : TestCase() {
         }
     }
 
+    fun testW1StderrRepeatedLinesAreCollapsed() {
+        val real = start(
+            "/bin/sh", "-c",
+            "i=0; while [ \$i -lt 1000 ]; do echo 'WCP select() failure: Bad file descriptor' >&2; i=\$((i+1)); done; echo other >&2",
+        )
+        try {
+            val p = wrap(real)
+            assertSame(p.errorStream, p.errorStream)
+            val text = String(p.errorStream.readBytes(), Charsets.UTF_8)
+            assertEquals(
+                "WCP select() failure: Bad file descriptor\n" +
+                    "[RTLume] previous line repeated 999 more times\n" +
+                    "other\n",
+                text,
+            )
+            assertTrue(real.waitFor(10, TimeUnit.SECONDS))
+        } finally {
+            real.destroyForcibly()
+        }
+    }
+
     fun testDelegation() {
         val real = start("/bin/cat")
         val p = wrap(real)
         assertEquals(real.pid(), p.pid())
         assertEquals(real.pid(), p.toHandle().pid())
         assertTrue(p.isAlive)
-        assertSame(real.errorStream, p.errorStream)
+        assertNotSame(real.errorStream, p.errorStream) // wrapped, no longer the raw stream
         assertEquals(real.supportsNormalTermination(), p.supportsNormalTermination())
         assertFalse(p.waitFor(100, TimeUnit.MILLISECONDS))
         val exit = p.onExit()
