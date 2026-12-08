@@ -43,10 +43,11 @@ CLASSES=(
 )
 
 # Optional classes: Darkfield is a private repo, so CI cannot get darkfield-lsp
-# and this class is skipped entirely there. A missing report or an all-skipped
+# and these classes are skipped entirely there. A missing report or an all-skipped
 # run is only a note; failures or errors still count as errors.
 OPTIONAL_CLASSES=(
     dev.rtlume.lsp.RtlumeRealDarkfieldTest
+    dev.rtlume.run.waveform.RtlumeRealDarkfieldWcpSentinelTest
 )
 
 status=0

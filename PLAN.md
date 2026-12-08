@@ -8881,3 +8881,26 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ gate `logs/m33/S5a-gate-1.log` rc=0（7m38s）；check-real rc=0，`RtlumeRealSlangWcpSentinelTest` ran 4 of 4。commit、只 push 一次，看 CI。
 - ✅ CI run 47830910046 綠（`de7f913`）。**M33 S5a 完成。**
 - **接手點（2026-12-07 第五十二個 session 結束）**：S5a 完成。下一刀 S5b：真 darkfield 回歸（optional，CI skip），骨架 `RtlumeRealDarkfieldTest`（`lspChildProcesses()` 找 slang 子程序、SIGKILL 引發重啟，darkfield 有 `--slang-backoff-ms` 可縮短等待），驗證 STARTED 真的經 darkfield stderr 到外掛、哨兵回 FRESH、再開不 crash。注意 `build/src/darkfield-lsp` 是 2025-11-23 的建置，可能與原始碼有落差（`logs/m33/S5-survey.md`）。另一候選 (c)（greeting 窗口內關 viewer 時 stderr 狂印）仍在。也可考慮 M33 結案。沒有背景任務、沒有殘留程序。
+- 2026-12-07 第五十三個 session（/clear 後「請繼續」）：做 S5b。規格 `logs/m33/spec-S5b.md`：新類別 `RtlumeRealDarkfieldWcpSentinelTest`（CI skip，不進 check-real 清單）。T1＝darkfield 版的「斷線後再開 → fallback、不 crash」；T2＝SIGKILL slang 子程序 → 新 pid → 哨兵回 FRESH（同一個 client、同一個哨兵）→ 再開送出、不 crash。darkfield 底下 crash 不會讓 client 停，所以 crash 判斷改看 slang 子程序 pid 沒變。mutation Mr／Ms（拿掉 STARTED 重置／改字串，T2 紅）、Me（wcpGuard 一律 SEND，T1 紅，證明 pid 判斷有區分力）。
+  - implementer 已派（背景，不准 `git add`）。/clear 後通知不會到：看 `logs/m33/s5b-test-*.log` 三次 `rc=0`、`s5b-mut.log` 結尾有 cmp 就當已交件 → `git add -N` 新檔 → `git diff -- plugin > logs/m33/S5b.diff` → 冷讀第 1 輪（A1 起、M1 起），代存 `S5b-review1.md`。
+- ✅ S5b 交件（13 次呼叫）：`s5b-test-1..3` 三次 `rc=0`，`S5B-RAN` 每份 2 行（兩個測試都有跑，沒被 Assume 跳過）。實測：kill 後約 1008 ms 出現新 pid，再 6–8 ms 哨兵回 FRESH；第 2 則 opening 通知含 `(creating WCP)`。Mr、Ms 紅在 T2 等 FRESH；cmp／hash OK。
+  - Me 紅在 T1 等 fallback 逾時（`sentinel=FRESH`），沒走到 `assertSlangAlive`。推論：舊 slang abort → darkfield 重啟 → STARTED 把哨兵洗成 FRESH（只有 STARTED 會重置）。所以 pid 比對本身的區分力沒被證明，交冷讀判斷要不要補。
+  - 新檔已 `git add -N`，diff `logs/m33/S5b.diff`（621 行，未冷讀）。冷讀第 1 輪已派（A1 起、M1 起），代存 `S5b-review1.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ S5b 冷讀第 1 輪交差，原文代存 `logs/m33/S5b-review1.md`（A1–A12、M1–M15）。沒有擋 commit 的 bug。Me 的紅判定足夠當 T1 守衛（diag 的 `sentinel=FRESH`＋兩則 `(creating WCP)` 就是 crash→重啟的證據）。**第 1 批已 `git add plugin`。**
+  - 修（規格 `logs/m33/spec-S5b-fix1.md`）：A1（跑 M4：LINK_LOST 後補送 open，紅只能落在 `assertSlangAlive`）、A2（T1 補 `awaitOpeningNotifications(1)`，放 `assertSlangAlive` 之後）、A3（`a` 在第一次 open 前記、DEAD 後比對）、A4（FRESH 等待不吞 AssertionError）、A5（Assume 提前）、A6、A7、A10（加進 check-real 的 `OPTIONAL_CLASSES`）。mutation M4、M5、M1、M13、M14。
+  - 不修：A8（硬斷言保留）、A9（取捨）、A11、A12（LINKED／AWAITING 歸單元測試）。pid 子句本身黑箱不可單獨驗證（M12），記錄不追。
+  - 修復輪 1 已派新 implementer。/clear 後通知不會到：看 `s5b-fix1-test-*.log` 三次 `rc=0`、`s5b-fix1-mut.log` 結尾有 cmp → `git diff -- plugin dev > logs/m33/S5b-fix1.diff` → 冷讀第 2 輪（B1 起、M16 起，只給這批）。
+- ✅ S5b 修復輪 1 交件（約 20 次呼叫）：A2–A7、A10 都做了。`s5b-fix1-test-1..3` 三次 `rc=0`，checkreal 自測 50 passed。mutation M4（紅在 `assertSlangAlive`：`alive=false`、新 pid，A1 實證）、M5、M1、M13、M14 全照預期紅；cmp／hash OK。
+  - 第 2 批 diff `logs/m33/S5b-fix1.diff`（未冷讀）。冷讀第 2 輪已派（B1 起、M16 起），代存 `S5b-review2.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ S5b 冷讀第 2 輪交差，原文代存 `logs/m33/S5b-review2.md`（B1–B8、M16–M24b）。A2–A7、A10 都有修到，沒有新 bug。**第 2 批已 `git add plugin dev`。**
+  - 修（規格 `logs/m33/spec-S5b-fix2.md`）：B6（KDoc／註解）、B7（`waitFor` 改用 `pollUntil`、FRESH 期限常數）。mutation M16、M18–M22、M24a；B1 用 M23 實跑跳過路徑（環境變數指向不存在路徑＋對照組）。
+  - 不修：B3（OPTIONAL 清單不釘，可選）、B4（記錄時機黑箱不可觀測）、B8（只影響診斷訊息）。B2 由 M18／M19 證明走得到；A2 對「#622 修好後仍送第 2 次」的區分力現環境造不出來。
+  - 修復輪 2 已派新 implementer。/clear 後通知不會到：看 `s5b-fix2-test-*.log` 三次 `rc=0`、`s5b-fix2-mut.log` 結尾有 cmp → `git diff -- plugin dev > logs/m33/S5b-fix2.diff` → 冷讀第 3 輪（C1 起、M25 起，只給這批）。
+- ✅ S5b 修復輪 2 交件（約 12 次呼叫）：B6、B7 做了。`s5b-fix2-test-1..3` 三次 `rc=0`，自測 50 passed。mutation M16、M18–M22、M24a 全照預期紅，cmp OK。M23 跳過路徑：lsp／uvm 兩次 `rc=0`、0 行 `S5B-RAN`、2 行 `S5B-DONE`，對照組 2 行 `S5B-RAN`；暫存目錄沒增加。
+  - 第 3 批 diff `logs/m33/S5b-fix2.diff`（未冷讀）。**冷讀第 3 輪還沒派**（context 過 150K，留給新 session）。
+- **接手點（2026-12-07 第五十三個 session 結束）**：第 1、2 批已在 index；第 3 批（`logs/m33/S5b-fix2.diff`，69 行，B6 KDoc／註解＋B7 `waitFor` 改用 `pollUntil`）未 stage、未冷讀。下一步：派冷讀第 3 輪（只給 `S5b-fix2.diff`，C1 起、M25 起，前情給 `S5b-review1.md`、`S5b-review2.md`），代存 `S5b-review3.md` → 收斂後 `git add plugin dev` → `timeout 1800 ./dev/gate.sh > logs/m33/S5b-gate-1.log 2>&1; echo "rc=$?" >> …` → check-real → commit（`M33 S5b: real darkfield regression for the WCP sentinel reset`，PLAN.md 一起）→ 只 push 一次 → 看 CI（darkfield 類別在 CI 應全 skip）。沒有背景任務、沒有殘留程序。
+- 2026-12-08 第五十四個 session（/clear 後「請繼續」）：第 3 批確認＝`S5b-fix2.diff`。冷讀第 3 輪已派（C1 起、M25 起），代存 `S5b-review3.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ S5b 冷讀第 3 輪交差，原文代存 `logs/m33/S5b-review3.md`（C1–C3、M25–M28）。B6、B7 都修好，`pollUntil` 語意與舊 `waitFor` 一致（M18、M20 輸出實證）。**迴圈收斂，第 3 批已 `git add plugin dev`。**
+  - 不修（記錄理由）：C1（`pollUntil` KDoc 主從顛倒，純文字，改了反而多一批未冷讀程式碼）、C2（KDoc 沒提 `CONNECT == 1` 斷言，極低）、C3（兩處 30 秒等待各寫各的，不在 B7 範圍，無漂移風險）。
+  - mutation M25–M28 不跑：M25／M26 守的是測試輔助函式本身，M18、M20 已在重構後的碼上紅過；M27 的訊息文字無法用 mutation 自動證明（reviewer 自己註明）；M28 是 M20 的反向確認，reviewer 標可省。
+- ✅ S5b 閘門 `logs/m33/S5b-gate-1.log` rc=0；check-real `logs/m33/S5b-check-real.log` rc=0（`RtlumeRealDarkfieldWcpSentinelTest` 本機 2/2 有跑）。commit 後 push 一次、看 CI（darkfield 類別在 CI 應全 skip）。
