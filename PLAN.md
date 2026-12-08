@@ -8904,3 +8904,5 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 不修（記錄理由）：C1（`pollUntil` KDoc 主從顛倒，純文字，改了反而多一批未冷讀程式碼）、C2（KDoc 沒提 `CONNECT == 1` 斷言，極低）、C3（兩處 30 秒等待各寫各的，不在 B7 範圍，無漂移風險）。
   - mutation M25–M28 不跑：M25／M26 守的是測試輔助函式本身，M18、M20 已在重構後的碼上紅過；M27 的訊息文字無法用 mutation 自動證明（reviewer 自己註明）；M28 是 M20 的反向確認，reviewer 標可省。
 - ✅ S5b 閘門 `logs/m33/S5b-gate-1.log` rc=0；check-real `logs/m33/S5b-check-real.log` rc=0（`RtlumeRealDarkfieldWcpSentinelTest` 本機 2/2 有跑）。commit 後 push 一次、看 CI（darkfield 類別在 CI 應全 skip）。
+- ✅ S5b CI 綠（run 48050758858，commit `1c275db`）。
+- **接手點（2026-12-08 第五十四個 session 結束）**：S5b 完成。剩下的候選只有 (c)：greeting 窗口內關 viewer 時 slang 空轉約 2 秒、全速往 stderr 印 `WCP select() failure`，哨兵 `feed()` 逐字元 `@Synchronized` 要吃得下（`logs/m33/S4-review2.md` B3，讀碼推論，沒實測）。下一步：先實測 (c) 是否真的有問題；沒問題就 M33 結案。沒有背景任務、沒有殘留程序。
