@@ -1,5 +1,6 @@
 import org.jetbrains.intellij.platform.gradle.IntelliJPlatformType
 import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+import org.jetbrains.intellij.platform.gradle.tasks.PrepareSandboxTask
 import org.jetbrains.intellij.platform.gradle.tasks.VerifyPluginTask
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
@@ -105,6 +106,9 @@ sourceSets {
     }
 }
 
+// Vendored Surfer web build (bundled into the plugin zip / runIde sandbox, and fed to a test).
+val surferWebDir = rootProject.layout.projectDirectory.dir("third_party/surfer-web")
+
 tasks.test {
     // Print the full stack of a failing test into the console (and so into the gate log). build/test-results is
     // unreadable from the agent sandbox, so a flaky failure is otherwise left with only its one-line summary.
@@ -112,6 +116,14 @@ tasks.test {
         events("failed")
         exceptionFormat = TestExceptionFormat.FULL
     }
+}
+
+tasks.test {
+    // SurferVendoredDistTest feeds the real vendored Surfer build to SurferDistLocator. Missing property fails the test.
+    systemProperty("rtlume.test.vendoredSurferDir", surferWebDir.asFile.absolutePath)
+    inputs.files(fileTree(surferWebDir))
+        .withPropertyName("vendoredSurferDir")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }
 
 // RtlumeExternalProductResourceUrlsWiringTest reads these product files by relative path. Declare them
@@ -181,12 +193,20 @@ intellijPlatform {
     }
 }
 
-
-// Point runIde at the M31 Surfer build when it exists locally, so the embedded viewer finds a dist
-// without a packaged copy. Unit tests never use it (the test task is untouched).
-val localSurferDist = rootProject.layout.projectDirectory.dir("logs/m31/surfer-dist/pages_build").asFile
-if (localSurferDist.isDirectory) {
-    tasks.named<JavaExec>("runIde") {
-        systemProperty("rtlume.surfer.dist", localSurferDist.absolutePath)
+// Bundle the Surfer web build into the plugin as <plugin dir>/surfer/ (SurferDistLocator's third
+// layer). Only the zip's prepareSandbox and runIde's own prepareSandbox_runIde (the IDE Gradle plugin
+// registers a separate PrepareSandboxTask per run task; `from` is per task). prepareTestSandbox and
+// prepareUiTestingSandbox are deliberately left alone so unit tests keep seeing "no dist".
+// Files must stay byte-identical to upstream (SRI).
+val surferBundledSandboxTasks = setOf("prepareSandbox", "prepareSandbox_runIde")
+tasks.withType<PrepareSandboxTask>().matching { it.name in surferBundledSandboxTasks }.configureEach {
+    val indexHtml = surferWebDir.file("index.html").asFile
+    doFirst {
+        if (!indexHtml.isFile) {
+            throw GradleException("Surfer web build missing: $indexHtml (expected third_party/surfer-web/index.html)")
+        }
+    }
+    from(surferWebDir) {
+        into(pluginName.map { "$it/surfer" })
     }
 }

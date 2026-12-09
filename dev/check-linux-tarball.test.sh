@@ -13,7 +13,8 @@ trap 'rm -rf "$WORK"; exit 143' TERM
 
 # mode: ok | no-license | no-exec | bad-root | aarch64 | bad-os | fsnotifier-arm | java-arm |
 #       bad-launcher | bad-javapath | no-bundled | mac-residue | no-plugin-jar | no-theme-jar | empty-lib |
-#       no-fsnotifier | sh-not-exec | empty-license
+#       no-fsnotifier | sh-not-exec | empty-license | empty-surfer-license |
+#       nosurfer=<file name under surfer/> (that one file missing)
 make_tar() {
   python3 - "$1" "$2" <<'PY'
 import io, json, struct, sys, tarfile
@@ -53,6 +54,11 @@ for n in lic:
     if mode == "no-license" and n == "verible-LICENSE.txt":
         continue
     add("license/" + n, b"" if mode == "empty-license" and n == "verible-LICENSE.txt" else b"text\n")
+for n in ("LICENSE-EUPL-1.2.txt", "index.html", "surfer.js", "surfer_bg.wasm", "integration.js", "SOURCE.md", "SHA256SUMS"):
+    if mode == "nosurfer=" + n:
+        continue
+    empty = mode == "empty-surfer-license" and n == "LICENSE-EUPL-1.2.txt"
+    add("third-party-plugins/rtlume/surfer/" + n, b"" if empty else b"surfer\n")
 osname = "macOS" if mode == "bad-os" else "Linux"
 add("product-info.json", json.dumps({
     "name": "RTLume",
@@ -112,6 +118,11 @@ expect "empty lib/"          empty-lib  1 '^FAIL  missing: lib/\*\.jar' 1
 expect "no fsnotifier"       no-fsnotifier 1 '^FAIL  ELF check: bin/fsnotifier missing' 1
 expect "rtlume.sh not exec"  sh-not-exec 1 '^FAIL  no executable bit: bin/rtlume\.sh' 1
 expect "empty license file"  empty-license 1 '^FAIL  license/verible-LICENSE\.txt missing or empty' 1
+for n in LICENSE-EUPL-1.2.txt index.html surfer.js surfer_bg.wasm integration.js SOURCE.md SHA256SUMS; do
+  esc="${n//./\\.}"
+  expect "surfer/$n missing" "nosurfer=$n" 1 "^FAIL  third-party-plugins/rtlume/surfer/$esc missing" 1
+done
+expect "empty surfer license" empty-surfer-license 1 '^FAIL  third-party-plugins/rtlume/surfer/LICENSE-EUPL-1\.2\.txt missing or empty' 1
 
 # usage errors
 bash "$CHECK" >/dev/null 2>&1; rc=$?

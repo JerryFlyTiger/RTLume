@@ -140,6 +140,9 @@ if [ "${RTLUME_GATE_SELFTEST:-0}" != "1" ]; then
     # M7g-4: self-test of the linux tarball checker (fake tarballs, no downloads, a few seconds).
     echo "== check-linux-tarball self-test =="
     bash dev/check-linux-tarball.test.sh
+    # M34: self-test of the plugin zip checker (fake zips and repo root, a few seconds).
+    echo "== check-plugin-zip self-test =="
+    bash dev/check-plugin-zip.test.sh
     echo "== build-ide self-test =="
     bash dev/build-ide.test.sh
     echo "== check-real-server-tests self-test =="
@@ -162,10 +165,17 @@ echo "== JAVA_HOME=$JAVA_HOME =="
 # first exec (PLAN.md M9). Those log lines are kept locally for under a day, so on a
 # Darwin failure save the Gatekeeper lines since the gate started (not a fixed window,
 # which would miss the start of a long run), then exit with gradle's own exit code.
-# This is evidence gathering only: nothing here may change that exit code.
+# This is evidence gathering only: nothing in this block may change that exit code (the zip check's
+# own status is only used when gradle succeeded, see the end of the script).
 gate_started="$(date '+%Y-%m-%d %H:%M:%S')"
 gradle_status=0
 ./gradlew check verifyPlugin buildPlugin --stacktrace || gradle_status=$?
+# M34: the zip must carry the Surfer web build (and the test sandbox must not). Own variable: a
+# failing zip check is not a Gatekeeper symptom, so it must not trigger the syspolicyd evidence below.
+zip_status=0
+if [ "$gradle_status" -eq 0 ]; then
+    bash dev/check-plugin-zip.sh --require-test-sandbox || zip_status=$?
+fi
 if [ "$gradle_status" -ne 0 ] && [ "$(uname -s)" = "Darwin" ]; then
     gate_failures_dir="$REPO_ROOT/logs/gate-failures"
     # `if !` so a failing mkdir (e.g. `logs` is a file) skips the saving instead of
@@ -218,4 +228,6 @@ if [ "$gradle_status" -ne 0 ] && [ "$(uname -s)" = "Darwin" ]; then
     done <<<"$old_logs"
     fi
 fi
-exit "$gradle_status"
+# gradle's own exit code first, otherwise the zip check's.
+if [ "$gradle_status" -ne 0 ]; then exit "$gradle_status"; fi
+exit "$zip_status"

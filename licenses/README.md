@@ -1,5 +1,9 @@
 # licenses/
 
+Note: the Surfer web build's EUPL-1.2 text is not here and not in
+`Contents/license/`. It ships in the plugin directory as
+`surfer/LICENSE-EUPL-1.2.txt` (source: `third_party/surfer-web/`).
+
 Third-party license texts bundled into the packaged `RTLume.app` at
 `Contents/license/` (see `dev/stage-rtlume-bundle.sh` and
 `product/build/src/RTLumeProperties.kt`'s `copyAdditionalFiles`). Every file

@@ -8660,7 +8660,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 ### 之後的候選
 
 - 🔴 外部 Surfer 路徑的 slang-server crash 緩解（見 M32 結案）：關掉外部 Surfer 再開波形會 SIGABRT（上游 #622）。先用真的外部 Surfer 重現，再決定外掛端怎麼擋（例如斷線後不再送 `openWaveform`、通知重啟 server）。
-- 隨附內嵌 Surfer 的 wasm（M32 已完成內嵌，但不隨附 wasm，`rtlume.surfer.dist` 只在 runIde 設定）：EUPL-1.2 授權評估、wasm 取得方式、驗證 `SurferDistLocator` 第 3 層。產品要不要改 `runtimeDistribution = JCEF`：M32 測繪指出 262 的 JCEF 來自 jcef-plugin，這個前提可能不成立，RTLume.app 帶不帶 jcef-plugin 沒查。
+- ✅（M34 完成）隨附內嵌 Surfer 的 wasm（M32 已完成內嵌，但不隨附 wasm，`rtlume.surfer.dist` 只在 runIde 設定）：EUPL-1.2 授權評估、wasm 取得方式、驗證 `SurferDistLocator` 第 3 層。產品要不要改 `runtimeDistribution = JCEF`：M32 測繪指出 262 的 JCEF 來自 jcef-plugin，這個前提可能不成立，RTLume.app 帶不帶 jcef-plugin 沒查。
 - ~~FSM 狀態圖、schematic 視圖~~ → M23。
 - ~~FuseSoC `.core` / Bender 匯入~~ → M18。~~cocotb 測試整合~~ → M22。
 
@@ -8706,7 +8706,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 | LSP4IJ | EPL-2.0 | 備案 LSP 用戶端 | 只在 D3 改用時才需要 |
 | Icarus Verilog | GPL-2.0 | 模擬 | 只呼叫外部程式，不隨附 |
 | Verilator | LGPL-3.0 / Artistic-2.0 | 模擬、lint | 只呼叫外部程式 |
-| Surfer | EUPL-1.2 | 波形 | 外部程式；內嵌 wasm 目前不隨附（開發用系統屬性），隨附前再評估 |
+| Surfer | EUPL-1.2 | 波形 | 外部程式可選；隨附 web build（外掛 `surfer/`，含授權全文與 `SOURCE.md`，M34） |
 | corpus 內的 RTL | 各自不同 | 測試 | 逐一記錄 |
 
 ---
@@ -8936,3 +8936,46 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ S6 閘門 `logs/m33/S6-gate-1.log` rc=0；check-real `logs/m33/S6-check-real.log` rc=0（含 darkfield 兩類別真跑）。commit、只 push 一次，看 CI。
 - ✅ S6 CI 綠（run 48084187317，commit `a6777e9`）。**M33 S6 完成。候選 (a)–(c) 都已處理，M33 結案。**
 - **接手點（2026-12-08 第五十五個 session 結束）**：M33 結案。下一個里程碑尚未選定（看 PLAN.md 前段的路線圖）。沒有背景任務、沒有殘留程序。
+
+### M34 — 隨附內嵌 Surfer 的 wasm（2026-12-09 開工）
+
+使用者 2026-12-09 /clear 後說「請繼續」。M33 結案後「之後的候選」只剩這一項（M8 要有證據才做；公開發佈前的項目使用者決定延後）。
+
+- 目標：外掛 zip 帶 `<pluginPath>/surfer/`，使用者不設系統屬性也能用內嵌 Surfer（有 JCEF 的產品，例如 IU／PyCharm）。
+- 已知前提（見 M30、M31、M32 結案）：
+  - 現有 wasm：Surfer main `11bb2e3b`，pipeline 3022203966，job 17696952165，zip 在 `logs/m31/dl/`（11.8 MB，sha256 在 `logs/m31/artifact.sha256`）。`logs/` 被 gitignore，CI 拿不到。
+  - 上游沒有釘得住版本的 wasm 下載點（GitLab 產物 1 小時過期）。從原始碼建要走第三方建置閘門。
+  - EUPL-1.2 隨附義務：授權全文、著作權聲明、原始碼位置、標明授權人；不得用 Surfer 商標。
+  - RTLume.app 本機沒有建置產物，帶不帶 jcef-plugin 仍沒查（不擋這個里程碑：外掛在 IU／PyCharm 本來就有 JCEF）。
+- 第 1 步：派 surveyor 測繪打包、`SurferDistLocator` 第 3 層、`index.html` 改動發生在磁碟還是送出時、授權檔現況、CI 怎麼拿到 wasm。
+- ✅ 偵察交件，原文 `logs/m34/survey.md`。執行端已完成（第 3 層、送出時改寫 `index.html`），要補打包、wasm 來源、授權、產品授權清單。
+  - 坑：只能加在 `prepareSandbox`，不能進 `prepareTestSandbox`，否則 `testNoDistWithHost`、`RtlumeSurferPanelNoDistTest` 在本機會變。
+  - 只能用 `pages_build`（相對路徑）；`surfer_wasm` 那份是 `/dist/` 絕對路徑。M31 筆記寫 `/dist/` 指的是後者。
+  - `index.html` 帶 SRI，隨附檔必須逐位元組相同。
+- 決定（主對話）：wasm 來源＝把 6 個執行檔原封不動 commit 進 `third_party/surfer-web/`（wasm gzip 約 5 MB）。理由：本機是唯一副本、上游產物 1 小時過期、不必在 CI 跑第三方建置。附 `LICENSE-EUPL-1.2.txt`（上游 commit `11bb2e3b` 原文）、`SOURCE.md`、`SHA256SUMS`。
+- 留給公開發佈前（不擋 M34）：Surfer 的 Rust 依賴第三方聲明（MPL-2.0、OFL-1.1、Ubuntu-font 等，上游用 cargo-about），以及「送出時改寫 index.html」在 EUPL 下的解讀。
+- 規格 `logs/m34/spec-A.md`，implementer 已派（背景，不准 `git add`）。/clear 後通知不會到：看 `logs/m34/a-test-1..3.log` 三次 `rc=0`、`a-mut.log` 結尾有 `cmp OK` 就當已交件 → `git add -N` 新檔 → `git diff > logs/m34/A.diff`（不含 wasm 二進位）→ 冷讀第 1 輪（A1 起、M1 起）。
+- ✅ A 交件（約 22 次呼叫）：`a-build`、`a-check`、`a-test-1..3` 都 rc=0。mutation Ma–Md 全紅（Ma 同時讓 `testNoDistWithHost`、`RtlumeSurferPanelNoDistTest` 紅），cmp OK。沒跑 gate、沒跑 verifyPlugin。
+  - 偏離：test sandbox 在 repo 根 `.intellijPlatform/sandbox/...`；zip 的 `surfer/` 也帶 `SOURCE.md`、`SHA256SUMS`、LICENSE。
+  - 新檔已 `git add -N`，diff `logs/m34/A.diff`（513 行，不含二進位與授權全文）。冷讀第 1 輪已派（A1 起、M1 起），代存 `A-review1.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ A 冷讀第 1 輪交差，原文 `logs/m34/A-review1.md`（A1–A16、M1–M18）。**第 1 批已 `git add`。**
+  - 高：A1 `gate.test.sh` case 6 壞（沒有 stub check）；A2 `check-linux-tarball.test.sh` 壞；A3 產品 `RTLumeProperties.kt` 沒接 surfer 授權；A4 runIde 用的是 `prepareSandbox_runIde`，拿不到 `surfer/`。
+  - 決定（A3）：`product/build/` 在 deny 範圍，`git show` 繞法這次被 auto mode 擋，不繞。Surfer 授權不進 `Contents/license/`，以外掛目錄 `surfer/LICENSE-EUPL-1.2.txt` 為準；撤掉 `licenses/` 那份與 stage 清單，tarball 檢查改查外掛目錄。
+  - 修：A1、A2、A4、A5、A6、A7、A8、A9、A10、A11、A14、A16。規格 `logs/m34/spec-A-fix1-dev.md`、`spec-A-fix1-plugin.md`，兩個 implementer 平行（檔案不重疊）。
+  - 不修：A12（`.gitattributes` 在 Linux CI 不可觀測，check 的 sha256 已是事後防線）、A13（loopback 上多服務三個公開文字檔）、A15（實作者 mutation 覆蓋，新 mutation 補上）。
+  - /clear 後通知不會到：看 `f1d-*.log`、`f1p-test-1..3.log` 都 rc=0、`f1d-mut.log`／`f1p-mut.log` 結尾 `cmp OK` → `git diff > logs/m34/A-fix1.diff`（排除二進位）→ 冷讀第 2 輪（B1 起、M19 起）。
+- ✅ A 修復輪 1 兩個 implementer 都交件（各約 20 次呼叫）。
+  - dev：`f1d-zip-test`（20/20）、`f1d-tarball-test`（23/23）、`f1d-gate-test`（63/63）、`f1d-real-check` 都 rc=0；mutation N1、N2、N3a、N3b、N4、N5 全紅，cmp OK。偏離：N3 拆兩條（空 `SHA256SUMS` 先被「檔案空」擋）；黑名單改成雙向比對；self-test 接在 tarball 之後。`licenses/surfer-LICENSE-EUPL-1.2.txt` 已從工作樹刪（index 還有，`git add -A` 會帶走）。
+  - plugin：`f1p-build`、`f1p-test-1..3` rc=0；runIde sandbox 有 `surfer/`、test sandbox 沒有。mutation P1（只能 ls 觀測）、P2、P3、P4 全照預期，cmp OK。新測試 `SurferVendoredDistTest`（`locate(dir,null,null)` 只走 testOverride 層，因 `validated` 是 private）。`_runIdeBackend`／`_runIdeFrontend` 沒套。A14 的 `doFirst` 沒有實測。
+  - 第 2 批 diff `logs/m34/A-fix1.diff`（627 行，**未冷讀**，新檔已 `git add -N`）。
+- **接手點（2026-12-09 第五十六個 session，context 過 150K）**：派冷讀第 2 輪（只給 `A-fix1.diff`，B1 起、M19 起；前情給 `A-review1.md`，說明第 1 批已看過；特別請它看 `check-plugin-zip.sh` 重寫、`gate.sh` exit code、`SurferVendoredDistTest` 是否真走正式路徑）→ 代存 `A-review2.md` → 收斂後 `git add -A plugin dev README.md licenses` → `timeout 1800 ./dev/gate.sh > logs/m34/A-gate-1.log 2>&1; echo "rc=$?" >> …`（第一次實跑 verifyPlugin 對 `surfer/` 目錄的反應）→ 手動驗 runIde 真的走第 3 層開內嵌 Surfer（可選）→ commit（`M34 A: bundle the Surfer web build in the plugin zip`，PLAN.md 一起）→ 只 push 一次 → 看 CI。PLAN §7 表格 Surfer 那列（約 8709 行）要改成「隨附 web build（外掛 `surfer/`）」。沒有背景任務。
+- 2026-12-09 第五十七個 session：冷讀第 2 輪已派（只給 `A-fix1.diff`），代存 `logs/m34/A-review2.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ 冷讀第 2 輪交差，原文 `logs/m34/A-review2.md`（B1–B11、M19–M46）。沒有高嚴重度；三支 self-test 全綠。**第 2 批已 `git add`。**
+  - 修：B1（zip 檢查要求授權檔、非空）、B2、B3、B4、B6、B8、B9、B10、B11。規格 `spec-A-fix2-dev.md`、`spec-A-fix2-plugin.md`，兩個 implementer 平行（背景）。
+  - 不修：B5（runIde 任務名、`doFirst`、split mode 沒有自動化觀測；記錄）、B7（產品是否整棵複製 `plugin/`，等下次 Linux 真建置的 `check-linux-tarball`）、M24（gate 接 self-test 沒有 meta 測試）。
+  - /clear 後通知不會到：看 `f2d-*.log`、`f2p-test-1..2.log` 都 rc=0、`f2d-mut.log`／`f2p-mut.log` 結尾 `cmp OK` → `git diff > logs/m34/A-fix2.diff` → 冷讀第 3 輪（C1 起、M47 起；前情 `A-review1.md`、`A-review2.md`）。
+- ✅ 修復輪 2 兩個 implementer 都交件：`f2d-*` 四個 log、`f2p-test-1..2` 都 rc=0；Q1–Q8、R1–R2 全紅，cmp OK。plugin 那位的文字報告是空的（只回 placeholder），結論以 log 為準。第 3 批 diff `logs/m34/A-fix2.diff`（324 行，**未冷讀**），冷讀第 3 輪已派，代存 `A-review3.md`。/clear 後通知不會到：重派同範圍冷讀。
+- ✅ 冷讀第 3 輪交差，原文 `logs/m34/A-review3.md`（C1–C7、M47–M73）。全是低或 nit。**第 3 批已 `git add`。**
+  - 全部不修（最後一輪）：C1（`lib/*.jar` 接受目錄或 0 位元組；真 Gradle 輸出不會長這樣）、C2（兩條多餘防線無法單獨觀測）、C3（tarball 不查 favicon／manifest，缺了只多 404）、C4–C7 措辭與註解。
+  - 下一步：`timeout 1800 ./dev/gate.sh > logs/m34/A-gate-1.log 2>&1` → commit → push 一次 → CI。
+- ✅ 閘門 `logs/m34/A-gate-1.log` rc=0（verifyPlugin IU／PY 都 Compatible，`check-plugin-zip: all PASS`）。commit、只 push 一次，看 CI。runIde 手動驗第 3 層沒做（可選，留給之後）。

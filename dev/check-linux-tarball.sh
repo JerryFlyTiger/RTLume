@@ -7,7 +7,8 @@
 #
 # Layout expected (see PLAN.md "M7g"): single root dir rtlume/ with bin/rtlume (native launcher),
 # bin/rtlume.sh, bin/rtlume64.vmoptions, bin/rtlume.png, jbr/, lib/, license/, product-info.json,
-# third-party-plugins/rtlume/{lib/plugin-*.jar,bin/{slang-server,verible-verilog-format,
+# third-party-plugins/rtlume/{lib/plugin-*.jar,surfer/{LICENSE-EUPL-1.2.txt,index.html,surfer.js,
+# surfer_bg.wasm,integration.js,SOURCE.md,SHA256SUMS},bin/{slang-server,verible-verilog-format,
 # verible-verilog-lint}} and third-party-plugins/one-dark-theme/lib/*.jar.
 #
 # product-info.json has NO top-level os/arch fields: they live in launch[] entries
@@ -115,6 +116,10 @@ fi
 for n in intellij-community-LICENSE.txt intellij-community-NOTICE.txt one-dark-theme-LICENSE.txt \
          slang-server-LICENSE.txt slang-server-THIRD-PARTY.txt verible-LICENSE.txt verible-THIRD-PARTY.txt; do
   if [ -s "$R/license/$n" ]; then pass "license/$n"; else fail "license/$n missing or empty"; fi
+done
+# M34: the Surfer web build and its EUPL-1.2 text travel with the plugin directory, not license/.
+for n in LICENSE-EUPL-1.2.txt index.html surfer.js surfer_bg.wasm integration.js SOURCE.md SHA256SUMS; do
+  if [ -s "$R/third-party-plugins/rtlume/surfer/$n" ]; then pass "surfer/$n"; else fail "third-party-plugins/rtlume/surfer/$n missing or empty"; fi
 done
 
 # ---- 7. product-info.json ----------------------------------------------------------------------

@@ -43,9 +43,14 @@ the IntelliJ Platform's built-in LSP client; formatting and lint come from
   reruns just that test; it is disabled while a cocotb run is active in the
   same directory
 - Waveforms: opens Surfer through slang-server (WCP), otherwise an external
-  viewer — not yet verified end to end with a real Surfer. An embedded Surfer
-  tool window exists, but the Surfer web build is not bundled yet, so it is
-  only active in development runs; otherwise the external viewer is used
+  viewer — not yet verified end to end with a real Surfer. The plugin bundles
+  the Surfer web build (EUPL-1.2, see `third_party/surfer-web/SOURCE.md`) and
+  shows it in an embedded tool window in IDEs with JCEF. The external viewer is
+  used instead without JCEF, in external mode (the waveform viewer setting), on
+  Windows, with Darkfield, with a custom WCP command, or when the slang-server
+  config file cannot be read, when the bundled Surfer files are missing from
+  the plugin directory, or when the IDE's embedded browser is not supported on
+  this machine
 
 The RTLume IDE bundles slang-server and Verible. The plugin on its own looks
 them up in its settings, then on `PATH`.
@@ -106,7 +111,7 @@ bash dev/build-ide.sh
 Not bundled. RTLume uses them when they are installed:
 
 - [Icarus Verilog](https://github.com/steveicarus/iverilog) — simulation
-- [Surfer](https://surfer-project.org/) — waveform viewer (launched by slang-server)
+- [Surfer](https://surfer-project.org/) — external waveform viewer (launched by slang-server); the plugin already bundles a web build for the embedded viewer
 - [Verilator](https://www.veripool.org/verilator/) — lint and simulation
 - [Yosys](https://yosyshq.net/yosys/) — synthesis check
 - [Graphviz](https://graphviz.org/) — schematic and state machine diagrams (also needs Yosys)
@@ -118,6 +123,9 @@ RTLume is licensed under the [Apache License 2.0](LICENSE).
 
 The standalone IDE bundles third-party components under their own licenses:
 slang-server (MIT), Verible (Apache-2.0, plus BSD-style notices), the One Dark
-theme (ISC), and their dependencies — see `licenses/`, and inside the IDE
-`Contents/license/` (macOS app) or `license/` (Linux tarball). The IDE is
+theme (ISC), the Surfer web build (EUPL-1.2, `third_party/surfer-web/SOURCE.md`),
+and their dependencies — see `licenses/`, and inside the IDE
+`Contents/license/` (macOS app) or `license/` (Linux tarball). The full
+EUPL-1.2 text for Surfer is not in those places: it ships in the plugin
+directory as `surfer/LICENSE-EUPL-1.2.txt`. The IDE is
 built on IntelliJ Platform Community Edition (Apache-2.0). RTLume is not affiliated with or endorsed by JetBrains.

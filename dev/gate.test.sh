@@ -86,6 +86,10 @@ new_repo() {
     # gradlew records its start time, then sleeps 1s so a gate_started taken after gradle is visible.
     printf '#!/bin/sh\ndate "+%%Y-%%m-%%d %%H:%%M:%%S" > "%s"\nsleep 1\nexit %s\n' "$WORK/$1.gradle-start" "$2" > "$REPO/gradlew"
     chmod +x "$REPO/gradlew"
+    # gate.sh runs the zip checker after a green gradle; a stub whose exit code a case controls via
+    # ZIPCHECK_EXIT, leaving a marker (with its arguments) so a case can tell whether it ran.
+    printf '#!/bin/sh\necho "$@" > "%s"\nexit "${ZIPCHECK_EXIT:-0}"\n' "$WORK/$1.zipcheck-ran" > "$REPO/dev/check-plugin-zip.sh"
+    ZIPCHECK_MARKER="$WORK/$1.zipcheck-ran"
     GF="$REPO/logs/gate-failures"
     export STUB_LOG_ARGS="$WORK/$1.log-args"
     export STUB_TIMEOUT_ARGS="$WORK/$1.timeout-args"
@@ -225,6 +229,22 @@ run_gate "$NORMAL_PATH"
 check "11a fixture base hit -> gate exit 1" "$([ "$GATE_EXIT" = 1 ]; echo $?)" "got $GATE_EXIT: $(tail -3 "$GATE_OUT")"
 check "11b output names X.kt:" "$(grep -q 'X\.kt:' "$GATE_OUT"; echo $?)" "$(tail -3 "$GATE_OUT")"
 check "11c gradle was not called" "$([ ! -e "$GRADLE_START_FILE" ]; echo $?)" "gradle stub ran: $(cat "$GRADLE_START_FILE" 2>/dev/null)"
+
+# 12: gradle 0 + zip check non-zero -> gate non-zero (the check ran, with the sandbox flag), no syspolicyd evidence
+new_repo c12 0; ZIPCHECK_EXIT=5 run_gate "$NORMAL_PATH"
+check "12a gradle 0 + zip check 5 -> gate exit 5" "$([ "$GATE_EXIT" = 5 ]; echo $?)" "got $GATE_EXIT: $(tail -3 "$GATE_OUT")"
+check "12b zip check ran with --require-test-sandbox" "$(grep -q -- '--require-test-sandbox' "$ZIPCHECK_MARKER" 2>/dev/null; echo $?)" "marker: $(cat "$ZIPCHECK_MARKER" 2>/dev/null)"
+check "12c zip check failure leaves no syspolicyd log" "$([ "$(count_logs)" = 0 ] && ! grep -q 'syspolicyd' "$GATE_OUT"; echo $?)" "$(tail -3 "$GATE_OUT")"
+
+# 13: gradle non-zero -> the zip check is not executed, gate exit is gradle's even if the check would fail
+new_repo c13 7; ZIPCHECK_EXIT=5 run_gate "$NORMAL_PATH"
+check "13a gradle 7 -> gate exit 7" "$([ "$GATE_EXIT" = 7 ]; echo $?)" "got $GATE_EXIT: $(tail -3 "$GATE_OUT")"
+check "13b zip check not executed after a gradle failure" "$([ ! -e "$ZIPCHECK_MARKER" ]; echo $?)" "marker: $(cat "$ZIPCHECK_MARKER" 2>/dev/null)"
+
+# 14: gradle 0 + zip check 0 -> the check ran and the gate is green
+new_repo c14 0; run_gate "$NORMAL_PATH"
+check "14a gradle 0 + zip check 0 -> gate exit 0" "$([ "$GATE_EXIT" = 0 ]; echo $?)" "got $GATE_EXIT: $(tail -3 "$GATE_OUT")"
+check "14b zip check was executed" "$([ -e "$ZIPCHECK_MARKER" ]; echo $?)" "no marker"
 
 echo "gate.test: $PASS passed, $FAIL failed"
 [ "$FAIL" = 0 ]
