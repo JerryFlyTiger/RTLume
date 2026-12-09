@@ -8659,7 +8659,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 
 ### 之後的候選
 
-- 🔴 外部 Surfer 路徑的 slang-server crash 緩解（見 M32 結案）：關掉外部 Surfer 再開波形會 SIGABRT（上游 #622）。先用真的外部 Surfer 重現，再決定外掛端怎麼擋（例如斷線後不再送 `openWaveform`、通知重啟 server）。
+- ✅（M33 完成）外部 Surfer 路徑的 slang-server crash 緩解（見 M32 結案）：關掉外部 Surfer 再開波形會 SIGABRT（上游 #622）。先用真的外部 Surfer 重現，再決定外掛端怎麼擋（例如斷線後不再送 `openWaveform`、通知重啟 server）。
 - ✅（M34 完成）隨附內嵌 Surfer 的 wasm（M32 已完成內嵌，但不隨附 wasm，`rtlume.surfer.dist` 只在 runIde 設定）：EUPL-1.2 授權評估、wasm 取得方式、驗證 `SurferDistLocator` 第 3 層。產品要不要改 `runtimeDistribution = JCEF`：M32 測繪指出 262 的 JCEF 來自 jcef-plugin，這個前提可能不成立，RTLume.app 帶不帶 jcef-plugin 沒查。
 - ~~FSM 狀態圖、schematic 視圖~~ → M23。
 - ~~FuseSoC `.core` / Bender 匯入~~ → M18。~~cocotb 測試整合~~ → M22。
@@ -8981,3 +8981,12 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ 閘門 `logs/m34/A-gate-1.log` rc=0（verifyPlugin IU／PY 都 Compatible，`check-plugin-zip: all PASS`）。commit、只 push 一次，看 CI。runIde 手動驗第 3 層沒做（可選，留給之後）。
 - ✅ CI 綠（run 48289583225，commit `1ec2513`）。**M34 結案。**
 - **接手點（2026-12-09 第五十七個 session 結束）**：M34 結案。下一個里程碑尚未選定（看路線圖；候選含外部 Surfer 的 slang-server crash 緩解）。可選的後續：runIde 手動驗內嵌 Surfer 走第 3 層；下次 Linux 真建置看 `check-linux-tarball` 是否過（B7）。沒有背景任務、沒有殘留程序。
+- 2026-12-09 第五十八個 session（/clear 後「請繼續」）：查證「之後的候選」已全部完成（第一項其實是 M33，清單沒更新，已改成 ✅）。剩下的只有：M8（要有證據才做）、公開發佈前項目（使用者 2026-10-01 決定延後）、M34 的可選手動驗證。下一個方向要使用者選。
+- ✅ 2026-12-09 runIde 手動驗內嵌 Surfer 走第 3 層（使用者指示做）：
+  - runIde JVM 參數沒有 `-Drtlume.surfer.dist`，`testOverride` 只有測試會設，所以能用的只剩第 3 層 `<pluginPath>/surfer`。
+  - 在 `counter.vcd` 分頁執行 Open Waveform → RTLume Waveform 面板開出內嵌 Surfer，idea.log 有 `VCD file loaded`、`WaveBodyLoaded`。截圖 `logs/m34/runide/s2.png`。
+  - 本機伺服器送出的 `surfer_bg.wasm`、`surfer.js` sha256，與 `plugins_runIde/RTLume/surfer/` 和 `third_party/surfer-web/SHA256SUMS` 三者一致。
+  - 這證實 `PathManager.getJarPathForClass` 在真的 IDE 裡回傳 `<plugin>/lib/` 下的 jar（A-review2 說唯一沒自動化的環節）。
+  - 已知、不處理：Surfer console 有 `failed to create thread pool`（wasm 不支援多執行緒，M32 就有）。
+  - IDE 以 `kill -TERM` 關閉，沒有殘留程序。
+- **接手點（2026-12-09 第五十八個 session 結束）**：M34 的可選驗證做完。剩下的只有 B7（下次 Linux 真建置看 `check-linux-tarball`）。下一個里程碑要使用者選。沒有背景任務、沒有殘留程序。
