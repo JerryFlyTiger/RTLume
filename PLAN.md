@@ -9005,3 +9005,12 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 2026-12-09 磁碟剩 49 GiB（89% 用量），夠一次建置，但偏緊。
   - 建置會被 auto mode 擋，要使用者用 `!` 跑（memory: project-auto-mode-blocks-external-builds）。
 - 第 1 步：派 surveyor 測繪「從零重建」的完整步驟，並嘗試從原始碼靜態回答四項。原文代存 `logs/m35/survey.md`。
+- ✅ 偵察交件，原文 `logs/m35/survey.md`（47 次呼叫）。舊建置 log 備份到 `logs/m35/old-m7b`、`old-m7b-linux`。
+  - 第 1 項（smRunner）靜態答案：**有**。2026-09-29 mac 建置 log 產出 `platform-testRunner-plugin/lib/modules/intellij.platform.smRunner.jar`；之後 `product/` 沒改。
+  - 第 3 項（jcef-plugin）靜態答案：**有**，mac／linux 兩份 log 都產出 jcef-plugin 並下載 JCEF 原生套件。PLAN:3419-3425、7540「產品不含 JCEF、要改 runtimeDistribution」的舊判斷作廢。
+  - 第 2 項（`surfer/` 進不進產品）：讀不到 `product/build/src/RTLumeProperties.kt`（deny），未知。README 說整棵複製，PLAN:2302 說只有 `{lib,bin}`。linux 建置結尾的 `check-linux-tarball` 會判定；mac 沒有對應檢查，要手動 `ls`。
+  - 第 4 項（授權）：`Contents/license/` 沒涵蓋 RTLume 自己的 LICENSE、JCEF/CEF、Surfer 的 Rust 依賴（後者 M34 已延到發佈前）。要實機 `ls`。
+  - 建置快取也不在了，是全冷建置（約 50 分鐘、8–9 GB 下載）。
+  - smoke-ide 的 SEVERE 白名單是 M7f 時代的，新功能可能讓 check 10 紅，要看內容判斷。
+  - 手動驗收前要把 `~/Library/Application Support/RTLume/RTLume2026.2` 搬走，驗完搬回。
+- 2026-12-09：主對話在背景 clone intellij-community 與 android（`idea/2026.2.3`），log `logs/m35/clone-*.log`。
