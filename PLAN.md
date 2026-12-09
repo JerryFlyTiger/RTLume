@@ -8990,3 +8990,18 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 已知、不處理：Surfer console 有 `failed to create thread pool`（wasm 不支援多執行緒，M32 就有）。
   - IDE 以 `kill -TERM` 關閉，沒有殘留程序。
 - **接手點（2026-12-09 第五十八個 session 結束）**：M34 的可選驗證做完。剩下的只有 B7（下次 Linux 真建置看 `check-linux-tarball`）。下一個里程碑要使用者選。沒有背景任務、沒有殘留程序。
+
+### M35 — 重建 RTLume.app，驗掉累積的「下次建置必驗」（2026-12-09 開工）
+
+使用者 2026-12-09 選定（主對話推薦）。目的：M22 之後產品一直沒重建，外掛改了十幾個里程碑，獨立 IDE 是否還能用沒人知道。
+
+- 要驗的四項：
+  1. 🔴 產品帶不帶 `smRunner`／`testRunner`（M22 B1a F4；外掛硬相依，沒帶整個外掛載不起來）。
+  2. 🟡 `check-linux-tarball` 是否過，產品是否整棵複製 `plugin/` 含 `surfer/`（M34 B7）。
+  3. 🟡 產品帶不帶 jcef-plugin（內嵌 Surfer 面板要 JCEF）。
+  4. 🟢 `Contents/license/` 是否涵蓋所有隨附元件（發佈前清單）。
+- 已知前提：
+  - `~/Developer/intellij-community` 已不在本機，要重 clone。M7a 量過：下載約 8 GB、磁碟峰值 28.6 GiB。
+  - 2026-12-09 磁碟剩 49 GiB（89% 用量），夠一次建置，但偏緊。
+  - 建置會被 auto mode 擋，要使用者用 `!` 跑（memory: project-auto-mode-blocks-external-builds）。
+- 第 1 步：派 surveyor 測繪「從零重建」的完整步驟，並嘗試從原始碼靜態回答四項。原文代存 `logs/m35/survey.md`。
