@@ -8979,3 +8979,5 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 全部不修（最後一輪）：C1（`lib/*.jar` 接受目錄或 0 位元組；真 Gradle 輸出不會長這樣）、C2（兩條多餘防線無法單獨觀測）、C3（tarball 不查 favicon／manifest，缺了只多 404）、C4–C7 措辭與註解。
   - 下一步：`timeout 1800 ./dev/gate.sh > logs/m34/A-gate-1.log 2>&1` → commit → push 一次 → CI。
 - ✅ 閘門 `logs/m34/A-gate-1.log` rc=0（verifyPlugin IU／PY 都 Compatible，`check-plugin-zip: all PASS`）。commit、只 push 一次，看 CI。runIde 手動驗第 3 層沒做（可選，留給之後）。
+- ✅ CI 綠（run 48289583225，commit `1ec2513`）。**M34 結案。**
+- **接手點（2026-12-09 第五十七個 session 結束）**：M34 結案。下一個里程碑尚未選定（看路線圖；候選含外部 Surfer 的 slang-server crash 緩解）。可選的後續：runIde 手動驗內嵌 Surfer 走第 3 層；下次 Linux 真建置看 `check-linux-tarball` 是否過（B7）。沒有背景任務、沒有殘留程序。
