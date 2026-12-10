@@ -9043,3 +9043,9 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 第 3 項 ✅：`dist.mac.aarch64/plugins/jcef-plugin/`（318 MB，含 Chromium Embedded Framework）。
   - 第 4 項 🟡：`license/` 有 intellij-community、one-dark、slang-server、verible；`third-party-libraries.json` 有 JCEF（BSD 3-Clause）。缺 RTLume 自己的 LICENSE 檔、CEF/Chromium 本身的授權文字。Surfer 的授權放在 `surfer/` 裡，不在 `license/`。照 M34 的決定延到發佈前。
   - 接著跑 `dev/smoke-ide.sh`，log `logs/m35/smoke-ide.log`。
+- ✅ smoke 第 1 輪（`logs/m35/smoke-ide.log`）：12 過 2 敗。敗的是 check 4／3b：外掛從 M10（`1608d85`）起印 `starting LSP server (position transcoding): …`，腳本還在比對平台預設字樣 `starting LSP server: …`。check 5、6 通過，產品本身沒問題。
+  - 修：`dev/smoke-ide.sh` 與 `dev/smoke-ide-linux.sh` 的 check 4 改成 `starting LSP server( \(position transcoding\))?: .*third-party-plugins/rtlume/bin/slang-server`，失敗訊息與註解一起改。
+  - 冷讀 2 輪：第 1 輪 F1（linux 腳本漏改）、F2（失敗訊息）、F3（註解）都修了。第 2 輪沒有要改的；O1（選用群組讓「轉碼沒生效」也過 check 4）不修，轉碼由 `RtlumeRealServerPositionEncodingTest` 守。
+  - 主對話 mutation：舊 pattern 對新字樣不命中；拿掉 `?` 後舊字樣不命中；兩支腳本該行逐字相同。
+  - smoke 第 2 輪（`logs/m35/smoke-ide-2.log`）：**14 過 0 敗**，rc=0。
+- **M35 結案。** 留給發佈前：授權清單（RTLume 自己的 LICENSE、CEF／Chromium 授權全文），linux 建置與 `check-linux-tarball`、`smoke-ide-linux.sh` 沒實跑。

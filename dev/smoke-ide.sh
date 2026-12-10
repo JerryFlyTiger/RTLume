@@ -287,11 +287,13 @@ else
 fi
 
 # ---- check 4: LSP started from the bundled path ----------------------------------------------
-if wait_for_log 120 "starting LSP server: .*third-party-plugins/rtlume/bin/slang-server" "$IDE_LOG"; then
+# Since M10 RtlumeLspClientDescriptor logs "starting LSP server (position transcoding): <cmd>";
+# the optional group also matches the platform's default "starting LSP server: <cmd>" wording.
+if wait_for_log 120 "starting LSP server( \(position transcoding\))?: .*third-party-plugins/rtlume/bin/slang-server" "$IDE_LOG"; then
   pass 4 "LSP started from bundled path (idea.log)"
   pass 3b "RTLume plugin loaded (its LspClientDescriptor started the LSP server)"
 else
-  fail 4 "no 'starting LSP server: .../third-party-plugins/rtlume/bin/slang-server' in $IDE_LOG within 120s"
+  fail 4 "no 'starting LSP server[ (position transcoding)]: .../third-party-plugins/rtlume/bin/slang-server' in $IDE_LOG within 120s"
   fail 3b "cannot confirm RTLume plugin loaded (LSP never started)"
 fi
 
