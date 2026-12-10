@@ -9014,3 +9014,4 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - smoke-ide 的 SEVERE 白名單是 M7f 時代的，新功能可能讓 check 10 紅，要看內容判斷。
   - 手動驗收前要把 `~/Library/Application Support/RTLume/RTLume2026.2` 搬走，驗完搬回。
 - 2026-12-09：主對話在背景 clone intellij-community 與 android（`idea/2026.2.3`），log `logs/m35/clone-*.log`。
+- ✅ 第 2 項靜態答案：**會整棵複製**。使用者用 `!` 印出 `RTLumeProperties.kt:256-269`、`:371-384`：`copyRtlumeFiles` 呼叫 `copyDirectoryRecursively(out/rtlume-bundle/plugin, <home>/third-party-plugins/rtlume)`，用 `Files.walk` 複製每個檔案，沒有篩選；stage 也是 `cp -R` 整棵。所以 `surfer/` 會進 mac 與 linux 產品。PLAN:2302 的 `{lib,bin}` 說法不精確。實機仍要 `ls` 確認。
