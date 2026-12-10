@@ -9034,3 +9034,6 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 背景執行：`timeout -k 60 86400 caffeinate -i bash logs/m35/clone-resumable.sh > logs/m35/clone-resumable.log`。腳本可以重跑，會沿用已抓的部分。
   - 磁碟剩 40 GiB（12-09 是 49），建置峰值約 32 GiB。
   - **接手點**：看 `logs/m35/clone-resumable.log` 尾巴。有 `ALL DONE` 就請使用者跑 `bash dev/build-ide.sh`。中斷了就重跑同一行。
+- ✅ 2026-12-10 換網路後 clone 完成（20:38，`ALL DONE`、exit 0）：新網路 GitHub 約 1.3 MB/秒。intellij-community `idea/2026.2.3` HEAD `8062c061`（3.0 GB）；android HEAD `f6325a5b`（932 MB）；`.community.root.marker` 在。ic 共 3 輪約 35 分鐘，android 約 8 分鐘。磁碟剩 36 GiB（建置峰值約 32 GiB，很緊）。沒有殘留程序。
+  - 腳本小缺陷（不修）：`split` 預設後綴兩碼，最多 676 個分批檔，ic 第一輪只抓了一半，第二輪補齊。之後要重用就加 `-a 4`。
+  - **接手點**：請使用者在自己的 Terminal 跑 `bash dev/build-ide.sh`（auto mode 會擋），驗收看 `logs/m7b/m7a-metrics.txt`，再驗 M35 四項。
