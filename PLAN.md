@@ -9037,3 +9037,9 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ 2026-12-10 換網路後 clone 完成（20:38，`ALL DONE`、exit 0）：新網路 GitHub 約 1.3 MB/秒。intellij-community `idea/2026.2.3` HEAD `8062c061`（3.0 GB）；android HEAD `f6325a5b`（932 MB）；`.community.root.marker` 在。ic 共 3 輪約 35 分鐘，android 約 8 分鐘。磁碟剩 36 GiB（建置峰值約 32 GiB，很緊）。沒有殘留程序。
   - 腳本小缺陷（不修）：`split` 預設後綴兩碼，最多 676 個分批檔，ic 第一輪只抓了一半，第二輪補齊。之後要重用就加 `-a 4`。
   - **接手點**：請使用者在自己的 Terminal 跑 `bash dev/build-ide.sh`（auto mode 會擋），驗收看 `logs/m7b/m7a-metrics.txt`，再驗 M35 四項。
+- ✅ 2026-12-10 使用者跑完 `bash dev/build-ide.sh`：mac 建置 `EXIT_CODE=0`，2653 秒（0.74 小時）。dmg 459 MiB（`out/rtlume/artifacts/rtlume-262.10968.SNAPSHOT-aarch64.dmg`）。磁碟最低剩 11.24 GiB，建完剩 95 GiB。
+  - 第 1 項 ✅：`dist.all/plugins/platform-testRunner-plugin/lib/modules/` 有 `intellij.platform.smRunner.jar`、`intellij.platform.testRunner.jar`；content-report 的 bundled-plugins.yaml 也列出。
+  - 第 2 項 mac ✅：`dist.mac.aarch64/third-party-plugins/rtlume/` 有 `bin`、`lib`、`surfer/`（含 wasm、LICENSE-EUPL-1.2.txt、SHA256SUMS）。linux 沒建，`check-linux-tarball` 沒跑。
+  - 第 3 項 ✅：`dist.mac.aarch64/plugins/jcef-plugin/`（318 MB，含 Chromium Embedded Framework）。
+  - 第 4 項 🟡：`license/` 有 intellij-community、one-dark、slang-server、verible；`third-party-libraries.json` 有 JCEF（BSD 3-Clause）。缺 RTLume 自己的 LICENSE 檔、CEF/Chromium 本身的授權文字。Surfer 的授權放在 `surfer/` 裡，不在 `license/`。照 M34 的決定延到發佈前。
+  - 接著跑 `dev/smoke-ide.sh`，log `logs/m35/smoke-ide.log`。
