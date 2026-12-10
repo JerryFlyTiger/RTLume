@@ -9025,3 +9025,5 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 腳本 `logs/m35/clone-watchdog.sh`：每個 clone 上限 16 小時，log 10 分鐘沒長就砍；外層 `caffeinate -i` 防睡眠、`timeout -k 60 64800`。
   - 結尾印 `.community.root.marker`、兩個 HEAD、`du`、`df`。進度看 `logs/m35/clone-ic.log`、`clone-android.log` 最後一行。
   - clone 完成後：請使用者跑 `bash dev/build-ide.sh`（在自己的 Terminal 跑較保險），驗收看 `logs/m7b/m7a-metrics.txt`。
+- ⛔ 2026-12-10 19:30 隔夜 clone 失敗：約 4 分鐘、20%（14 MiB）時連線被重置（`curl 56 Recv failure: Operation timed out`，rc=128）。不是卡住，是斷線。git clone 不能續傳，斷一次就從 0 開始，在這個網路下跑不完。沒有殘留程序，`~/Developer/intellij-community` 沒建出來。
+  - **接手點**：等網路恢復（GitHub clone 要有每秒數 MB、不斷線）再跑 `bash logs/m35/clone-watchdog.sh`（外層包 `timeout -k 60 64800 caffeinate -i`）。現在不重試。
