@@ -9028,3 +9028,9 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ⛔ 2026-12-10 19:30 隔夜 clone 失敗：約 4 分鐘、20%（14 MiB）時連線被重置（`curl 56 Recv failure: Operation timed out`，rc=128）。不是卡住，是斷線。git clone 不能續傳，斷一次就從 0 開始，在這個網路下跑不完。沒有殘留程序，`~/Developer/intellij-community` 沒建出來。
   - **接手點**：等網路恢復（GitHub clone 要有每秒數 MB、不斷線）再跑 `bash logs/m35/clone-watchdog.sh`（外層包 `timeout -k 60 64800 caffeinate -i`）。現在不重試。
 - 2026-12-10 /clear 後「請繼續」：重量網路。git clone 約 70–87 KiB/秒（60 秒 3.2 MiB），Cloudflare 約 1.9 MB/秒，codeload 回 429。跟前一次一樣慢，不重試。接手點不變。
+- 2026-12-10 使用者說「繼續 M35」。重量：GitHub 約 100 KiB/秒、45 秒內又斷一次。改用**可續傳的 clone**：`logs/m35/clone-resumable.sh`。
+  - 做法：先 `--filter=blob:none --no-checkout --depth 1` 只抓 commit 與目錄結構（ic 約 62K 物件、11 MB），失敗就整段重來。再把缺的 blob 每 200 個一批 `git fetch --stdin` 抓，抓完的批次保留，斷線只損失一批。全部抓齊才 `GIT_NO_LAZY_FETCH=1 git reset --hard HEAD`。
+  - 已在 scratchpad 用 `octocat/Spoon-Knife` 試過：分批抓、checkout、重跑沿用都正常。
+  - 背景執行：`timeout -k 60 86400 caffeinate -i bash logs/m35/clone-resumable.sh > logs/m35/clone-resumable.log`。腳本可以重跑，會沿用已抓的部分。
+  - 磁碟剩 40 GiB（12-09 是 49），建置峰值約 32 GiB。
+  - **接手點**：看 `logs/m35/clone-resumable.log` 尾巴。有 `ALL DONE` 就請使用者跑 `bash dev/build-ide.sh`。中斷了就重跑同一行。
