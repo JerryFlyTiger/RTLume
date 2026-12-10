@@ -9015,3 +9015,9 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 手動驗收前要把 `~/Library/Application Support/RTLume/RTLume2026.2` 搬走，驗完搬回。
 - 2026-12-09：主對話在背景 clone intellij-community 與 android（`idea/2026.2.3`），log `logs/m35/clone-*.log`。
 - ✅ 第 2 項靜態答案：**會整棵複製**。使用者用 `!` 印出 `RTLumeProperties.kt:256-269`、`:371-384`：`copyRtlumeFiles` 呼叫 `copyDirectoryRecursively(out/rtlume-bundle/plugin, <home>/third-party-plugins/rtlume)`，用 `Files.walk` 複製每個檔案，沒有篩選；stage 也是 `cp -R` 整棵。所以 `surfer/` 會進 mac 與 linux 產品。PLAN:2302 的 `{lib,bin}` 說法不精確。實機仍要 `ls` 確認。
+- ⛔ 2026-12-10 clone 卡在網路：
+  - 第一次 clone（2026-12-09 晚）掛了 22.5 小時，目錄都沒建出來；`timeout 1800`（沒有 `-k`）沒砍掉它。已手動砍掉。
+  - 重試（`--progress`、`timeout -k 30 2400`）：GitHub 只有約 50 KiB/秒，2.1 GB 要 12 小時以上。上次是 61 秒。已砍掉、刪掉半成品，沒有殘留程序。
+  - 同時量測：JetBrains cache-redirector 約 0.96 MB/秒、Cloudflare 約 2.4 MB/秒、GitHub codeload 12 秒內 0 位元組。
+  - 結論：等網路恢復再做。建置本身還要下載 8–9 GB，1 MB/秒要 2.5 小時以上，m7a 的 3 小時逾時會很危險。
+  - **接手點**：網路正常後（GitHub 有每秒數 MB），重跑 `logs/m35/` 那兩行 clone（指令見 `logs/m35/survey.md` 1.6 第 1、2 步，加 `--progress` 和 `timeout -k`），再請使用者跑 `bash dev/build-ide.sh`。
