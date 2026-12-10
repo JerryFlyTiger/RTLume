@@ -9021,3 +9021,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 同時量測：JetBrains cache-redirector 約 0.96 MB/秒、Cloudflare 約 2.4 MB/秒、GitHub codeload 12 秒內 0 位元組。
   - 結論：等網路恢復再做。建置本身還要下載 8–9 GB，1 MB/秒要 2.5 小時以上，m7a 的 3 小時逾時會很危險。
   - **接手點**：網路正常後（GitHub 有每秒數 MB），重跑 `logs/m35/` 那兩行 clone（指令見 `logs/m35/survey.md` 1.6 第 1、2 步，加 `--progress` 和 `timeout -k`），再請使用者跑 `bash dev/build-ide.sh`。
+- 2026-12-10 使用者說「繼續 M35」。網路仍慢（GitHub clone 約 60 KiB/秒、Cloudflare 約 1.9 MB/秒）。主對話決定照樣在背景 clone，預估一晚：
+  - 腳本 `logs/m35/clone-watchdog.sh`：每個 clone 上限 16 小時，log 10 分鐘沒長就砍；外層 `caffeinate -i` 防睡眠、`timeout -k 60 64800`。
+  - 結尾印 `.community.root.marker`、兩個 HEAD、`du`、`df`。進度看 `logs/m35/clone-ic.log`、`clone-android.log` 最後一行。
+  - clone 完成後：請使用者跑 `bash dev/build-ide.sh`（在自己的 Terminal 跑較保險），驗收看 `logs/m7b/m7a-metrics.txt`。
