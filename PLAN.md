@@ -8656,6 +8656,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅（M35 驗過）下次建 RTLume.app 時必驗（M22 B1a F4）：外掛對 `intellij.platform.smRunner` 是硬相依，產品若沒帶 smRunner／testRunner，整個 RTLume 外掛載不起來。開 `.app` 看外掛狀態 loaded、跑一次 cocotb 設定出測試樹。
 - 🟡 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。M35 實機看過：缺 RTLume 自己的 LICENSE、CEF／Chromium 授權全文；Surfer 授權在外掛 `surfer/` 裡。
 - 🟡 linux 產品沒實建過（M34 B7、M35）：`check-linux-tarball`、`smoke-ide-linux.sh` 都沒跑。
+- 🟡 下次真建置時看（M37）：`plugins/jcef-plugin/jcef/` 有沒有 CEF 的 `LICENSE*`／Chromium `credits*`；`jbr/legal/` 在不在；`license/launcher-third-party-libraries.html` 有沒有帶；`third-party-plugins/rtlume/LICENSE` 在不在。
 - ✅ portTypes 上游 issue：已送出 https://github.com/hudson-trading/slang-server/issues/555。2026-10-01 維護者回覆願意收 PR；2026-10-04 決定先不送（理由見 M2 inlay hint 那段）。2026-10-20 上游以 PR #556 修好並關閉 #555，尚未出版（v0.3.1 不含）。
 
 ### 之後的候選
@@ -9083,3 +9084,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 商標聚合站（Justia、markinton、uspto.report）：沒有 RTLUME 的申請或註冊。相近的有 LUME（多筆，第 9 類多為死案或待審，貨品不是開發工具）、HYPERLUME、LITELUME（燈具）等。
   - GitHub 另有兩個同名 repo：`KawtharAlg/rtlume`（右到左語系檢查）、`hosseinahmadi-expert/rtlume-firefox-extension`（AI 聊天的 RTL/LTR 修正）。這裡的 RTL 是 right-to-left，和硬體 RTL 無關；不是商標，但搜尋結果會混在一起。
   - USPTO 官方 API 用 POST 查詢回 MethodNotAllowed。官方資料庫（USPTO Trademark Search、台灣智慧局商標檢索）都是要瀏覽器的頁面，還沒查。
+- ✅ A 偵察交件，原文 `logs/m37/survey.md`（23 次呼叫）。決定（主對話）：
+  - RTLume LICENSE 放進**外掛 zip 根目錄**（`RTLume/LICENSE`），寫法照 Surfer（`plugin/build.gradle.kts:196-212` 的 `PrepareSandboxTask`）。產品整棵複製外掛目錄，所以 `third-party-plugins/rtlume/LICENSE` 會自動有。不動 `product/build/`（權限擋住）、不動 preflight check 16。
+  - 驗證：`dev/check-plugin-zip.sh` 加檢查 zip 內 `RTLume/LICENSE` 與 repo `LICENSE` 逐位元組相同；`dev/check-linux-tarball.sh` 加檢查 `third-party-plugins/rtlume/LICENSE`；兩支 `.test.sh` 補 fixture 與一個缺檔模式。
+  - 文件：`licenses/README.md` 開頭加一則 note（照 Surfer 那則）；根目錄 `README.md` License 段落補外掛 LICENSE 與 JCEF。
+  - CEF／Chromium：跟上游 IDEA Community 一致，只列在 `third-party-libraries`（`CommunityLibraryLicenses.kt:671-673`），不寫程式。surveyor 信心約 75%。剩下的不確定移到「公開發佈前」清單：下次真建置 `ls plugins/jcef-plugin/jcef/` 找 `LICENSE*`／`credits*`、`ls jbr/legal/`、確認 `license/launcher-third-party-libraries.html` 有帶。
