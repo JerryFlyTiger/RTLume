@@ -9110,3 +9110,20 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ gate（`logs/m37/gate-1.log`）rc=0。M37 A commit。
 - **接手點（2026-12-11）**：M37 A 完成並 commit。剩 B（商標）：USPTO Trademark Search、台灣智慧局商標檢索要用瀏覽器查，等使用者把 Chrome 擴充功能連上。沒有背景任務。
 - ⏸ 2026-12-11 使用者決定 B 不做（嫌麻煩）。理由：repo private、初查沒找到衝突、沒有要註冊。官方資料庫查詢留在「公開發佈前」清單的「商標查詢」那項。**M37 結案（A 完成，B 延後）。**
+
+### M38 — 公開給大家試用（2026-12-11 開工）
+
+使用者 2026-12-11 決定：「我公開給大家用用看好了」。
+
+- 發佈形式（主對話決定）：先發**外掛 zip**（GitHub Release，使用者裝進自己的 IntelliJ IDEA／PyCharm），不發 RTLume.app。理由：`.dmg` 沒簽章一般使用者裝不起來、要全冷建置；外掛 zip 不需要簽章，`buildPlugin`＋`check-plugin-zip` 已在 gate 裡。Marketplace 之後再說。
+- 公開前自查（主對話，2026-12-11）：
+  - 歷史裡沒有 token／私鑰樣式字串。
+  - 274 個 commit 的作者 email 是 使用者的 outlook 信箱，公開後任何人可見。另 2 個是測試用 `tester@example.com`。
+  - 歷史裡 61 處 `/Users/jerrychen` 路徑（只洩漏帳號名稱）。
+  - 最大 blob：`surfer_bg.wasm` 15.6 MB；PLAN.md 每版約 1.5 MB，`.git` 共 172 MB。
+  - `logs/` 被 gitignore，但 `logs/m37/survey.md` 被追蹤。
+- 擋公開的事：
+  1. 作者 email 與歷史怎麼處理 → 等使用者決定。
+  2. Surfer wasm 的 Rust 依賴第三方聲明（M34 留下）→ 已派 agent 查。
+  3. README 安裝說明（從 Release 裝外掛 zip）。
+- 決定（使用者 2026-12-11）：**改寫歷史後公開**。用 `git filter-branch --env-filter` 把 使用者的 outlook 信箱 換成 `21275009+JerryFlyTiger@users.noreply.github.com`（`git-filter-repo` 沒裝，不另裝），保留完整歷史與 PLAN.md，force push 後才改 public。改寫前備份 `~/My_Projects/RTLume-backup-pre-rewrite.git`（mirror）。repo 層 `user.email` 改成 noreply，之後的 commit 不再帶 outlook 信箱。`/Users/jerrychen` 路徑不處理（只有帳號名稱）。
