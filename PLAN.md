@@ -9069,3 +9069,12 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - **接手點**：等使用者跑完第 1 步，看 `logs/m7b-linux/m7a-metrics.txt` 與建置輸出結尾的 check-linux-tarball 結果。
 - ⏸ 2026-12-11 使用者決定不做（不想再佔磁碟空間）。理由：mac 與 linux 共用 `copyRtlumeFiles`，mac 已驗；repo private、沒有 Linux 使用者。延到公開發佈前，「公開發佈前」清單已有「linux 產品沒實建過」一項。**M36 結案（未執行）。**
 - 2026-12-11 使用者同意瘦身，刪掉：`~/Library/Caches/JetBrains/MonorepoBazel`、`monorepo-bazel-cache`（Bazel 快取約 15 GB，目錄是唯讀，要先 `chmod -R u+w`）、`~/Developer/intellij-community/out/`（含 M35 的 `.dmg`）、`logs/m31`／`logs/m32` 裡 10 MB 以上的實驗產物。磁碟剩餘 96 → 114 GiB。intellij-community clone（4.0 GB）與 `~/.gradle` 保留。**下次建 IDE 是全冷建置**（約 45 分鐘、下載 8–9 GB），手上也沒有建好的 RTLume.app。
+
+### M37 — 公開前的授權檔與商標查詢（2026-12-11 開工）
+
+使用者 2026-12-11 要求（「公開發佈前」清單裡兩項免費的）。
+
+- A. 授權檔：產品 `Contents/license/` 補 RTLume 自己的 LICENSE（repo 根目錄，Apache-2.0），以及 CEF／Chromium 該附的授權。mac 與 linux 都要。
+  - 前提：`out/` 與 Bazel 快取已在 2026-12-11 刪掉，真建置驗收是全冷建置。先只做靜態（preflight）驗證，真建置留到發佈前。
+  - 第 1 步：派 surveyor 測繪（要改哪些檔、jcef-plugin 本身帶了哪些授權）。原文代存 `logs/m37/survey.md`。
+- B. 商標查詢：USPTO、台灣智慧局，名稱「RTLume」。主對話用瀏覽器查，結果記在這裡。
