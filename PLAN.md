@@ -9068,3 +9068,4 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - smoke-ide-linux 的 check 4 已在 M35 改成接受 `(position transcoding)` 字樣，但沒在 Linux 實跑過。
 - **接手點**：等使用者跑完第 1 步，看 `logs/m7b-linux/m7a-metrics.txt` 與建置輸出結尾的 check-linux-tarball 結果。
 - ⏸ 2026-12-11 使用者決定不做（不想再佔磁碟空間）。理由：mac 與 linux 共用 `copyRtlumeFiles`，mac 已驗；repo private、沒有 Linux 使用者。延到公開發佈前，「公開發佈前」清單已有「linux 產品沒實建過」一項。**M36 結案（未執行）。**
+- 2026-12-11 使用者同意瘦身，刪掉：`~/Library/Caches/JetBrains/MonorepoBazel`、`monorepo-bazel-cache`（Bazel 快取約 15 GB，目錄是唯讀，要先 `chmod -R u+w`）、`~/Developer/intellij-community/out/`（含 M35 的 `.dmg`）、`logs/m31`／`logs/m32` 裡 10 MB 以上的實驗產物。磁碟剩餘 96 → 114 GiB。intellij-community clone（4.0 GB）與 `~/.gradle` 保留。**下次建 IDE 是全冷建置**（約 45 分鐘、下載 8–9 GB），手上也沒有建好的 RTLume.app。
