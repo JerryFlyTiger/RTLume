@@ -8649,14 +8649,18 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - 只在找到 slang-server 做不到的具體缺口時才做。例：沒有 server 或沒有 filelist 時也要能導覽。
 - 若做：Grammar-Kit，只解析 design unit 外殼、port、instance；遵守第 2 節 PSI 規則。
 
-### 公開發佈前（2026-10-01 使用者決定延後，repo 目前 private）
+### 公開發佈前（2026-10-01 使用者決定延後；2026-12-12 repo 已公開）
 
-- 🟡 macOS 簽章＋公證：需要使用者本人申請 Apple Developer Program（年費 99 美元）。沒簽章的 `.dmg` 在新版 macOS 上一般使用者裝不起來。
-- 🟡 商標查詢：USPTO、台灣智慧財產局商標檢索（都免費）。沒衝突就先不註冊，確定商業化再說。M37 B 初查（網頁搜尋、商標聚合站）沒找到 RTLume；官方資料庫還沒查。
+> **定位（2026-12-12 使用者同意）**：RTLume 是 side project。只發外掛（GitHub Release 的 zip），**不打算散布獨立 IDE**。
+> 外掛照常開發、視情況發新版。`product/` 與 IDE 建置腳本保留，自己建來用可以，但不上傳 Release。
+> 下面標 ⏸ 的項目只在「發佈 IDE」時才需要，現在**不做**，不要當成待辦。商標查詢也不做（不註冊，初查無衝突）。
+
+- ⏸ macOS 簽章＋公證：需要使用者本人申請 Apple Developer Program（年費 99 美元）。沒簽章的 `.dmg` 在新版 macOS 上一般使用者裝不起來。
+- ⏸ 商標查詢：USPTO、台灣智慧財產局商標檢索（都免費）。沒衝突就先不註冊，確定商業化再說。M37 B 初查（網頁搜尋、商標聚合站）沒找到 RTLume；官方資料庫還沒查。
 - ✅（M35 驗過）下次建 RTLume.app 時必驗（M22 B1a F4）：外掛對 `intellij.platform.smRunner` 是硬相依，產品若沒帶 smRunner／testRunner，整個 RTLume 外掛載不起來。開 `.app` 看外掛狀態 loaded、跑一次 cocotb 設定出測試樹。
-- 🟡 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。M35 實機看過：缺 RTLume 自己的 LICENSE、CEF／Chromium 授權全文；Surfer 授權在外掛 `surfer/` 裡。
-- 🟡 linux 產品沒實建過（M34 B7、M35）：`check-linux-tarball`、`smoke-ide-linux.sh` 都沒跑。
-- 🟡 下次真建置時看（M37）：`plugins/jcef-plugin/jcef/` 有沒有 CEF 的 `LICENSE*`／Chromium `credits*`；`jbr/legal/` 在不在；`license/launcher-third-party-libraries.html` 有沒有帶；`third-party-plugins/rtlume/LICENSE` 在不在；`Contents/license/third-party-libraries.json` 在不在（README 寫了這個路徑，M37 C1）。CEF／Chromium 授權確認後，改 README License 段落的「still to be confirmed before release」（M37 B6）。
+- ⏸ 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。M35 實機看過：缺 RTLume 自己的 LICENSE、CEF／Chromium 授權全文；Surfer 授權在外掛 `surfer/` 裡。
+- ⏸ linux 產品沒實建過（M34 B7、M35）：`check-linux-tarball`、`smoke-ide-linux.sh` 都沒跑。
+- ⏸ 下次真建置時看（M37）：`plugins/jcef-plugin/jcef/` 有沒有 CEF 的 `LICENSE*`／Chromium `credits*`；`jbr/legal/` 在不在；`license/launcher-third-party-libraries.html` 有沒有帶；`third-party-plugins/rtlume/LICENSE` 在不在；`Contents/license/third-party-libraries.json` 在不在（README 寫了這個路徑，M37 C1）。CEF／Chromium 授權確認後，改 README License 段落的「still to be confirmed before release」（M37 B6）。
 - ✅ portTypes 上游 issue：已送出 https://github.com/hudson-trading/slang-server/issues/555。2026-10-01 維護者回覆願意收 PR；2026-10-04 決定先不送（理由見 M2 inlay hint 那段）。2026-10-20 上游以 PR #556 修好並關閉 #555，尚未出版（v0.3.1 不含）。
 
 ### 之後的候選
