@@ -9067,3 +9067,4 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - Linux 建置會把 mac 的 `.dmg` 搬到 `out/rtlume-kept/`，不會刪。
   - smoke-ide-linux 的 check 4 已在 M35 改成接受 `(position transcoding)` 字樣，但沒在 Linux 實跑過。
 - **接手點**：等使用者跑完第 1 步，看 `logs/m7b-linux/m7a-metrics.txt` 與建置輸出結尾的 check-linux-tarball 結果。
+- ⏸ 2026-12-11 使用者決定不做（不想再佔磁碟空間）。理由：mac 與 linux 共用 `copyRtlumeFiles`，mac 已驗；repo private、沒有 Linux 使用者。延到公開發佈前，「公開發佈前」清單已有「linux 產品沒實建過」一項。**M36 結案（未執行）。**
