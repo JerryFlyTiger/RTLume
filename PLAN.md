@@ -9078,3 +9078,8 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 前提：`out/` 與 Bazel 快取已在 2026-12-11 刪掉，真建置驗收是全冷建置。先只做靜態（preflight）驗證，真建置留到發佈前。
   - 第 1 步：派 surveyor 測繪（要改哪些檔、jcef-plugin 本身帶了哪些授權）。原文代存 `logs/m37/survey.md`。
 - B. 商標查詢：USPTO、台灣智慧局，名稱「RTLume」。主對話用瀏覽器查，結果記在這裡。
+- B 初查（2026-12-11，Chrome 擴充功能沒連線，改用網頁搜尋與 `gh`）：
+  - 網頁搜尋「RTLume」：沒有任何結果。
+  - 商標聚合站（Justia、markinton、uspto.report）：沒有 RTLUME 的申請或註冊。相近的有 LUME（多筆，第 9 類多為死案或待審，貨品不是開發工具）、HYPERLUME、LITELUME（燈具）等。
+  - GitHub 另有兩個同名 repo：`KawtharAlg/rtlume`（右到左語系檢查）、`hosseinahmadi-expert/rtlume-firefox-extension`（AI 聊天的 RTL/LTR 修正）。這裡的 RTL 是 right-to-left，和硬體 RTL 無關；不是商標，但搜尋結果會混在一起。
+  - USPTO 官方 API 用 POST 查詢回 MethodNotAllowed。官方資料庫（USPTO Trademark Search、台灣智慧局商標檢索）都是要瀏覽器的頁面，還沒查。
