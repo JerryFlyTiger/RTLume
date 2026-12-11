@@ -9156,5 +9156,5 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - **接手點**：問使用者後 `gh repo edit --visibility public --accept-visibility-change-consequences`。公開後確認 README 連結、Release 頁可匿名開啟；刪備份 `~/My_Projects/RTLume-backup-pre-rewrite.git`。
 - 2026-12-12 使用者問「一開始的規劃是這樣嗎」：主對話承認「只發外掛 zip」是自己決定、沒先問；原規劃的「公開發佈前」清單（簽章、商標、IDE 授權核對、Linux 建置）都還沒做，那些是給 IDE 發佈用的。使用者問設 private 的原因：PLAN 沒記錄；RTLume 是 Apache-2.0，商業規劃只在 Darkfield。使用者決定公開。
 - ✅ 2026-12-12 `gh repo edit --visibility public`。匿名開 repo 首頁、Release 頁、zip 下載都回 200。**M38 結案。**
-  - 備份 `~/My_Projects/RTLume-backup-pre-rewrite.git`（含舊 email）還在，要不要刪由使用者決定。
+  - 備份 `~/My_Projects/RTLume-backup-pre-rewrite.git`（含舊 email）2026-12-12 使用者同意後已刪除。
   - 之後散布 IDE（含 smoke-linux 的 prerelease）就是公開散布，「公開發佈前」清單的 IDE 項目仍有效。
