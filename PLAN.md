@@ -8652,7 +8652,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 ### 公開發佈前（2026-10-01 使用者決定延後，repo 目前 private）
 
 - 🟡 macOS 簽章＋公證：需要使用者本人申請 Apple Developer Program（年費 99 美元）。沒簽章的 `.dmg` 在新版 macOS 上一般使用者裝不起來。
-- 🟡 商標查詢：USPTO、台灣智慧財產局商標檢索（都免費）。沒衝突就先不註冊，確定商業化再說。
+- 🟡 商標查詢：USPTO、台灣智慧財產局商標檢索（都免費）。沒衝突就先不註冊，確定商業化再說。M37 B 初查（網頁搜尋、商標聚合站）沒找到 RTLume；官方資料庫還沒查。
 - ✅（M35 驗過）下次建 RTLume.app 時必驗（M22 B1a F4）：外掛對 `intellij.platform.smRunner` 是硬相依，產品若沒帶 smRunner／testRunner，整個 RTLume 外掛載不起來。開 `.app` 看外掛狀態 loaded、跑一次 cocotb 設定出測試樹。
 - 🟡 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。M35 實機看過：缺 RTLume 自己的 LICENSE、CEF／Chromium 授權全文；Surfer 授權在外掛 `surfer/` 裡。
 - 🟡 linux 產品沒實建過（M34 B7、M35）：`check-linux-tarball`、`smoke-ide-linux.sh` 都沒跑。
@@ -9109,3 +9109,4 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅ mutation（主對話，`logs/m37/mutation.log`）：A1–A5、M9（zip）、B2、B3、B5、B6、M3、M7、M16、M18（tarball）共 14 條全紅，還原後 cmp OK。Gradle 的 M13／M14 由 gate 的 `buildPlugin`＋`check-plugin-zip` 涵蓋，不另做。
 - ✅ gate（`logs/m37/gate-1.log`）rc=0。M37 A commit。
 - **接手點（2026-12-11）**：M37 A 完成並 commit。剩 B（商標）：USPTO Trademark Search、台灣智慧局商標檢索要用瀏覽器查，等使用者把 Chrome 擴充功能連上。沒有背景任務。
+- ⏸ 2026-12-11 使用者決定 B 不做（嫌麻煩）。理由：repo private、初查沒找到衝突、沒有要註冊。官方資料庫查詢留在「公開發佈前」清單的「商標查詢」那項。**M37 結案（A 完成，B 延後）。**
