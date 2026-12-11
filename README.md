@@ -127,5 +127,11 @@ theme (ISC), the Surfer web build (EUPL-1.2, `third_party/surfer-web/SOURCE.md`)
 and their dependencies — see `licenses/`, and inside the IDE
 `Contents/license/` (macOS app) or `license/` (Linux tarball). The full
 EUPL-1.2 text for Surfer is not in those places: it ships in the plugin
-directory as `surfer/LICENSE-EUPL-1.2.txt`. The IDE is
+directory as `surfer/LICENSE-EUPL-1.2.txt`. RTLume's own `LICENSE` ships at
+the root of the plugin zip (`RTLume/LICENSE`) and, inside the IDE, as
+`RTLume.app/Contents/third-party-plugins/rtlume/LICENSE` (macOS) or
+`third-party-plugins/rtlume/LICENSE` (Linux tarball). The embedded browser is JCEF,
+shipped with the IntelliJ Platform's jcef-plugin; its java-cef library (BSD-3-Clause) is listed in the IDE's
+`third-party-libraries.json` (seen in `Contents/license/` of the macOS app). That BSD-3-Clause entry covers java-cef only: the licenses of the
+CEF / Chromium native packages are still to be confirmed before release. The IDE is
 built on IntelliJ Platform Community Edition (Apache-2.0). RTLume is not affiliated with or endorsed by JetBrains.

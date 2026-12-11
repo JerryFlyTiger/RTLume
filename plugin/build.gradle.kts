@@ -198,8 +198,8 @@ intellijPlatform {
 // registers a separate PrepareSandboxTask per run task; `from` is per task). prepareTestSandbox and
 // prepareUiTestingSandbox are deliberately left alone so unit tests keep seeing "no dist".
 // Files must stay byte-identical to upstream (SRI).
-val surferBundledSandboxTasks = setOf("prepareSandbox", "prepareSandbox_runIde")
-tasks.withType<PrepareSandboxTask>().matching { it.name in surferBundledSandboxTasks }.configureEach {
+val bundledSandboxTasks = setOf("prepareSandbox", "prepareSandbox_runIde")
+tasks.withType<PrepareSandboxTask>().matching { it.name in bundledSandboxTasks }.configureEach {
     val indexHtml = surferWebDir.file("index.html").asFile
     doFirst {
         if (!indexHtml.isFile) {
@@ -208,5 +208,21 @@ tasks.withType<PrepareSandboxTask>().matching { it.name in surferBundledSandboxT
     }
     from(surferWebDir) {
         into(pluginName.map { "$it/surfer" })
+    }
+}
+
+// RTLume's own Apache-2.0 text travels in the plugin directory as <plugin dir>/LICENSE (repo root LICENSE).
+// The plugin zip (and so a Marketplace upload) carries it, and the standalone IDE product copies the whole
+// plugin directory to third-party-plugins/rtlume/, so it arrives there too with no product-side change.
+// Same task set as Surfer above: not the test sandboxes.
+tasks.withType<PrepareSandboxTask>().matching { it.name in bundledSandboxTasks }.configureEach {
+    val rtlumeLicenseFile = rootProject.layout.projectDirectory.file("LICENSE").asFile
+    doFirst {
+        if (!rtlumeLicenseFile.isFile) {
+            throw GradleException("RTLume LICENSE missing: $rtlumeLicenseFile (expected at the repo root)")
+        }
+    }
+    from(rtlumeLicenseFile) {
+        into(pluginName)
     }
 }

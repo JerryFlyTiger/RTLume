@@ -4,10 +4,11 @@
 #
 # Usage: dev/check-linux-tarball.sh <path-to.tar.gz>
 # Exit:  0 all checks passed, 1 at least one FAIL, 2 bad usage.
+# RTLUME_REPO_ROOT overrides the repo root (for dev/check-linux-tarball.test.sh).
 #
 # Layout expected (see PLAN.md "M7g"): single root dir rtlume/ with bin/rtlume (native launcher),
 # bin/rtlume.sh, bin/rtlume64.vmoptions, bin/rtlume.png, jbr/, lib/, license/, product-info.json,
-# third-party-plugins/rtlume/{lib/plugin-*.jar,surfer/{LICENSE-EUPL-1.2.txt,index.html,surfer.js,
+# third-party-plugins/rtlume/{LICENSE,lib/plugin-*.jar,surfer/{LICENSE-EUPL-1.2.txt,index.html,surfer.js,
 # surfer_bg.wasm,integration.js,SOURCE.md,SHA256SUMS},bin/{slang-server,verible-verilog-format,
 # verible-verilog-lint}} and third-party-plugins/one-dark-theme/lib/*.jar.
 #
@@ -121,6 +122,19 @@ done
 for n in LICENSE-EUPL-1.2.txt index.html surfer.js surfer_bg.wasm integration.js SOURCE.md SHA256SUMS; do
   if [ -s "$R/third-party-plugins/rtlume/surfer/$n" ]; then pass "surfer/$n"; else fail "third-party-plugins/rtlume/surfer/$n missing or empty"; fi
 done
+
+# M37: RTLume's own LICENSE sits in the plugin directory (copied there with the whole plugin dir).
+RTL_LIC="$R/third-party-plugins/rtlume/LICENSE"
+REPO_LIC="${RTLUME_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}/LICENSE"
+if [ ! -f "$REPO_LIC" ]; then
+  fail "repo LICENSE missing: $REPO_LIC (cannot compare)"
+elif [ ! -s "$RTL_LIC" ]; then
+  fail "third-party-plugins/rtlume/LICENSE missing or empty"
+elif ! cmp -s "$RTL_LIC" "$REPO_LIC"; then
+  fail "third-party-plugins/rtlume/LICENSE differs from repo LICENSE"
+else
+  pass "third-party-plugins/rtlume/LICENSE"
+fi
 
 # ---- 7. product-info.json ----------------------------------------------------------------------
 if [ -f "$R/product-info.json" ]; then

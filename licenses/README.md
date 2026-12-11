@@ -4,6 +4,12 @@ Note: the Surfer web build's EUPL-1.2 text is not here and not in
 `Contents/license/`. It ships in the plugin directory as
 `surfer/LICENSE-EUPL-1.2.txt` (source: `third_party/surfer-web/`).
 
+Note: RTLume's own Apache-2.0 `LICENSE` is not here and not in
+`Contents/license/` either. It ships in the plugin directory as `LICENSE`
+(`RTLume.app/Contents/third-party-plugins/rtlume/LICENSE` in the macOS app,
+`third-party-plugins/rtlume/LICENSE` in the Linux tarball; source: the repo root
+`LICENSE`).
+
 Third-party license texts bundled into the packaged `RTLume.app` at
 `Contents/license/` (see `dev/stage-rtlume-bundle.sh` and
 `product/build/src/RTLumeProperties.kt`'s `copyAdditionalFiles`). Every file

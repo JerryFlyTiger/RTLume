@@ -3,6 +3,8 @@
 # real binaries) and checks the exit code of the checker for one passing and several broken shapes.
 # Usage: dev/check-linux-tarball.test.sh
 set -u -o pipefail
+# Cases inherit the environment; only the repo-LICENSE-missing case sets this on purpose.
+unset RTLUME_REPO_ROOT
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 CHECK="$HERE/check-linux-tarball.sh"
@@ -14,11 +16,15 @@ trap 'rm -rf "$WORK"; exit 143' TERM
 # mode: ok | no-license | no-exec | bad-root | aarch64 | bad-os | fsnotifier-arm | java-arm |
 #       bad-launcher | bad-javapath | no-bundled | mac-residue | no-plugin-jar | no-theme-jar | empty-lib |
 #       no-fsnotifier | sh-not-exec | empty-license | empty-surfer-license |
+#       no-rtlume-license | bad-rtlume-license | empty-rtlume-license |
 #       nosurfer=<file name under surfer/> (that one file missing)
 make_tar() {
-  python3 - "$1" "$2" <<'PY'
-import io, json, struct, sys, tarfile
+  RTLUME_TEST_REPO_ROOT="$HERE/.." python3 - "$1" "$2" <<'PY'
+import io, json, os, struct, sys, tarfile
 out, mode = sys.argv[1], sys.argv[2]
+# the checker compares against the repo LICENSE when it exists, so the fixture carries the real one
+with open(os.path.join(os.environ["RTLUME_TEST_REPO_ROOT"], "LICENSE"), "rb") as fh:
+    repo_license = fh.read()
 
 def elf(machine):
     ident = b"\x7fELF" + bytes([2, 1, 1, 0]) + bytes(8)
@@ -59,6 +65,8 @@ for n in ("LICENSE-EUPL-1.2.txt", "index.html", "surfer.js", "surfer_bg.wasm", "
         continue
     empty = mode == "empty-surfer-license" and n == "LICENSE-EUPL-1.2.txt"
     add("third-party-plugins/rtlume/surfer/" + n, b"" if empty else b"surfer\n")
+if mode != "no-rtlume-license":
+    add("third-party-plugins/rtlume/LICENSE", b"not the licence\n" if mode == "bad-rtlume-license" else (b"" if mode == "empty-rtlume-license" else repo_license))
 osname = "macOS" if mode == "bad-os" else "Linux"
 add("product-info.json", json.dumps({
     "name": "RTLume",
@@ -123,6 +131,17 @@ for n in LICENSE-EUPL-1.2.txt index.html surfer.js surfer_bg.wasm integration.js
   expect "surfer/$n missing" "nosurfer=$n" 1 "^FAIL  third-party-plugins/rtlume/surfer/$esc missing" 1
 done
 expect "empty surfer license" empty-surfer-license 1 '^FAIL  third-party-plugins/rtlume/surfer/LICENSE-EUPL-1\.2\.txt missing or empty' 1
+expect "no rtlume LICENSE"   no-rtlume-license 1 '^FAIL  third-party-plugins/rtlume/LICENSE missing or empty' 1
+expect "rtlume LICENSE differs" bad-rtlume-license 1 '^FAIL  third-party-plugins/rtlume/LICENSE differs from repo LICENSE' 1
+expect "rtlume LICENSE empty" empty-rtlume-license 1 '^FAIL  third-party-plugins/rtlume/LICENSE missing or empty' 1
+# repo LICENSE missing (checker pointed at an empty repo root) must FAIL, not skip the comparison
+make_tar "$WORK/ok-nolic.tar.gz" ok && mkdir -p "$WORK/emptyrepo"
+RTLUME_REPO_ROOT="$WORK/emptyrepo" bash "$CHECK" "$WORK/ok-nolic.tar.gz" > "$WORK/nolic.log" 2>&1; rc=$?
+if [ "$rc" -eq 1 ] && grep -Eq '^FAIL  repo LICENSE missing: ' "$WORK/nolic.log" && grep -Eq ' 1 failed$' "$WORK/nolic.log"; then
+  echo "PASS  repo LICENSE missing (exit $rc)"; PASS=$((PASS + 1))
+else
+  echo "FAIL  repo LICENSE missing: exit $rc"; grep '^FAIL' "$WORK/nolic.log" | head -5; tail -1 "$WORK/nolic.log"; FAIL=$((FAIL + 1))
+fi
 
 # usage errors
 bash "$CHECK" >/dev/null 2>&1; rc=$?

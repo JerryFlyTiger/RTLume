@@ -8656,7 +8656,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 - ✅（M35 驗過）下次建 RTLume.app 時必驗（M22 B1a F4）：外掛對 `intellij.platform.smRunner` 是硬相依，產品若沒帶 smRunner／testRunner，整個 RTLume 外掛載不起來。開 `.app` 看外掛狀態 loaded、跑一次 cocotb 設定出測試樹。
 - 🟡 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。M35 實機看過：缺 RTLume 自己的 LICENSE、CEF／Chromium 授權全文；Surfer 授權在外掛 `surfer/` 裡。
 - 🟡 linux 產品沒實建過（M34 B7、M35）：`check-linux-tarball`、`smoke-ide-linux.sh` 都沒跑。
-- 🟡 下次真建置時看（M37）：`plugins/jcef-plugin/jcef/` 有沒有 CEF 的 `LICENSE*`／Chromium `credits*`；`jbr/legal/` 在不在；`license/launcher-third-party-libraries.html` 有沒有帶；`third-party-plugins/rtlume/LICENSE` 在不在。
+- 🟡 下次真建置時看（M37）：`plugins/jcef-plugin/jcef/` 有沒有 CEF 的 `LICENSE*`／Chromium `credits*`；`jbr/legal/` 在不在；`license/launcher-third-party-libraries.html` 有沒有帶；`third-party-plugins/rtlume/LICENSE` 在不在；`Contents/license/third-party-libraries.json` 在不在（README 寫了這個路徑，M37 C1）。CEF／Chromium 授權確認後，改 README License 段落的「still to be confirmed before release」（M37 B6）。
 - ✅ portTypes 上游 issue：已送出 https://github.com/hudson-trading/slang-server/issues/555。2026-10-01 維護者回覆願意收 PR；2026-10-04 決定先不送（理由見 M2 inlay hint 那段）。2026-10-20 上游以 PR #556 修好並關閉 #555，尚未出版（v0.3.1 不含）。
 
 ### 之後的候選
@@ -9089,3 +9089,23 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 驗證：`dev/check-plugin-zip.sh` 加檢查 zip 內 `RTLume/LICENSE` 與 repo `LICENSE` 逐位元組相同；`dev/check-linux-tarball.sh` 加檢查 `third-party-plugins/rtlume/LICENSE`；兩支 `.test.sh` 補 fixture 與一個缺檔模式。
   - 文件：`licenses/README.md` 開頭加一則 note（照 Surfer 那則）；根目錄 `README.md` License 段落補外掛 LICENSE 與 JCEF。
   - CEF／Chromium：跟上游 IDEA Community 一致，只列在 `third-party-libraries`（`CommunityLibraryLicenses.kt:671-673`），不寫程式。surveyor 信心約 75%。剩下的不確定移到「公開發佈前」清單：下次真建置 `ls plugins/jcef-plugin/jcef/` 找 `LICENSE*`／`credits*`、`ls jbr/legal/`、確認 `license/launcher-third-party-libraries.html` 有帶。
+- ✅ A 實作交件（11 次呼叫）：兩支 test.sh 40/40、31/31，`buildPlugin` 成功，`check-plugin-zip.sh` PASS。已 `git add -A`（第 1 批）。
+- ✅ A 冷讀第 1 輪，原文 `logs/m37/A-review1.md`：沒有功能性 bug，7 項低嚴重度。
+  - 修：F1（README 的 JCEF 句改寫 M35 實機看過的 `third-party-libraries.json`，並說明 BSD-3 只是 java-cef，CEF／Chromium 原生授權仍待查）、F2（mac 路徑補 `Contents/`）、F3（linux 檢查在 repo LICENSE 不存在時要 FAIL，不能略過比對）、F4（補空檔測試模式）、F5（Gradle 段落的 val 移進 lambda、集合改中性名稱）、F6（zip 檢查先確認 repo LICENSE 存在，t18d 要真的測到）。
+  - 不修 F7（mac 產品沒有自動檢查）：M35 實機 `ls` 證實外掛目錄整棵複製（含 `surfer/`），`RTLumeProperties.kt:256-269` 由使用者印出、沒有篩選；「公開發佈前」清單已列真建置時確認。
+  - 修復輪由新的 implementer 做，不 stage；第 2 批 = `git diff`。
+- **接手點（2026-12-11，context 過 150K）**：第 1 批（M37 A 7 個檔）已 stage、已冷讀。下一步：派**新的** implementer 修 F1–F6（規格直接抄上面那條與 `logs/m37/A-review1.md` 的 F1–F6，不 stage）→ 第 2 批 `git diff` 交 reviewer 冷讀（說明第 1 批已看過，原文在 A-review1.md）→ 收斂後 `git add -A` → 主對話跑 mutation（A-review1.md 的 A/B 表，B5、B6 修完後應改為會被抓）→ `timeout 1800 ./dev/gate.sh > logs/m37/gate-1.log 2>&1` → commit（`M37 A: ship RTLume LICENSE in the plugin zip`）→ push 一次 → 看 CI。
+  - B（商標）：官方資料庫（USPTO Trademark Search、台灣智慧局）還沒查，要等使用者把 Chrome 擴充功能連上。
+  - 沒有背景任務。
+- ✅ 修復輪 1（新 implementer，10 次呼叫）：F1–F6 修完，zip 40/40、tarball 33/33，`buildPlugin`＋`check-plugin-zip` PASS。偏離：`check-linux-tarball.sh` 新增 `RTLUME_REPO_ROOT`（與 zip 那支同型）。第 2 批 `logs/m37/A-fix1.diff`。
+- ✅ 冷讀第 2 輪，原文 `logs/m37/A-review2.md`：沒有擋 commit 的發現。
+  - 修（主對話，第 3 批 `logs/m37/A-fix2.diff`）：B1（tarball 自測檔頭 `unset RTLUME_REPO_ROOT`，否則環境裡有這變數就 5/28）、B2（README json 路徑只寫 macOS 實機看過的 `Contents/license/`）、B3（tarball 腳本檔頭補變數說明）。
+  - B4 更正第 1 輪：`.github/workflows/smoke-linux.yml:57` **有**呼叫 `check-linux-tarball.sh`。它拿 checkout 的 repo LICENSE 比對，所以 M37 之前建的 tarball 會 FAIL，這是設計內行為。
+  - B6：CEF／Chromium 授權確認之後，要改 README License 段落那句「still to be confirmed before release」（已補進發佈前清單）。
+  - 不修 B5（repo LICENSE 缺時只報這一項，遮住另一個缺陷；只影響除錯，不影響判決）。
+- ✅ 冷讀第 3 輪，原文 `logs/m37/A-review3.md`：沒有功能性發現，收斂。
+  - 不修 C1（README「seen in `Contents/license/`」：M35 紀錄沒明說 json 在 `license/` 底下）。下次真建置 `ls <Contents>/license/third-party-libraries.json` 確認，已補進發佈前清單。
+  - C2（B4、B6 沒寫進 PLAN）：就是這幾行。
+- ✅ mutation（主對話，`logs/m37/mutation.log`）：A1–A5、M9（zip）、B2、B3、B5、B6、M3、M7、M16、M18（tarball）共 14 條全紅，還原後 cmp OK。Gradle 的 M13／M14 由 gate 的 `buildPlugin`＋`check-plugin-zip` 涵蓋，不另做。
+- ✅ gate（`logs/m37/gate-1.log`）rc=0。M37 A commit。
+- **接手點（2026-12-11）**：M37 A 完成並 commit。剩 B（商標）：USPTO Trademark Search、台灣智慧局商標檢索要用瀏覽器查，等使用者把 Chrome 擴充功能連上。沒有背景任務。

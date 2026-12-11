@@ -27,6 +27,7 @@ new_repo() {
   REPO="$WORK/$1"
   mkdir -p "$REPO/third_party/surfer-web" "$REPO/plugin/build/distributions"
   echo "pluginVersion = 0.1.0" > "$REPO/gradle.properties"
+  printf 'RTLume licence text\n' > "$REPO/LICENSE"
   local f
   for f in $FILES; do printf 'content of %s\n' "$f" > "$REPO/third_party/surfer-web/$f"; done
   printf 'source notes\n' > "$REPO/third_party/surfer-web/SOURCE.md"
@@ -40,6 +41,7 @@ new_zip() {
   local stage="$WORK/stage.$$.$RANDOM"
   mkdir -p "$stage/RTLume/lib" "$stage/RTLume/surfer"
   echo jar > "$stage/RTLume/lib/plugin.jar"
+  if [ -f "$repo/LICENSE" ]; then cp "$repo/LICENSE" "$stage/RTLume/LICENSE"; fi
   local f
   for f in $FILES SHA256SUMS SOURCE.md; do
     # a file the repo does not have is left out of the zip too (cases that remove it from both)
@@ -61,6 +63,9 @@ mut_source_differs() { echo "different" > "$1/SOURCE.md"; }
 mut_sums_differs() { echo "# extra" >> "$1/SHA256SUMS"; }
 mut_no_lib() { rm -rf "$2/RTLume/lib"; }
 mut_lib_no_jar() { rm -f "$2"/RTLume/lib/*.jar; echo x > "$2/RTLume/lib/readme.txt"; }
+mut_no_license() { rm -f "$2/RTLume/LICENSE"; }
+mut_license_differs() { echo "different" > "$2/RTLume/LICENSE"; }
+mut_license_empty() { : > "$2/RTLume/LICENSE"; }
 mut_wasm_bytes() { echo "tampered" > "$1/surfer_bg.wasm"; }
 
 # run <name> <want-exit> <pattern> [args...]: runs the checker against $REPO, logs to $WORK/<name>.log.
@@ -200,6 +205,16 @@ new_zip "$REPO" "$(DEFAULT_ZIP)" mut_none
 run "CRLF SHA256SUMS" 0 '^check-plugin-zip: all PASS$'
 new_repo t17d; rm "$REPO/gradle.properties"
 run "pluginVersion unreadable" 1 '^FAIL: could not read pluginVersion'
+
+# 18 (M37): RTLume/LICENSE in the zip
+new_repo t18; new_zip "$REPO" "$(DEFAULT_ZIP)" mut_no_license
+run "zip without RTLume/LICENSE" 1 '^FAIL: zip has no RTLume/LICENSE'
+new_repo t18b; new_zip "$REPO" "$(DEFAULT_ZIP)" mut_license_differs
+run "zip RTLume/LICENSE differs" 1 '^FAIL: RTLume/LICENSE differs from repo LICENSE'
+new_repo t18c; new_zip "$REPO" "$(DEFAULT_ZIP)" mut_license_empty
+run "zip RTLume/LICENSE empty" 1 '^FAIL: RTLume/LICENSE is empty in zip'
+new_repo t18d; new_zip "$REPO" "$(DEFAULT_ZIP)" mut_none; rm "$REPO/LICENSE"
+run "repo LICENSE missing, zip has one" 1 '^FAIL: repo LICENSE missing: '
 
 echo
 echo "check-plugin-zip.test: $PASS passed, $FAIL failed"

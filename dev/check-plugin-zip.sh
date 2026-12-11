@@ -1,4 +1,5 @@
 #!/bin/bash
+# M37: the plugin zip must also carry RTLume's own LICENSE at RTLume/LICENSE (identical to the repo root one).
 # M34: the plugin zip must carry the upstream Surfer web build under RTLume/surfer/ (byte-identical,
 # index.html carries SRI), must carry exactly the files third_party/surfer-web/SHA256SUMS lists (plus
 # SHA256SUMS and SOURCE.md themselves) and nothing else, and the *test* sandbox must not carry it
@@ -95,6 +96,19 @@ if [ -d "$TMP/x/RTLume/lib" ] && [ -n "$(find "$TMP/x/RTLume/lib" -maxdepth 1 -n
   pass "zip has RTLume/lib/*.jar"
 else
   fail "zip has no RTLume/lib/*.jar"
+fi
+
+# M37: RTLume's own LICENSE (repo root) travels in the plugin directory, byte-identical.
+if [ ! -f "$REPO_ROOT/LICENSE" ]; then
+  fail "repo LICENSE missing: $REPO_ROOT/LICENSE (cannot compare)"
+elif [ ! -f "$TMP/x/RTLume/LICENSE" ]; then
+  fail "zip has no RTLume/LICENSE"
+elif [ ! -s "$TMP/x/RTLume/LICENSE" ]; then
+  fail "RTLume/LICENSE is empty in zip"
+elif cmp -s "$TMP/x/RTLume/LICENSE" "$REPO_ROOT/LICENSE"; then
+  pass "RTLume/LICENSE identical to repo LICENSE"
+else
+  fail "RTLume/LICENSE differs from repo LICENSE"
 fi
 
 S="$TMP/x/RTLume/surfer"
