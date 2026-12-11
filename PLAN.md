@@ -9051,3 +9051,19 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - smoke 第 2 輪（`logs/m35/smoke-ide-2.log`）：**14 過 0 敗**，rc=0。
 - **M35 結案。** 留給發佈前：授權清單（RTLume 自己的 LICENSE、CEF／Chromium 授權全文），linux 建置與 `check-linux-tarball`、`smoke-ide-linux.sh` 沒實跑。
 - 2026-12-11 /clear 後「請繼續」：M35 已結案，把「公開發佈前」清單的 smRunner 項改成 ✅、補上授權缺口與 linux 未建。上游 slang-server 最新仍是 v0.3.1（不含 portTypes 修正），沒有可升級的版本。下一個里程碑要使用者選。
+
+### M36 — Linux 產品真建置與 smoke（2026-12-11 開工）
+
+使用者 2026-12-11 選定（主對話推薦）。目的：M34 B7、M35 留下的唯一沒驗項目。Linux 版從 M7g（2026-09-30）後沒再建過。
+
+- 流程照 M7g，不寫新程式：
+  1. 使用者在自己的 Terminal 跑 `RTLUME_TARGET=linux bash dev/build-ide.sh`（auto mode 會擋）。建完腳本會自動跑 `dev/check-linux-tarball.sh`。log 在 `logs/m7b-linux/`。
+  2. 主對話把 tar.gz 傳成 private repo 的 prerelease（`gh release create smoke-linux-20261211 --prerelease …`，指令見 `.github/workflows/smoke-linux.yml` 開頭）。
+  3. 主對話 `gh workflow run smoke-linux -f release_tag=smoke-linux-20261211`，看 14 項 smoke 結果。
+  4. 驗完刪掉 prerelease 和 tag。
+- 已知前提：
+  - 建置前的 `BUILD_IDE_PRINT_TARGET_ONLY=1` 確認過：linux/x64、`M7A_REQUIRE_TARGZ=1`、log 寫到 `logs/m7b-linux`。
+  - 磁碟剩 96 GiB，峰值約 32 GiB，夠。
+  - Linux 建置會把 mac 的 `.dmg` 搬到 `out/rtlume-kept/`，不會刪。
+  - smoke-ide-linux 的 check 4 已在 M35 改成接受 `(position transcoding)` 字樣，但沒在 Linux 實跑過。
+- **接手點**：等使用者跑完第 1 步，看 `logs/m7b-linux/m7a-metrics.txt` 與建置輸出結尾的 check-linux-tarball 結果。
