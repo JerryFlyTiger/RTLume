@@ -3,6 +3,8 @@
 Note: the Surfer web build's EUPL-1.2 text is not here and not in
 `Contents/license/`. It ships in the plugin directory as
 `surfer/LICENSE-EUPL-1.2.txt` (source: `third_party/surfer-web/`).
+Its third-party notices (Rust crates, fonts, icons compiled into the web build)
+are in `surfer/THIRD-PARTY-NOTICES.txt`.
 
 Note: RTLume's own Apache-2.0 `LICENSE` is not here and not in
 `Contents/license/` either. It ships in the plugin directory as `LICENSE`

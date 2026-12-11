@@ -9127,3 +9127,28 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   2. Surfer wasm 的 Rust 依賴第三方聲明（M34 留下）→ 已派 agent 查。
   3. README 安裝說明（從 Release 裝外掛 zip）。
 - 決定（使用者 2026-12-11）：**改寫歷史後公開**。用 `git filter-branch --env-filter` 把 使用者的 outlook 信箱 換成 `21275009+JerryFlyTiger@users.noreply.github.com`（`git-filter-repo` 沒裝，不另裝），保留完整歷史與 PLAN.md，force push 後才改 public。改寫前備份 `~/My_Projects/RTLume-backup-pre-rewrite.git`（mirror）。repo 層 `user.email` 改成 noreply，之後的 commit 不再帶 outlook 信箱。`/Users/jerrychen` 路徑不處理（只有帳號名稱）。
+- ✅ 歷史改寫完成：275 個 commit 改成 noreply，`git log -p` 已查不到 outlook 信箱（M38 第一筆 PLAN commit 原本寫了 email 原文，push 前已 amend 掉）。tree 與改寫前相同。已 force push（`794f6c6` → `89e02f9`），repo 仍 private。備份在 `~/My_Projects/RTLume-backup-pre-rewrite.git`，確認公開版沒問題後可刪。
+  - 殘留風險：GitHub 上舊 commit 在 GC 前仍可用 SHA 直接開啟。repo 是 private，沒人知道舊 SHA，風險低。
+- README：狀態改為 early preview 0.1.0，加「Install the plugin」段（Release 下載 zip、Install Plugin from Disk、slang-server／Verible 版本、設定頁在 Languages & Frameworks → RTLume）。還沒冷讀。
+- 接手點：等 Surfer 第三方聲明的 agent 交件（草稿在 scratchpad `m38-surfer-notices/`，/clear 後會不見，要重派）→ 把聲明加進 `third_party/surfer-web/` 與打包 → README＋聲明一起冷讀 → gate → commit → 建 zip、開 GitHub Release（v0.1.0）→ 使用者確認後改 public。
+- ✅ CI gate（`89e02f9`，改寫後歷史）通過。
+- ✅ Surfer 第三方聲明：agent 交件，原文判斷依據 `logs/m38/JUDGEMENT.md`、清單 `logs/m38/crates.tsv`。主對話從 crates.io 下載 213 個 crate 原始碼包（只讀授權檔，不執行任何東西），補齊每個 crate 的著作權行；只能用非 Apache 授權的 crate 附授權檔原文。成品 `logs/m38/THIRD-PARTY-NOTICES.txt`（約 3745 行）。
+  - 上游沒有現成彙整：cargo-about 只在 CI 檢查白名單，輸出丟掉。
+  - 風險（記錄，不擋）：Surfer 經 egui-remixicon 編入 Remix Icon 4.9.1，授權是「Remix Icon License v1.0」（非 OSI，4.8.0 前是 Apache-2.0）。已附全文；RTLume 的用途沒碰到它的限制。它第 9 條自稱可能與強 copyleft 不相容，這是 Surfer 上游（EUPL-1.2）自己的問題。
+  - 沒用 cargo-about 交叉核對（要執行 cargo，第三方建置閘門）。清單偏向多列。
+- B（接線）：規格 `logs/m38/spec-B.md`，implementer 已派（不 stage）。/clear 後通知不會到：看 `logs/m38/b-test.log`、`b-check.log` 有沒有全綠，再 `git diff` 交冷讀（README 安裝說明一起）。
+- ✅ B 實作交件（test 44/44、check-plugin-zip PASS），連同 README 安裝說明 `git add -A` 為**第 1 批**（diff `logs/m38/B.diff`，不含 notices 檔）。
+- ✅ 冷讀第 1 輪，原文 `logs/m38/B-review1.md`：沒有擋 commit 的發現，10 項低嚴重度。
+  - 修：F1（沒 slang-server 時可用功能寫太少）、F2（README「before release」改「before the IDE is distributed」；product/README 註明公開 repo 上傳 prerelease 等於公開散布）、F3（instruction-decoder 是 git 依賴，補 `github.com/ics-jku/instruction-decoder` rev `4cd6db5b…`；SOURCE.md 來源說明）、F4（check-linux-tarball 必要檔加 notices）、F5（README 只寫 2026.2，newer untested；untilBuild 沒查證，因為讀 build/ 被擋）、F7（test FILES 順序註解）、F9（多選一授權改「permissive 選項」，self_cell 選 Apache-2.0）、notices 開頭補「index.html 送出時在記憶體改寫」。
+  - 不修：F6（macOS quarantine，推測無證據）、F8（空檔檢查只擋 0 位元組，與既有 LICENSE 檢查一致）、F10（PLAN 行數已改；notices 裡第三方 email 是授權原文）。
+  - mutation 清單在 B-review1.md 末尾（M1–M15），主對話還沒跑。
+- 修復輪 1：規格 `logs/m38/spec-B-fix1.md`，新 implementer 已派（不 stage）。
+- **接手點（context 過 150K）**：修復輪 1 交件後（看 `logs/m38/f1-zip-test.log`、`f1-tar-test.log`、`f1-check.log` 全綠；/clear 後通知不會到）→ 第 2 批 = `git diff`，交 reviewer 冷讀（說明第 1 批已看過，原文 B-review1.md）→ 收斂後 `git add -A` → 主對話跑 B-review1.md 的 mutation（M1–M7、M9–M12，加上 F4 新增的 tarball 模式）→ `timeout 1800 ./dev/gate.sh > logs/m38/gate-1.log 2>&1` → commit「M38 B: Surfer third-party notices and install docs」→ push → 看 CI → `buildPlugin`，用 `gh release create v0.1.0` 上傳 zip（repo 仍 private）→ **問使用者**後才 `gh repo edit --visibility public`。
+  - 備份 `~/My_Projects/RTLume-backup-pre-rewrite.git` 公開確認無誤後可刪。
+- ✅ 修復輪 1 交件（zip 44/44、tarball 34/34、check-plugin-zip PASS），`git add -A` 為第 2 批的終點。冷讀第 2 輪原文 `logs/m38/B-review2.md`：沒有擋 commit 的發現。
+  - 主對話修（**第 3 批 = `git diff`，還沒冷讀**）：N1（SOURCE.md 字型／Remix Icon 授權來源）、N2（self_cell 著作權行原本抓到 GPL 範本字句，改成 Cargo.toml 作者 Lukas Bergdoll）、N3（多選一授權改「any of its permissive options」）、N4（test FILES 註解改講對的理由；review1 的 M8 預期「存活」可能是錯的，跑時預期改「第一個案例變紅」）、N5（README「slang-server diagnostics」）、N6（smoke-linux.yml 檔頭加公開散布警告）、N7（PLAN 行數）。NOTICES 改了，SHA256SUMS 已更新、logs 副本已同步。
+  - 不修 N7 後半（逐 crate 段說明沒排除 instruction-decoder，它在 Section L，影響極小）。
+- ✅ 冷讀第 3 輪，原文 `logs/m38/B-review3.md`：N1–N7 都成立，沒有新錯，收斂。
+  - 不修 P1（「any of its permissive options」：沒附 BSD-2／Zlib 通用文字，但每個 crate 都另有 MIT 或 Apache-2.0，文字都附了）、P2（Remix Icon 授權來源沒指 tag：v4.9.1 tag 路徑 404，只能指 master）、P3（Noto 著作權行來自上游，不是 crate 的 fonts/）。都是來源描述，不影響合規。
+- ✅ mutation（主對話，`logs/m38/mutation.log`）：M1（REQUIRED 拿掉 NOTICES）、M2（空檔檢查失效）、M4（`! -s` 反轉）、M7（最後一行無換行被丟）、TA（tarball 必要檔拿掉 NOTICES）全紅，trap 還原後 cmp OK。M9–M12（真 zip、Gradle）由 gate 的 buildPlugin＋check-plugin-zip 涵蓋。
+- gate 已在背景跑（`logs/m38/gate-1.log`）。/clear 後通知不會到：看 log 結尾 rc 與 `BUILD SUCCESSFUL`、`check-plugin-zip: all PASS`。之後 commit「M38 B: Surfer third-party notices and install docs」→ push → 看 CI → buildPlugin → `gh release create v0.1.0`（repo 仍 private）→ 問使用者後才改 public。

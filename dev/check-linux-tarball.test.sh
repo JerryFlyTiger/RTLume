@@ -60,7 +60,7 @@ for n in lic:
     if mode == "no-license" and n == "verible-LICENSE.txt":
         continue
     add("license/" + n, b"" if mode == "empty-license" and n == "verible-LICENSE.txt" else b"text\n")
-for n in ("LICENSE-EUPL-1.2.txt", "index.html", "surfer.js", "surfer_bg.wasm", "integration.js", "SOURCE.md", "SHA256SUMS"):
+for n in ("LICENSE-EUPL-1.2.txt", "THIRD-PARTY-NOTICES.txt", "index.html", "surfer.js", "surfer_bg.wasm", "integration.js", "SOURCE.md", "SHA256SUMS"):
     if mode == "nosurfer=" + n:
         continue
     empty = mode == "empty-surfer-license" and n == "LICENSE-EUPL-1.2.txt"
@@ -126,7 +126,7 @@ expect "empty lib/"          empty-lib  1 '^FAIL  missing: lib/\*\.jar' 1
 expect "no fsnotifier"       no-fsnotifier 1 '^FAIL  ELF check: bin/fsnotifier missing' 1
 expect "rtlume.sh not exec"  sh-not-exec 1 '^FAIL  no executable bit: bin/rtlume\.sh' 1
 expect "empty license file"  empty-license 1 '^FAIL  license/verible-LICENSE\.txt missing or empty' 1
-for n in LICENSE-EUPL-1.2.txt index.html surfer.js surfer_bg.wasm integration.js SOURCE.md SHA256SUMS; do
+for n in LICENSE-EUPL-1.2.txt THIRD-PARTY-NOTICES.txt index.html surfer.js surfer_bg.wasm integration.js SOURCE.md SHA256SUMS; do
   esc="${n//./\\.}"
   expect "surfer/$n missing" "nosurfer=$n" 1 "^FAIL  third-party-plugins/rtlume/surfer/$esc missing" 1
 done

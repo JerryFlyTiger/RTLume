@@ -4,6 +4,8 @@
 #
 # The release must be a PUBLISHED prerelease (or a normal release). A draft release is invisible
 # to the read-only `contents: read` GITHUB_TOKEN used below, so `gh release download` would fail.
+# Once the repo is public, a release here publishes the unsigned IDE tarball. Delete the release and
+# its tag as soon as the smoke run finishes.
 # Create it with, for example:
 #   gh release create smoke-linux-<YYYYMMDD> --prerelease --title "RTLume smoke-linux-<YYYYMMDD> (smoke)" \
 #     "$HOME/Developer/intellij-community/out/rtlume/artifacts"/rtlume-*.tar.gz

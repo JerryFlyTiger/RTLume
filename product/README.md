@@ -79,6 +79,7 @@ RTLUME_TARGET=linux bash dev/build-ide.sh   # 由使用者用 `!` 跑
   三個執行檔、授權檔、One Dark Theme 等）。
 - Linux 冒煙測試在 CI：`.github/workflows/smoke-linux.yml`（`workflow_dispatch`）。
   要先把 tar.gz 傳成 GitHub release 的 prerelease（不可以是 draft），再手動觸發 workflow。
+  注意：repo 公開後，上傳 prerelease 就等於公開散布未簽章的 IDE tarball。跑完要立刻刪掉 release 與 tag。
 - 上游每次建置都會清空 `out/rtlume/`（`cleanOutDir` 預設 true），所以 linux 建置會刪掉
   上一次的 `.dmg`，mac 建置會刪掉 tar.gz。`dev/build-ide.sh` 的真建置在交給上游之前，
   會把 `<clone>/out/rtlume/artifacts/` 裡的 `.dmg` / `.tar.gz`，連同同 basename 的旁檔

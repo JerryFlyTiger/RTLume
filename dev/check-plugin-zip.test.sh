@@ -19,7 +19,9 @@ fi
 
 PASS=0
 FAIL=0
-FILES="index.html surfer.js surfer_bg.wasm integration.js LICENSE-EUPL-1.2.txt"
+# LICENSE-EUPL-1.2.txt stays last: test 3's second case tampers with LICENSE-EUPL-1.2.txt to check that
+# the last line of SHA256SUMS (no trailing newline) is still compared.
+FILES="index.html surfer.js surfer_bg.wasm integration.js THIRD-PARTY-NOTICES.txt LICENSE-EUPL-1.2.txt"
 
 # new_repo <name>: fake repo root with surfer-web sources + SHA256SUMS + SOURCE.md, version 0.1.0.
 # Sets REPO. The zip content tree is prepared by new_zip.
@@ -173,7 +175,7 @@ new_repo t13c; : > "$REPO/third_party/surfer-web/SOURCE.md"; new_zip "$REPO" "$(
 run "empty SOURCE.md" 1 '^FAIL: surfer/SOURCE.md is empty in zip'
 
 # 14 (B10): every REQUIRED name missing from SHA256SUMS, one at a time
-for need in index.html surfer.js surfer_bg.wasm integration.js LICENSE-EUPL-1.2.txt; do
+for need in index.html surfer.js surfer_bg.wasm integration.js LICENSE-EUPL-1.2.txt THIRD-PARTY-NOTICES.txt; do
   new_repo "t14-$need"
   grep -v " $need\$" "$REPO/third_party/surfer-web/SHA256SUMS" > "$REPO/third_party/surfer-web/SHA256SUMS.tmp"
   mv "$REPO/third_party/surfer-web/SHA256SUMS.tmp" "$REPO/third_party/surfer-web/SHA256SUMS"
@@ -205,6 +207,18 @@ new_zip "$REPO" "$(DEFAULT_ZIP)" mut_none
 run "CRLF SHA256SUMS" 0 '^check-plugin-zip: all PASS$'
 new_repo t17d; rm "$REPO/gradle.properties"
 run "pluginVersion unreadable" 1 '^FAIL: could not read pluginVersion'
+
+# 19 (M38 B): THIRD-PARTY-NOTICES.txt in the zip
+mut_no_notices() { rm -f "$1/THIRD-PARTY-NOTICES.txt"; }
+mut_notices_bytes() { printf 'x' >> "$1/THIRD-PARTY-NOTICES.txt"; }
+new_repo t19; new_zip "$REPO" "$(DEFAULT_ZIP)" mut_no_notices
+run "zip without THIRD-PARTY-NOTICES.txt" 1 '^FAIL: surfer/THIRD-PARTY-NOTICES.txt missing in zip'
+new_repo t19b; new_zip "$REPO" "$(DEFAULT_ZIP)" mut_notices_bytes
+run "zip THIRD-PARTY-NOTICES.txt differs" 1 '^FAIL: surfer/THIRD-PARTY-NOTICES.txt sha256 differs'
+new_repo t19c; : > "$REPO/third_party/surfer-web/THIRD-PARTY-NOTICES.txt"
+( cd "$REPO/third_party/surfer-web" && shasum -a 256 $FILES > SHA256SUMS )
+new_zip "$REPO" "$(DEFAULT_ZIP)" mut_none
+run "empty THIRD-PARTY-NOTICES.txt, matching hash" 1 '^FAIL: surfer/THIRD-PARTY-NOTICES.txt is empty in zip'
 
 # 18 (M37): RTLume/LICENSE in the zip
 new_repo t18; new_zip "$REPO" "$(DEFAULT_ZIP)" mut_no_license

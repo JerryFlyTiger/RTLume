@@ -8,10 +8,32 @@ come from [slang-server](https://github.com/hudson-trading/slang-server) over
 the IntelliJ Platform's built-in LSP client; formatting and lint come from
 [Verible](https://github.com/chipsalliance/verible).
 
-> **Status: early development, not released.** macOS arm64 is the primary
-> platform. Linux x64 IDE builds are cross-built on macOS and smoke-tested on
-> a Linux CI runner (manually dispatched); the plugin gate also runs on Linux
-> CI. Windows is not supported. Standalone IDE builds are unsigned.
+> **Status: early preview (0.1.0).** macOS arm64 is the primary platform; the
+> plugin gate also runs on Linux CI. Windows is not supported. Only the plugin
+> is published; the standalone IDE is not distributed yet (its builds are
+> unsigned). Bug reports are welcome in GitHub Issues.
+
+## Install the plugin
+
+1. Use an IntelliJ-based IDE of version 2026.2 (build 262), for
+   example IntelliJ IDEA or PyCharm. Newer versions are untested.
+2. Download `RTLume-<version>.zip` from the
+   [Releases](https://github.com/JerryFlyTiger/RTLume/releases) page. Do not
+   unzip it.
+3. In the IDE: **Settings → Plugins → ⚙ → Install Plugin from Disk…**, pick the
+   zip, and restart the IDE.
+4. Install [slang-server](https://github.com/hudson-trading/slang-server/releases)
+   (tested with v0.3.0) and [Verible](https://github.com/chipsalliance/verible/releases)
+   (tested with v0.0-4126-g2b611e4d). Put them on `PATH`, or set their paths in
+   **Settings → Languages & Frameworks → RTLume**. Without slang-server, there are
+   no semantic features (slang-server diagnostics, go to definition, hover, completion,
+   design hierarchy, and so on). Highlighting, Verible formatting and lint,
+   Verilator lint, and run configurations still work.
+5. Open a folder with your RTL. A build file (`.f`) or a top file gives
+   slang-server the full design; see [Features](#features).
+
+The other tools in [Optional external tools](#optional-external-tools) are
+used when they are installed.
 
 ## Features
 
@@ -127,11 +149,12 @@ theme (ISC), the Surfer web build (EUPL-1.2, `third_party/surfer-web/SOURCE.md`)
 and their dependencies — see `licenses/`, and inside the IDE
 `Contents/license/` (macOS app) or `license/` (Linux tarball). The full
 EUPL-1.2 text for Surfer is not in those places: it ships in the plugin
-directory as `surfer/LICENSE-EUPL-1.2.txt`. RTLume's own `LICENSE` ships at
+directory as `surfer/LICENSE-EUPL-1.2.txt`. Its third-party notices are in
+`surfer/THIRD-PARTY-NOTICES.txt`. RTLume's own `LICENSE` ships at
 the root of the plugin zip (`RTLume/LICENSE`) and, inside the IDE, as
 `RTLume.app/Contents/third-party-plugins/rtlume/LICENSE` (macOS) or
 `third-party-plugins/rtlume/LICENSE` (Linux tarball). The embedded browser is JCEF,
 shipped with the IntelliJ Platform's jcef-plugin; its java-cef library (BSD-3-Clause) is listed in the IDE's
 `third-party-libraries.json` (seen in `Contents/license/` of the macOS app). That BSD-3-Clause entry covers java-cef only: the licenses of the
-CEF / Chromium native packages are still to be confirmed before release. The IDE is
+CEF / Chromium native packages are still to be confirmed before the IDE is distributed. The IDE is
 built on IntelliJ Platform Community Edition (Apache-2.0). RTLume is not affiliated with or endorsed by JetBrains.

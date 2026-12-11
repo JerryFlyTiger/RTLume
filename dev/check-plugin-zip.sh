@@ -17,7 +17,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="${RTLUME_REPO_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}"
 SURFER_SRC="$REPO_ROOT/third_party/surfer-web"
 SUMS="$SURFER_SRC/SHA256SUMS"
-REQUIRED="index.html surfer.js surfer_bg.wasm integration.js LICENSE-EUPL-1.2.txt"
+REQUIRED="index.html surfer.js surfer_bg.wasm integration.js LICENSE-EUPL-1.2.txt THIRD-PARTY-NOTICES.txt"
 fails=0
 pass() { echo "PASS: $*"; }
 fail() { echo "FAIL: $*"; fails=$((fails + 1)); }
@@ -118,6 +118,11 @@ if [ -d "$S" ]; then
   # the licence text carries the EUPL terms: an empty one is as bad as a missing one
   if [ -f "$S/LICENSE-EUPL-1.2.txt" ] && [ ! -s "$S/LICENSE-EUPL-1.2.txt" ]; then
     fail "surfer/LICENSE-EUPL-1.2.txt is empty in zip"
+  fi
+
+  # same for the third-party notices (M38 B): the hash check below catches a changed one, not an empty one
+  if [ -f "$S/THIRD-PARTY-NOTICES.txt" ] && [ ! -s "$S/THIRD-PARTY-NOTICES.txt" ]; then
+    fail "surfer/THIRD-PARTY-NOTICES.txt is empty in zip"
   fi
 
   # each listed file: present and byte-identical by hash
