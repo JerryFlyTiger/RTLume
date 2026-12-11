@@ -8653,8 +8653,9 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 
 - 🟡 macOS 簽章＋公證：需要使用者本人申請 Apple Developer Program（年費 99 美元）。沒簽章的 `.dmg` 在新版 macOS 上一般使用者裝不起來。
 - 🟡 商標查詢：USPTO、台灣智慧財產局商標檢索（都免費）。沒衝突就先不註冊，確定商業化再說。
-- 🟡 下次建 RTLume.app 時必驗（M22 B1a F4）：外掛對 `intellij.platform.smRunner` 是硬相依，產品若沒帶 smRunner／testRunner，整個 RTLume 外掛載不起來。開 `.app` 看外掛狀態 loaded、跑一次 cocotb 設定出測試樹。
-- 🟡 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。
+- ✅（M35 驗過）下次建 RTLume.app 時必驗（M22 B1a F4）：外掛對 `intellij.platform.smRunner` 是硬相依，產品若沒帶 smRunner／testRunner，整個 RTLume 外掛載不起來。開 `.app` 看外掛狀態 loaded、跑一次 cocotb 設定出測試樹。
+- 🟡 發佈前再核一次 IDE 產物的授權檔：`Contents/license/`（`licenses/`）是否涵蓋所有隨附元件、intellij-community 的 NOTICE 是否帶上。M35 實機看過：缺 RTLume 自己的 LICENSE、CEF／Chromium 授權全文；Surfer 授權在外掛 `surfer/` 裡。
+- 🟡 linux 產品沒實建過（M34 B7、M35）：`check-linux-tarball`、`smoke-ide-linux.sh` 都沒跑。
 - ✅ portTypes 上游 issue：已送出 https://github.com/hudson-trading/slang-server/issues/555。2026-10-01 維護者回覆願意收 PR；2026-10-04 決定先不送（理由見 M2 inlay hint 那段）。2026-10-20 上游以 PR #556 修好並關閉 #555，尚未出版（v0.3.1 不含）。
 
 ### 之後的候選
@@ -9049,3 +9050,4 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 主對話 mutation：舊 pattern 對新字樣不命中；拿掉 `?` 後舊字樣不命中；兩支腳本該行逐字相同。
   - smoke 第 2 輪（`logs/m35/smoke-ide-2.log`）：**14 過 0 敗**，rc=0。
 - **M35 結案。** 留給發佈前：授權清單（RTLume 自己的 LICENSE、CEF／Chromium 授權全文），linux 建置與 `check-linux-tarball`、`smoke-ide-linux.sh` 沒實跑。
+- 2026-12-11 /clear 後「請繼續」：M35 已結案，把「公開發佈前」清單的 smRunner 項改成 ✅、補上授權缺口與 linux 未建。上游 slang-server 最新仍是 v0.3.1（不含 portTypes 修正），沒有可升級的版本。下一個里程碑要使用者選。
