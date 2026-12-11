@@ -9152,3 +9152,5 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
   - 不修 P1（「any of its permissive options」：沒附 BSD-2／Zlib 通用文字，但每個 crate 都另有 MIT 或 Apache-2.0，文字都附了）、P2（Remix Icon 授權來源沒指 tag：v4.9.1 tag 路徑 404，只能指 master）、P3（Noto 著作權行來自上游，不是 crate 的 fonts/）。都是來源描述，不影響合規。
 - ✅ mutation（主對話，`logs/m38/mutation.log`）：M1（REQUIRED 拿掉 NOTICES）、M2（空檔檢查失效）、M4（`! -s` 反轉）、M7（最後一行無換行被丟）、TA（tarball 必要檔拿掉 NOTICES）全紅，trap 還原後 cmp OK。M9–M12（真 zip、Gradle）由 gate 的 buildPlugin＋check-plugin-zip 涵蓋。
 - gate 已在背景跑（`logs/m38/gate-1.log`）。/clear 後通知不會到：看 log 結尾 rc 與 `BUILD SUCCESSFUL`、`check-plugin-zip: all PASS`。之後 commit「M38 B: Surfer third-party notices and install docs」→ push → 看 CI → buildPlugin → `gh release create v0.1.0`（repo 仍 private）→ 問使用者後才改 public。
+- ✅ gate rc=0，commit `e472902`，CI 通過。`gh release create v0.1.0`（prerelease，附 `RTLume-0.1.0.zip`，repo 仍 private）。
+- **接手點**：問使用者後 `gh repo edit --visibility public --accept-visibility-change-consequences`。公開後確認 README 連結、Release 頁可匿名開啟；刪備份 `~/My_Projects/RTLume-backup-pre-rewrite.git`。
