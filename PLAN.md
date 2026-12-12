@@ -8654,6 +8654,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 > **定位（2026-12-12 使用者同意）**：RTLume 是 side project。只發外掛（GitHub Release 的 zip），**不打算散布獨立 IDE**。
 > 外掛照常開發、視情況發新版。`product/` 與 IDE 建置腳本保留，自己建來用可以，但不上傳 Release。
 > 下面標 ⏸ 的項目只在「發佈 IDE」時才需要，現在**不做**，不要當成待辦。商標查詢也不做（不註冊，初查無衝突）。
+> **2026-12-12 使用者再次確認**：專案維持現狀。**不上架 JetBrains Marketplace**、**不發佈 RTLume IDE**（不付 Apple Developer 年費、不簽章）。有興趣的人從 GitHub Release 下載外掛 zip 或自己建。這兩件不要再當成「還能做的事」提議。
 
 - ⏸ macOS 簽章＋公證：需要使用者本人申請 Apple Developer Program（年費 99 美元）。沒簽章的 `.dmg` 在新版 macOS 上一般使用者裝不起來。
 - ⏸ 商標查詢：USPTO、台灣智慧財產局商標檢索（都免費）。沒衝突就先不註冊，確定商業化再說。M37 B 初查（網頁搜尋、商標聚合站）沒找到 RTLume；官方資料庫還沒查。
@@ -9119,7 +9120,7 @@ RTLume LSP client ──(轉碼器，M10)──▶ darkfield-lsp ──原樣轉
 
 使用者 2026-12-11 決定：「我公開給大家用用看好了」。
 
-- 發佈形式（主對話決定）：先發**外掛 zip**（GitHub Release，使用者裝進自己的 IntelliJ IDEA／PyCharm），不發 RTLume.app。理由：`.dmg` 沒簽章一般使用者裝不起來、要全冷建置；外掛 zip 不需要簽章，`buildPlugin`＋`check-plugin-zip` 已在 gate 裡。Marketplace 之後再說。
+- 發佈形式（主對話決定）：先發**外掛 zip**（GitHub Release，使用者裝進自己的 IntelliJ IDEA／PyCharm），不發 RTLume.app。理由：`.dmg` 沒簽章一般使用者裝不起來、要全冷建置；外掛 zip 不需要簽章，`buildPlugin`＋`check-plugin-zip` 已在 gate 裡。Marketplace 之後再說（2026-12-12 使用者決定不上架，見「公開發佈前」的定位段）。
 - 公開前自查（主對話，2026-12-11）：
   - 歷史裡沒有 token／私鑰樣式字串。
   - 274 個 commit 的作者 email 是 使用者的 outlook 信箱，公開後任何人可見。另 2 個是測試用 `tester@example.com`。
